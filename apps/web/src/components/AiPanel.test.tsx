@@ -1,0 +1,501 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { applyAiChangeSet, createPlannerState, rowToCourse, toScheduleCourse, type Change, type Course } from '@campusward/engine';
+import { describe, expect, test, vi } from 'vitest';
+import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
+import { createGeminiClient } from '../ai/gemini.ts';
+import { memoryStorage } from '../test/memoryStorage.ts';
+import { AiPanel, type AiPanelProps } from './AiPanel.tsx';
+import { BuddyProvider } from '../buddy/BuddyContext.tsx';
+import { createBuddyHub } from '../buddy/hub.ts';
+
+const KEY = 'AIzaSyTEST-not-a-real-key-000000000000';
+const courseOf = (code: string, title: string, subTime: string, lmtKind = ''): Course => {
+  const { course } = rowToCourse(officialRow({ subNum: code, subNam: title, subTime, lmtKind }), { year: 115, semester: 1 });
+  if (!course) throw new Error('rejected');
+  return course;
+};
+const courses = [courseOf('900001001', '統計學', '一234'), courseOf('900002001', '會計學', '一34'), courseOf('900003001', '人文通識', '三D56', '人文通識')];
+const catalog = new Map(courses.map((course) => [toScheduleCourse(course).key, toScheduleCourse(course)]));
+const reply = (actions: unknown[]) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ actions }) }] }, finishReason: 'STOP' }] }));
+
+function setup(responses: Response[] = [], overrides: Partial<AiPanelProps> = {}) {
+  const fetchImpl = vi.fn(async () => responses.shift() ?? new Response('{}', { status: 500 }));
+  const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+  const planner = createPlannerState();
+  const onApply = vi.fn((changes: Change[], _label: string, replace?: boolean) => applyAiChangeSet(planner, changes, catalog, { profile: {}, ...(replace ? { replaceOldestAutoBackup: true } : {}) }));
+  render(<AiPanel client={client} termLabel="115-1" planner={planner} catalog={catalog} courses={courses} ready onApply={onApply} {...overrides} />);
+  return { fetchImpl, onApply, client, user: userEvent.setup() };
+}
+/** 先按「設定 AI」完成年齡確認與金鑰（送出需求時沒設定也會自動跳出同一張卡）。 */
+async function unlock(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: '設定 AI' }));
+  await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+  await user.type(screen.getByLabelText('Gemini 金鑰'), KEY);
+  await user.click(screen.getByRole('button', { name: '使用這把金鑰' }));
+}
+async function ask(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.type(screen.getByLabelText('想怎麼排'), text);
+  await user.click(screen.getByRole('button', { name: '送出' }));
+}
+
+describe('AiPanel', () => {
+  test('asks for the age and terms confirmation before anything can be sent', async () => {
+    const { fetchImpl, user } = setup();
+    expect(screen.queryByLabelText('Gemini 金鑰')).not.toBeInTheDocument();
+    await ask(user, '加統計學');
+    expect(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Gemini 金鑰')).not.toBeInTheDocument();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('sends the waiting request by itself once the AI is set up', async () => {
+    const { user, fetchImpl } = setup([reply([{ type: 'answer', text: '好的。' }])]);
+    await ask(user, '推薦一門課');
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    await user.type(screen.getByLabelText('Gemini 金鑰'), KEY);
+    await user.click(screen.getByRole('button', { name: '使用這把金鑰' }));
+    expect(await screen.findByText('好的。')).toBeInTheDocument();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('推薦一門課')).toBeInTheDocument();
+  });
+
+  test('keeps the key out of the page once saved', async () => {
+    const { user, client } = setup();
+    await unlock(user);
+    expect(client.hasKey()).toBe(true);
+    expect(document.body.innerHTML).not.toContain(KEY);
+    expect(screen.queryByLabelText('Gemini 金鑰')).not.toBeInTheDocument();
+  });
+
+  test('applies the change set from the model, says what changed, and offers to show or undo it', async () => {
+    const onShowTimetable = vi.fn();
+    const onUndo = vi.fn();
+    const { user, onApply, fetchImpl } = setup([reply([{ type: 'addToSchedule', course: '900001001' }, { type: 'answer', text: '加了統計學。' }])], { onShowTimetable, onUndo, undoLabel: 'AI 已修改課表' });
+    await unlock(user);
+    await ask(user, '加統計學');
+    expect(await screen.findByText(/已幫你加入 1 門課/)).toBeInTheDocument();
+    expect(screen.getByText('加入：統計學')).toBeInTheDocument();
+    expect(onApply).toHaveBeenCalledWith([{ type: 'addToSchedule', key: '1151:900001001' }], 'AI 已修改課表');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: '看課表' }));
+    expect(onShowTimetable).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '復原' }));
+    expect(onUndo).toHaveBeenCalled();
+    expect(screen.getByText('已復原這次修改。')).toBeInTheDocument();
+  });
+
+  test('keeps the conversation so earlier answers stay readable', async () => {
+    const { user } = setup([reply([{ type: 'answer', text: '第一個回答。' }]), reply([{ type: 'answer', text: '第二個回答。' }])]);
+    await unlock(user);
+    await ask(user, '第一個問題');
+    await screen.findByText('第一個回答。');
+    await ask(user, '第二個問題');
+    await screen.findByText('第二個回答。');
+    for (const text of ['第一個問題', '第一個回答。', '第二個問題']) expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  test('explains why a change set was not applied', async () => {
+    const { user } = setup([reply([{ type: 'addToSchedule', course: '900001001' }, { type: 'addToSchedule', course: '900002001' }])]);
+    await unlock(user);
+    await ask(user, '兩門都加');
+    expect(await screen.findByText('沒有修改課表，因為：')).toBeInTheDocument();
+    expect(screen.getByText(/每週時段重疊/)).toBeInTheDocument();
+  });
+
+  test('shows the answer as plain text without images and marks unknown course codes', async () => {
+    const { user } = setup([reply([{ type: 'answer', text: '可以考慮 999999999 ![x](https://a.example/x.png) <img src=x>' }])]);
+    await unlock(user);
+    await ask(user, '推薦一下');
+    expect(await screen.findByText('（快照查無此課號）')).toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
+    expect(document.querySelector('a[href^="https://a.example"]')).toBeNull();
+  });
+
+  test('plays a demo without a key and labels it', async () => {
+    const { user, onApply, fetchImpl } = setup();
+    await user.click(screen.getByRole('button', { name: '看示範' }));
+    expect(await screen.findByText('示範')).toBeInTheDocument();
+    expect(onApply).toHaveBeenCalledWith([{ type: 'addToSchedule', key: '1151:900003001' }], '示範：AI 已修改課表');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('the demo finds a general-education course whose title does not say 通識', async () => {
+    const realistic = [courseOf('900001001', '統計學', '一234'), courseOf('900004001', '哲學與人生', '二D56', '人文通識')];
+    const realCatalog = new Map(realistic.map((course) => [toScheduleCourse(course).key, toScheduleCourse(course)]));
+    const planner = createPlannerState();
+    const onApply = vi.fn((changes: Change[]) => applyAiChangeSet(planner, changes, realCatalog, { profile: {} }));
+    setup([], { courses: realistic, catalog: realCatalog, onApply });
+    await userEvent.setup().click(screen.getByRole('button', { name: '看示範' }));
+    expect(onApply).toHaveBeenCalledWith([{ type: 'addToSchedule', key: '1151:900004001' }], '示範：AI 已修改課表');
+    expect(await screen.findByText(/我幫你加了「哲學與人生」/)).toBeInTheDocument();
+    expect(screen.queryByText(/找不到可以示範的課/)).not.toBeInTheDocument();
+  });
+
+  test('removes the key', async () => {
+    const { user, client } = setup();
+    await unlock(user);
+    await user.click(screen.getByRole('button', { name: '移除金鑰' }));
+    expect(client.hasKey()).toBe(false);
+    expect(screen.getByRole('button', { name: '設定 AI' })).toBeInTheDocument();
+  });
+
+  test('switches between planning, syllabus questions, career and screenshots from one row of chips', async () => {
+    const syllabi = { terms: vi.fn(async () => []), loadIndex: vi.fn(), loadCourse: vi.fn() };
+    const { user } = setup([], { term: '1151', syllabi });
+    const modes = screen.getByRole('group', { name: '小山能幫的事' });
+    await user.click(within(modes).getByRole('button', { name: '問課綱' }));
+    expect(within(modes).getByRole('button', { name: '問課綱' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: '問課綱' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('想怎麼排')).not.toBeInTheDocument();
+    await user.click(within(modes).getByRole('button', { name: '職涯' }));
+    expect(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ })).toBeInTheDocument();
+    await user.click(within(modes).getByRole('button', { name: '排課' }));
+    expect(screen.getByLabelText('想怎麼排')).toBeInTheDocument();
+  });
+});
+
+test('hides features that are switched off', async () => {
+  const features = { orb: true, demo: false, qa: false, career: false, screenshot: false, graduation: true, liveCheck: true };
+  const syllabi = { terms: vi.fn(async () => []), loadIndex: vi.fn(), loadCourse: vi.fn() };
+  const { user } = setup([], { features, term: '1151', syllabi });
+  expect(screen.queryByRole('button', { name: '看示範' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: '小山能幫的事' })).not.toBeInTheDocument();
+  await unlock(user);
+  expect(screen.getByLabelText('想怎麼排')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '問課綱' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '職涯方向找課' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '截圖匯入' })).not.toBeInTheDocument();
+});
+
+test('the key field is not a password field, so browsers do not offer to save the key', async () => {
+  const { user } = setup();
+  await user.click(screen.getByRole('button', { name: '設定 AI' }));
+  await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+  const field = screen.getByLabelText('Gemini 金鑰');
+  expect(field).not.toHaveAttribute('type', 'password');
+  expect(field.closest('form')).toBeNull();
+  expect(field).toHaveAttribute('data-1p-ignore');
+});
+
+describe('the buddy follows the AI request', () => {
+  const withHub = () => {
+    const hub = createBuddyHub({ storage: memoryStorage() });
+    return { hub, aiStart: vi.spyOn(hub, 'aiStart'), aiResult: vi.spyOn(hub, 'aiResult'), wrapper: ({ children }: { children: React.ReactNode }) => <BuddyProvider hub={hub}>{children}</BuddyProvider> };
+  };
+
+  test('thinks while waiting and hears that the change was applied', async () => {
+    const { hub, aiStart, aiResult, wrapper } = withHub();
+    const fetchImpl = vi.fn(async () => reply([{ type: 'addToSchedule', course: '900001001' }, { type: 'answer', text: '加了統計學。' }]));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    const planner = createPlannerState();
+    render(<AiPanel client={client} termLabel="115-1" planner={planner} catalog={catalog} courses={courses} ready onApply={(changes) => applyAiChangeSet(planner, changes, catalog, { profile: {} })} />, { wrapper });
+    const user = userEvent.setup();
+    await unlock(user);
+    await ask(user, '加統計學');
+    expect(aiStart).toHaveBeenCalled();
+    await screen.findByText(/已幫你加入 1 門課/);
+    expect(aiResult).toHaveBeenCalledWith('applied', '加了統計學。'.length, expect.any(Function));
+    hub.destroy();
+  });
+
+  test('tells the buddy when the request failed', async () => {
+    const { hub, aiResult, wrapper } = withHub();
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 500 }));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    render(<AiPanel client={client} termLabel="115-1" planner={createPlannerState()} catalog={catalog} courses={courses} ready onApply={vi.fn()} />, { wrapper });
+    const user = userEvent.setup();
+    await unlock(user);
+    await ask(user, '加統計學');
+    await screen.findByRole('alert');
+    expect(aiResult).toHaveBeenCalledWith('failed', 0);
+    hub.destroy();
+  });
+});
+
+describe('fixes from the review', () => {
+  test('with a remembered key, agreeing to the terms sends the waiting request', async () => {
+    const fetchImpl = vi.fn(async () => reply([{ type: 'answer', text: '收到。' }]));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    client.setKey(KEY, false);
+    render(<AiPanel client={client} termLabel="115-1" planner={createPlannerState()} catalog={catalog} courses={courses} ready onApply={vi.fn()} />);
+    const user = userEvent.setup();
+    await ask(user, '推薦一門');
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    expect(await screen.findByText('收到。')).toBeInTheDocument();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test('an old waiting request is never sent again after the key is removed and set up again', async () => {
+    const fetchImpl = vi.fn(async () => reply([{ type: 'answer', text: '收到。' }]));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    client.setKey(KEY, false);
+    render(<AiPanel client={client} termLabel="115-1" planner={createPlannerState()} catalog={catalog} courses={courses} ready onApply={vi.fn()} />);
+    const user = userEvent.setup();
+    await ask(user, '舊的需求');
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    await screen.findByText('收到。');
+    await user.click(screen.getByRole('button', { name: '移除金鑰' }));
+    await user.click(screen.getByRole('button', { name: '設定 AI' }));
+    await user.type(screen.getByLabelText('Gemini 金鑰'), KEY);
+    await user.click(screen.getByRole('button', { name: '使用這把金鑰' }));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test('switching to another mode drops the waiting request', async () => {
+    const syllabi = { terms: vi.fn(async () => []), loadIndex: vi.fn(), loadCourse: vi.fn() };
+    const { user, fetchImpl } = setup([reply([{ type: 'answer', text: '一。' }])], { term: '1151', syllabi });
+    await ask(user, '舊的需求');
+    await user.click(within(screen.getByRole('group', { name: '小山能幫的事' })).getByRole('button', { name: '職涯' }));
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    await user.type(screen.getByLabelText('Gemini 金鑰'), KEY);
+    await user.click(screen.getByRole('button', { name: '使用這把金鑰' }));
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('the backup-replace button works once', async () => {
+    const result = { status: 'needsConfirmation', replace: 1 } as const;
+    const applied = applyAiChangeSet(createPlannerState(), [{ type: 'addToSchedule', key: '1151:900001001' }], catalog, { profile: {} });
+    const onApply = vi.fn((_changes: Change[], _label: string, replace?: boolean) => (replace ? applied : result as never));
+    const { user } = setup([reply([{ type: 'addToSchedule', course: '900001001' }])], { onApply });
+    await unlock(user);
+    await ask(user, '加統計學');
+    const button = await screen.findByRole('button', { name: /刪掉最舊的 1 份並套用/ });
+    await user.click(button);
+    expect(screen.queryByRole('button', { name: /刪掉最舊的 1 份並套用/ })).not.toBeInTheDocument();
+    expect(onApply).toHaveBeenCalledTimes(2);
+  });
+
+  test('a reply that arrives after the panel was reset (clearing local data) changes nothing', async () => {
+    let resolve: (value: Response) => void = () => {};
+    const fetchImpl = vi.fn(() => new Promise<Response>((done) => { resolve = done; }));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    const onApply = vi.fn();
+    const { unmount } = render(<AiPanel client={client} termLabel="115-1" planner={createPlannerState()} catalog={catalog} courses={courses} ready onApply={onApply} />);
+    const user = userEvent.setup();
+    await unlock(user);
+    await ask(user, '加統計學');
+    unmount();
+    resolve(reply([{ type: 'addToSchedule', course: '900001001' }]));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  test('a key typed but not saved is wiped when the panel is hidden', async () => {
+    const props = { client: createGeminiClient({ fetchImpl: vi.fn(), session: memoryStorage() }), termLabel: '115-1', planner: createPlannerState(), catalog, courses, ready: true, onApply: vi.fn() };
+    const { rerender } = render(<AiPanel {...props} visible />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '設定 AI' }));
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    await user.type(screen.getByLabelText('Gemini 金鑰'), 'AIza-half-typed');
+    rerender(<AiPanel {...props} visible={false} />);
+    expect(screen.getByLabelText('Gemini 金鑰')).toHaveValue('');
+  });
+
+  test('undoing from anywhere marks the reply as undone; only the newest reply offers undo', async () => {
+    const onUndo = vi.fn();
+    const props = { client: createGeminiClient({ fetchImpl: vi.fn(async () => reply([{ type: 'addToSchedule', course: '900001001' }])), session: memoryStorage() }), termLabel: '115-1', planner: createPlannerState(), catalog, courses, ready: true, onUndo, onApply: (changes: Change[]) => applyAiChangeSet(createPlannerState(), changes, catalog, { profile: {} }) };
+    const { rerender } = render(<AiPanel {...props} undoLabel="AI 已修改課表" />);
+    const user = userEvent.setup();
+    await unlock(user);
+    await ask(user, '加統計學');
+    await screen.findByText(/已幫你加入 1 門課/);
+    expect(screen.getByRole('button', { name: '復原' })).toBeInTheDocument();
+    rerender(<AiPanel {...props} undoLabel={null} undone={{ label: 'AI 已修改課表', count: 1 }} />);
+    expect(screen.getByText('已復原這次修改。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '復原' })).not.toBeInTheDocument();
+  });
+
+  test('focus stays inside the setup steps for keyboard users', async () => {
+    const { user } = setup();
+    await ask(user, '加統計學');
+    expect(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ })).toHaveFocus();
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    expect(screen.getByLabelText('Gemini 金鑰')).toHaveFocus();
+  });
+
+  test('cannot remove the key or play the demo while waiting for a reply', async () => {
+    const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    render(<AiPanel client={client} termLabel="115-1" planner={createPlannerState()} catalog={catalog} courses={courses} ready onApply={vi.fn()} />);
+    const user = userEvent.setup();
+    await unlock(user);
+    await ask(user, '加統計學');
+    expect(screen.getByRole('button', { name: '移除金鑰' })).toBeDisabled();
+    for (const chip of within(screen.getByRole('group', { name: '小山能幫的事' })).getAllByRole('button')) expect(chip).toBeDisabled();
+  });
+});
+
+// 易用性審查第 4 名（2026-11-01）：小山的衝堂建議走本機換班，不用金鑰、不呼叫 AI。
+test('the briefing offers the local section swap for a clash, without a key or an AI call', async () => {
+  const onClick = vi.fn();
+  const briefing = { lines: ['目前 2 門、6 學分。', '統計學和會計學衝堂。'], suggestions: ['幫我補一門不衝堂的通識'], mood: 'worried' as const };
+  const { user, fetchImpl } = setup([], { briefing, clashFix: { label: '換到週二 D56 那班', description: '把「會計學」換到週二 D56 那班', onClick } });
+  await user.click(screen.getByRole('button', { name: '把「會計學」換到週二 D56 那班' }));
+  expect(onClick).toHaveBeenCalled();
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+// 2026-11-18：主模型沒回時自動改用輕量模型，要讓學生知道這次的回覆來自輕量模型。
+describe('AiPanel when the main model is busy', () => {
+  const busy = () => new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'high demand' } }), { status: 503 });
+
+  test('answers with the light model and says so', async () => {
+    const { user, fetchImpl } = setup([busy(), reply([{ type: 'addToSchedule', course: '900001001' }, { type: 'answer', text: '加了統計學。' }])]);
+    await unlock(user);
+    await ask(user, '加統計學');
+    expect(await screen.findByText('加了統計學。')).toBeInTheDocument();
+    expect(screen.getByText(/主要模型現在很忙，這次改用輕量模型/)).toBeInTheDocument();
+    const urls = (fetchImpl.mock.calls as unknown as [string][]).map(([url]) => url);
+    expect(urls).toEqual([expect.stringContaining('gemini-3.8-flash:'), expect.stringContaining('gemini-3.5-flash-lite:')]);
+  });
+
+  test('says nothing about models when the main one answered', async () => {
+    const { user } = setup([reply([{ type: 'answer', text: '好的。' }])]);
+    await unlock(user);
+    await ask(user, '推薦一門課');
+    expect(await screen.findByText('好的。')).toBeInTheDocument();
+    expect(screen.queryByText(/輕量模型/)).toBeNull();
+  });
+});
+
+// 2026-11-18 使用者實際操作：送出一句後面板說「設定好會自動送出」，他先點了「設定 AI」再勾年齡，那一句就不見了。
+describe('AiPanel keeps the waiting request', () => {
+  test('pressing 設定 AI while a request is waiting does not drop it', async () => {
+    const { user, fetchImpl } = setup([reply([{ type: 'answer', text: '好的。' }])]);
+    await ask(user, '推薦一門課');
+    await user.click(screen.getByRole('button', { name: '設定 AI' }));
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    await user.type(screen.getByLabelText('Gemini 金鑰'), KEY);
+    await user.click(screen.getByRole('button', { name: '使用這把金鑰' }));
+    expect(await screen.findByText('好的。')).toBeInTheDocument();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test('switching to another mode still drops it, as before', async () => {
+    const { user, fetchImpl } = setup([reply([{ type: 'answer', text: '好的。' }])]);
+    await ask(user, '推薦一門課');
+    const modes = screen.getByRole('group', { name: '小山能幫的事' });
+    await user.click(within(modes).getByRole('button', { name: '職涯' }));
+    await user.click(within(modes).getByRole('button', { name: '排課' }));
+    await unlock(user);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+// 2026-11-18 真模型實測：模型回「已將候選課程加入清單」，實際上沒有給任何變更；畫面要自己講清楚課表沒動。
+describe('AiPanel says when nothing changed', () => {
+  test('an answer without changes is marked as not having changed the timetable', async () => {
+    const { user, onApply } = setup([reply([{ type: 'answer', text: '已為您將候選課程加入清單中。' }])]);
+    await unlock(user);
+    await ask(user, '幫我找週三下午的通識');
+    expect(await screen.findByText('已為您將候選課程加入清單中。')).toBeInTheDocument();
+    expect(screen.getByText('這次沒有改動課表。')).toBeInTheDocument();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  test('an applied change is not marked that way', async () => {
+    const { user } = setup([reply([{ type: 'addToSchedule', course: '900001001' }, { type: 'answer', text: '加了統計學。' }])]);
+    await unlock(user);
+    await ask(user, '加統計學');
+    expect(await screen.findByText('加了統計學。')).toBeInTheDocument();
+    expect(screen.queryByText('這次沒有改動課表。')).toBeNull();
+  });
+});
+
+// 2026-11-18 UI/UX 審查（使用者核可）：設定畫面只講當下要做的事；申請步驟就地看得到（規格 6.3），其餘收進「了解更多」。
+describe('AiPanel setup says only what is needed right now', () => {
+  test('the age step keeps the checkbox sentence with the terms link and one plain warning; the rest is behind 了解更多', async () => {
+    const { user } = setup();
+    await ask(user, '加統計學');
+    const box = screen.getByRole('checkbox', { name: /我已年滿 18 歲，並讀過 Gemini API 條款/ });
+    expect(box.closest('label')).not.toHaveTextContent('改進 Google 產品');
+    expect(screen.getByRole('link', { name: 'Gemini API 條款' })).toHaveAttribute('href', 'https://ai.google.dev/gemini-api/terms');
+    expect(screen.getByText('你打的字會送到 Google，不要寫姓名、學號、成績。')).toBeVisible();
+    const more = screen.getByText('了解更多').closest('details')!;
+    expect(more).not.toHaveAttribute('open');
+    expect(more).toHaveTextContent('免費額度的內容可能被用來改進 Google 產品');
+    expect(within(more).getByRole('link', { name: '隱私說明' })).toHaveAttribute('href', '/privacy#gemini');
+  });
+
+  test('the key step explains what a key is, shows how to get one on the spot, and drops the implementation wording', async () => {
+    const { user } = setup();
+    await ask(user, '加統計學');
+    await user.click(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ }));
+    const group = screen.getByRole('group', { name: '金鑰設定' });
+    expect(group).toHaveTextContent('Google 免費給你的一串英數字');
+    expect(group).not.toHaveTextContent('記憶體');
+    expect(group).toHaveTextContent('金鑰只留在這個分頁，重新整理要再貼一次');
+    const how = within(group).getByText('怎麼拿到金鑰？').closest('details')!;
+    expect(within(how).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(how).getByRole('link', { name: 'Google AI Studio' })).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
+    expect(how).toHaveTextContent('API keys');
+    expect(within(group).getByRole('link', { name: '隱私說明' })).toHaveAttribute('href', '/privacy#gemini');
+    expect(within(group).getByRole('checkbox', { name: /這個分頁記住金鑰/ })).toBeInTheDocument();
+  });
+});
+
+describe('no-key interactive demo suite', () => {
+  test('respects freeDays and noEarly when playing 看示範', async () => {
+    const varied = [
+      courseOf('900001001', '週五通識', '五34', '人文通識'),
+      courseOf('900002001', '早八通識', '二12', '人文通識'),
+      courseOf('900003001', '週四通識', '四D5', '自然通識'),
+    ];
+    const variedCatalog = new Map(varied.map((course) => [toScheduleCourse(course).key, toScheduleCourse(course)]));
+    const base = createPlannerState();
+    const planner = { ...base, preferences: { ...base.preferences, freeDays: [5], noEarly: true } };
+    const onApply = vi.fn((changes: Change[]) => applyAiChangeSet(planner, changes, variedCatalog, { profile: {} }));
+    const { user } = setup([], { courses: varied, catalog: variedCatalog, planner, onApply });
+    await user.click(screen.getByRole('button', { name: '看示範' }));
+    expect(onApply).toHaveBeenCalledWith([{ type: 'addToSchedule', key: '1151:900003001' }], '示範：AI 已修改課表');
+    expect(await screen.findByText(/我幫你加了「週四通識」/)).toBeInTheDocument();
+  });
+
+  test('試試衝堂攔截 sends a clashing change set through the deterministic guardrail and labels it as 示範', async () => {
+    const { user, onApply, fetchImpl } = setup();
+    await user.click(screen.getByRole('button', { name: '試試衝堂攔截' }));
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('沒有修改課表，因為：')).toBeInTheDocument();
+    expect(screen.getByText('示範')).toBeInTheDocument();
+    expect(screen.getByText(/每週時段重疊/)).toBeInTheDocument();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('試試一次補 2 門 adds 2 non-clashing courses in one undoable change and labels it as 示範', async () => {
+    const onUndo = vi.fn();
+    const { user, onApply, fetchImpl } = setup([], { onUndo, undoLabel: '示範：一次補 2 門課' });
+    await user.click(screen.getByRole('button', { name: '試試一次補 2 門' }));
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply.mock.calls[0]![0]).toHaveLength(2);
+    expect(await screen.findByText(/已幫你加入 2 門課/)).toBeInTheDocument();
+    expect(screen.getByText('示範')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '復原' })).toBeInTheDocument();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('hides all demo scenario buttons when features.demo is off or a key is set', async () => {
+    const features = { orb: true, demo: false, qa: false, career: false, screenshot: false, graduation: true, liveCheck: true };
+    const { unmount } = render(
+      <AiPanel client={createGeminiClient({ fetchImpl: vi.fn(), session: memoryStorage() })} termLabel="115-1" planner={createPlannerState()} catalog={catalog} courses={courses} ready onApply={vi.fn()} features={features} />,
+    );
+    expect(screen.queryByRole('button', { name: '試試衝堂攔截' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '試試一次補 2 門' })).toBeNull();
+    unmount();
+    const { user } = setup();
+    await unlock(user);
+    expect(screen.queryByRole('button', { name: '看示範' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '試試衝堂攔截' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '試試一次補 2 門' })).toBeNull();
+  });
+
+  test('does not claim a course was added when 看示範 or 試試一次補 2 門 is rejected by rules', async () => {
+    const onApply = vi.fn(() => ({ status: 'rejected' as const, violations: [{ code: 'maximum-credits' as const, message: '超過學分上限', courseKeys: [] }] }));
+    const { user } = setup([], { onApply });
+    await user.click(screen.getByRole('button', { name: '看示範' }));
+    expect(await screen.findByText('沒有修改課表，因為：')).toBeInTheDocument();
+    expect(screen.queryByText(/我幫你加了/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: '試試一次補 2 門' }));
+    expect(screen.queryByText(/一次幫你補了/)).toBeNull();
+  });
+});

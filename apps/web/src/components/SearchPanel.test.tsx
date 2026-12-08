@@ -1,0 +1,549 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { rowToCourse, type Course } from '@campusward/engine';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
+import { SearchPanel } from './SearchPanel.tsx';
+
+const make = (code: string, overrides: Record<string, unknown> = {}): Course =>
+  rowToCourse(officialRow({ subNum: code, ...overrides }), { year: 115, semester: 1 }).course!;
+
+const courses = [
+  make('900001001', { subNam: '統計學', teaNam: '王合成', subTime: '一234' }),
+  make('900002001', { subNam: '英文（一）', teaNam: '林範例', subTime: '二D56', lmtKind: '外文通識', emiType: '是' }),
+  make('900003001', { subNam: '統計專題', teaNam: '陳虛構', subTime: '五EF', pay: '收費', gdeType: '碩士班', note: '＠備註:限本系學生' }),
+  ...Array.from({ length: 60 }, (_, index) => make(`9100${String(index).padStart(2, '0')}001`, { subNam: `合成選修${index}`, subTime: '三78' })),
+];
+
+function setup(query = '', extra: Partial<Parameters<typeof SearchPanel>[0]> = {}) {
+  const props = {
+    courses,
+    query,
+    scheduledKeys: new Set<string>(),
+    candidateKeys: new Set<string>(),
+    onAdd: vi.fn(),
+    onRemove: vi.fn(),
+    onCandidate: vi.fn(),
+    ...extra,
+  };
+  render(<SearchPanel {...props} />);
+  return props;
+}
+
+describe('SearchPanel', () => {
+  test('asks for a query before showing the whole catalog', () => {
+    setup();
+    // 2026-11-18：空狀態只留一句。
+    expect(screen.getByText('打課名、老師、課號或系所，例如「經濟系」。')).toBeInTheDocument();
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+  });
+
+  test('finds courses by title or teacher and reports the count', () => {
+    setup('統計');
+    expect(screen.getByText('找到 2 門')).toBeInTheDocument();
+    expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['統計學', '統計專題']);
+  });
+
+  test('shows the official time, code, teacher and credits', () => {
+    setup('統計學');
+    const item = screen.getByRole('article');
+    expect(item).toHaveTextContent('900001001');
+    expect(item).toHaveTextContent('王合成');
+    expect(item).toHaveTextContent('週一 234');
+    expect(item).toHaveTextContent('3 學分');
+  });
+
+  test('labels English-taught, general education, fee and graduate courses', () => {
+    setup('英文');
+    expect(screen.getByRole('article')).toHaveTextContent('外文通識');
+    expect(screen.getByRole('article')).toHaveTextContent('英語授課');
+    setup('統計專題');
+    const item = screen.getAllByRole('article').at(-1)!;
+    expect(item).toHaveTextContent('收費');
+    expect(item).toHaveTextContent('碩士班');
+  });
+
+  test('filters by weekday', async () => {
+    const user = userEvent.setup();
+    setup('統計');
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.click(screen.getByRole('button', { name: '週五' }));
+    expect(screen.getByRole('button', { name: '週五' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['統計專題']);
+  });
+
+  test('filters by time of day', async () => {
+    const user = userEvent.setup();
+    setup('統計');
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.click(screen.getByRole('button', { name: '晚上' }));
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+  });
+
+  test('filters by general education category without a keyword', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: '通識類別' }), '外文通識');
+    expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['英文（一）']);
+  });
+
+  test('shows 25 results per page and pages through the rest', async () => {
+    const user = userEvent.setup();
+    setup('合成選修');
+    expect(screen.getAllByRole('article')).toHaveLength(25);
+    expect(screen.getByText('1–25 / 60')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一頁' }));
+    await user.click(screen.getByRole('button', { name: '下一頁' }));
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(screen.getByText('51–60 / 60')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '下一頁' })).toBeDisabled();
+    await user.selectOptions(screen.getByRole('combobox', { name: '每頁筆數' }), '100');
+    expect(screen.getAllByRole('article')).toHaveLength(60);
+  });
+
+  test('suggests loosening filters when nothing matches', () => {
+    setup('不存在的課');
+    expect(screen.getByText('沒有符合的課。試試別的關鍵字，或放寬星期與時段。')).toBeInTheDocument();
+  });
+
+  test('adds a course to the timetable or the candidate list', async () => {
+    const user = userEvent.setup();
+    const props = setup('統計學');
+    await user.click(screen.getByRole('button', { name: '加入課表：統計學' }));
+    expect(props.onAdd).toHaveBeenCalledWith(courses[0]);
+    await user.click(screen.getByRole('button', { name: '加入候選：統計學' }));
+    expect(props.onCandidate).toHaveBeenCalledWith(courses[0]);
+  });
+
+  test('offers removal for a course already in the timetable', async () => {
+    const user = userEvent.setup();
+    const props = setup('統計學', { scheduledKeys: new Set(['1151:900001001']) });
+    await user.click(screen.getByRole('button', { name: '移出課表：統計學' }));
+    expect(props.onRemove).toHaveBeenCalledWith(courses[0]);
+  });
+
+  test('expands official details with safe links', async () => {
+    const user = userEvent.setup();
+    setup('統計專題');
+    await user.click(screen.getByRole('button', { name: /統計專題/, expanded: false }));
+    const details = screen.getByRole('region', { name: '統計專題 詳細資料' });
+    expect(details).toHaveTextContent('限本系學生');
+    expect(details).toHaveTextContent('綜合900101');
+    const syllabus = within(details).getByRole('link', { name: /課綱/ });
+    expect(syllabus).toHaveAttribute('target', '_blank');
+    expect(syllabus).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(syllabus.getAttribute('href')).toMatch(/^https:\/\/newdoc\.nccu\.edu\.tw\//);
+  });
+});
+
+test('marks courses the student already passed, according to the imported record', () => {
+  setup('統計', { passedAs: (course: Course) => (course.title === '統計學' ? '統計學' : null) });
+  const [first, second] = screen.getAllByRole('article');
+  expect(within(first!).getByText('已修過')).toBeInTheDocument();
+  expect(within(second!).queryByText('已修過')).not.toBeInTheDocument();
+});
+
+describe('finding the right section', () => {
+  const sections = [
+    make('900201001', { subNam: '個體經濟學', subGde: '經濟二甲經濟二乙', subTime: '一D56', note: '＠備註:經濟系、地政系學生優先。其餘學生第二階段加選。' }),
+    make('900202001', { subNam: '經濟學', subGde: '經濟系', subKind: '必修', subTime: '二34', emiType: '是' }),
+    make('900203001', { subNam: '計量經濟', subGde: '經濟碩一', subKind: '選修', subTime: '三12', gdeType: '碩士班' }),
+    make('900204001', { subNam: '線性代數', subGde: '應數一', subTime: '四B12' }),
+    make('900205001', { subNam: '人際溝通', subGde: '教務處通識教育中心', subKind: '', subTime: '五78', lmtKind: '社會通識' }),
+    make('900206001', { subNam: '初級會計學（一）初級會計學（一）初級會計學（一）', subGde: '會計系', subTime: '五34', lmtKind: '自然通識' }),
+  ];
+  const titles = () => screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent);
+  const panel = (query = '', extra: Partial<Parameters<typeof SearchPanel>[0]> = {}) => setup(query, { courses: sections, ...extra });
+  const openFilters = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: /多條件搜尋/ }));
+
+  test('shows the offering group and the first restriction sentence under the title', () => {
+    panel('個體經濟學');
+    expect(screen.getByRole('article')).toHaveTextContent('經濟二・經濟系、地政系學生優先');
+    expect(screen.getByRole('article')).not.toHaveTextContent('其餘學生');
+  });
+
+  test('says whose requirement it is instead of a bare 必修', () => {
+    panel('經濟學');
+    const [item] = screen.getAllByRole('article');
+    expect(item).toHaveTextContent('經濟系 必修');
+  });
+
+  test('shows clock times next to the NCCU periods', () => {
+    panel('個體經濟學');
+    expect(screen.getByRole('article')).toHaveTextContent('週一 D56（13:10–16:00）');
+  });
+
+  test('does not cut long titles and keeps the full name as a tooltip', () => {
+    panel('初級會計學');
+    const heading = within(screen.getByRole('article')).getByRole('heading');
+    expect(heading).not.toHaveClass('truncate');
+    expect(heading).toHaveAttribute('title', '初級會計學（一）初級會計學（一）初級會計學（一）');
+  });
+
+  test('keywords also match the offering group, general education and tags', () => {
+    panel('經濟系');
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+  });
+
+  test('filters by department and grade', async () => {
+    const user = userEvent.setup();
+    panel();
+    await openFilters(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: '開課系所' }), '經濟');
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+    await user.selectOptions(screen.getByRole('combobox', { name: '年級' }), '碩一');
+    expect(titles()).toEqual(['計量經濟']);
+  });
+
+  test('offers 所有通識 in the general education selector', async () => {
+    const user = userEvent.setup();
+    panel();
+    await openFilters(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: '通識類別' }), '所有通識');
+    expect(titles()).toEqual(['人際溝通', '初級會計學（一）初級會計學（一）初級會計學（一）']);
+  });
+
+  test('filters by degree level, defaulting to the student\'s level', async () => {
+    const user = userEvent.setup();
+    panel('經濟', { defaultDegree: 'undergrad' });
+    expect(titles()).toEqual(['個體經濟學', '經濟學']);
+    await openFilters(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: '學制' }), '全部');
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+  });
+
+  test('switches for English-taught courses', async () => {
+    const user = userEvent.setup();
+    panel();
+    await openFilters(user);
+    await user.click(screen.getByRole('button', { name: '英語授課' }));
+    expect(titles()).toEqual(['經濟學']);
+    await user.click(screen.getByRole('button', { name: '英語授課' }));
+    await user.click(screen.getByRole('button', { name: '週四' }));
+    expect(titles()).toEqual(['線性代數']);
+  });
+
+  // 易用性審查第 2 名（2026-11-01）：偏好只設一次，每次搜課自動套用；暫時的「排除早八」「隱藏衝堂」開關收成一個入口。
+  test('applies the saved free days and no-early preference to every search, and can show everything', async () => {
+    const user = userEvent.setup();
+    panel('經濟', { preferences: { freeDays: [2], noEarly: true } });
+    expect(titles()).toEqual(['個體經濟學']);
+    expect(screen.queryByRole('button', { name: /排除早八/ })).toBeNull();
+    expect(screen.getByText(/依偏好隱藏 2 門/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '顯示全部' }));
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+    await user.click(screen.getByRole('button', { name: '套用偏好' }));
+    expect(titles()).toEqual(['個體經濟學']);
+  });
+
+  test('without preferences nothing is hidden and no note is shown', () => {
+    panel('經濟');
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+    expect(screen.queryByText(/依偏好隱藏/)).toBeNull();
+  });
+
+  test('when every match clashes, shows them right away instead of an empty list', () => {
+    panel('個體經濟學', { clashesOf: () => ['臺灣政治'] });
+    expect(titles()).toEqual(['個體經濟學']);
+    expect(screen.getByRole('article')).toHaveTextContent('與「臺灣政治」衝堂');
+    expect(screen.queryByRole('button', { name: /會衝堂（展開）/ })).toBeNull();
+  });
+
+  test('collapses courses that clash with the timetable to the end, still marked', async () => {
+    const user = userEvent.setup();
+    panel('經濟', { clashesOf: (course: Course) => (course.code === '900201001' ? ['臺灣政治'] : []) });
+    expect(titles()).toEqual(['經濟學', '計量經濟']);
+    expect(screen.queryByRole('button', { name: '隱藏會衝堂的課' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '另有 1 門會衝堂（展開）' }));
+    expect(titles()).toEqual(['經濟學', '計量經濟', '個體經濟學']);
+    const clashing = screen.getAllByRole('article')[2]!;
+    expect(clashing).toHaveTextContent('與「臺灣政治」衝堂');
+    expect(clashing).toHaveAttribute('data-clash', 'true');
+    await user.click(screen.getByRole('button', { name: '收起會衝堂的 1 門' }));
+    expect(titles()).toEqual(['經濟學', '計量經濟']);
+  });
+
+  test('the heart reflects whether the course is already a candidate', () => {
+    panel('經濟學', { candidateKeys: new Set(['1151:900202001']) });
+    const heart = screen.getByRole('button', { name: '加入候選：經濟學' });
+    expect(heart).toHaveAttribute('aria-pressed', 'true');
+    expect(heart).toHaveAttribute('title', '已在候選，再按一次移出');
+  });
+});
+
+// 易用性審查第 3 名（2026-11-01）：點空堂直接列出填得進去的課，預設通識，可切本系／全部；有畢業缺口的通識類別排前面。
+describe('finding courses for a free stretch', () => {
+  const free = [
+    make('900301001', { subNam: '通識早上', subGde: '教務處通識教育中心', subKind: '', subTime: '五34', lmtKind: '人文通識' }),
+    make('900302001', { subNam: '本系課', subGde: '會計二', subTime: '五34' }),
+    make('900303001', { subNam: '別系課', subGde: '經濟二', subTime: '五4' }),
+    make('900304001', { subNam: '中文通識課', subGde: '教務處通識教育中心', subKind: '', subTime: '五34', lmtKind: '中文通識' }),
+    make('900305001', { subNam: '超出空堂', subGde: '教務處通識教育中心', subKind: '', subTime: '五45', lmtKind: '人文通識' }),
+    make('900306001', { subNam: '沒碰到那一節', subGde: '教務處通識教育中心', subKind: '', subTime: '五12', lmtKind: '人文通識' }),
+  ];
+  const titles = () => screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent);
+  const slot = { day: 5, period: '4', start: 490, end: 720, codes: ['1', '2', '3', '4'], nonce: 1 };
+
+  test('lists only courses that fit the stretch and touch the clicked period, 通識 first by default', () => {
+    setup('', { courses: free, slot });
+    // 2026-11-18：標題講學生的話（原本是「週五 1–4 節空堂（08:10–12:00）・要上到第 4 節」）。
+    expect(screen.getByText('週五第 4 節排得進去的課')).toBeInTheDocument();
+    const scope = screen.getByRole('group', { name: '空堂找課範圍' });
+    expect(within(scope).getByRole('button', { name: '通識' })).toHaveAttribute('aria-pressed', 'true');
+    expect(titles()).toEqual(['通識早上', '中文通識課']);
+  });
+
+  test('本系 uses the student\'s department and 全部 drops the category', async () => {
+    const user = userEvent.setup();
+    setup('', { courses: free, slot, identityDepartment: '會計' });
+    const scope = screen.getByRole('group', { name: '空堂找課範圍' });
+    await user.click(within(scope).getByRole('button', { name: '本系' }));
+    expect(titles()).toEqual(['本系課']);
+    await user.click(within(scope).getByRole('button', { name: '全部' }));
+    expect(titles()).toEqual(['通識早上', '本系課', '別系課', '中文通識課']);
+  });
+
+  test('without a class there is no 本系 tab', () => {
+    setup('', { courses: free, slot });
+    expect(within(screen.getByRole('group', { name: '空堂找課範圍' })).queryByRole('button', { name: '本系' })).toBeNull();
+  });
+
+  test('categories the graduation audit says are missing come first', () => {
+    setup('', { courses: free, slot, priorityCategories: ['中文通識'] });
+    expect(titles()).toEqual(['中文通識課', '通識早上']);
+  });
+
+  // 易用性審查第 8 名：手機行程檢視的「找課」帶整段空檔過來，不是某一節，所以整段裡排得進去的都算。
+  test('a whole stretch from the agenda lists everything inside it, without a clicked period', () => {
+    setup('', { courses: free, slot: { ...slot, anyPeriod: true } });
+    expect(titles()).toEqual(['通識早上', '中文通識課', '沒碰到那一節']);
+  });
+
+  // 「沒選上」的課按「找這段時間的課」：那門課本身（和同一門課的別班）不該又列出來。
+  test('courses the slot excludes (the lost course and its other sections) are left out', () => {
+    const lost = make('900307001', { subNam: '沒選上的通識', subGde: '教務處通識教育中心', subKind: '', subTime: '五34', lmtKind: '人文通識' });
+    const lostOther = make('900307011', { subNam: '沒選上的通識', subGde: '教務處通識教育中心', subKind: '', subTime: '五4', lmtKind: '人文通識', teaNam: '李範例' });
+    setup('', { courses: [...free, lost, lostOther], slot: { ...slot, exclude: ['1151:900307001', '1151:900307011'] } });
+    expect(titles()).toEqual(['通識早上', '中文通識課']);
+  });
+
+  test('the slot chip says which period the courses have to cover when the free stretch is longer, and its accessible name contains its visible text', () => {
+    setup('', { courses: free, slot });
+    const chip = screen.getByRole('button', { name: '清除空堂：週五第 4 節排得進去的課' });
+    expect(chip).toHaveTextContent('週五第 4 節排得進去的課');
+    expect(chip.getAttribute('aria-label')).toContain(chip.textContent?.trim() ?? '');
+    expect(chip).not.toHaveTextContent('空堂（');
+  });
+
+  test('a whole stretch from the agenda has no clicked period in the chip, and its accessible name contains its visible text', () => {
+    setup('', { courses: free, slot: { ...slot, anyPeriod: true } });
+    const chip = screen.getByRole('button', { name: '清除空堂：週五 1–4 節排得進去的課' });
+    expect(chip).toHaveTextContent('週五 1–4 節排得進去的課');
+    expect(chip.getAttribute('aria-label')).toContain(chip.textContent?.trim() ?? '');
+  });
+
+  test('the hidden note names only the preferences that actually hid something', () => {
+    const monday = [
+      make('900311001', { subNam: '週一早八通識', subGde: '教務處通識教育中心', subKind: '', subTime: '一12', lmtKind: '人文通識' }),
+      make('900312001', { subNam: '週一第二節通識', subGde: '教務處通識教育中心', subKind: '', subTime: '一2', lmtKind: '人文通識' }),
+    ];
+    setup('', { courses: monday, slot: { day: 1, period: '2', start: 490, end: 720, codes: ['1', '2', '3', '4'], nonce: 1 }, preferences: { freeDays: [5], noEarly: true } });
+    expect(screen.getByText(/依偏好隱藏 1 門/)).toHaveTextContent('依偏好隱藏 1 門（不要早八）');
+    expect(screen.getByText(/依偏好隱藏 1 門/)).not.toHaveTextContent('週五');
+  });
+
+  test('clearing the stretch goes back to a normal search', async () => {
+    const user = userEvent.setup();
+    setup('', { courses: free, slot });
+    await user.click(screen.getByRole('button', { name: '清除空堂：週五第 4 節排得進去的課' }));
+    expect(screen.queryByRole('group', { name: '空堂找課範圍' })).toBeNull();
+  });
+});
+
+// 2026-11-01 易用性審查第 9 名：選好條件、開始捲結果時，篩選區收成一行可以取消的小標籤，點這一行再展開。
+describe('collapsing the filters', () => {
+  const results = () => screen.getByRole('list', { name: '搜尋結果' });
+  async function chooseFilters() {
+    const user = userEvent.setup();
+    setup('');
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.click(screen.getByRole('button', { name: '週三' }));
+    await user.click(screen.getByRole('button', { name: '下午' }));
+    return user;
+  }
+
+  test('scrolling the results folds the chosen filters into one row of removable chips', async () => {
+    const user = await chooseFilters();
+    expect(screen.getByRole('group', { name: '星期' })).toBeVisible();
+    fireEvent.scroll(results(), { target: { scrollTop: 120 } });
+    expect(screen.queryByRole('group', { name: '星期' })).toBeNull();
+    const row = screen.getByRole('group', { name: '已選條件' });
+    expect(within(row).getByRole('button', { name: '週三，取消條件' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: '下午，取消條件' })).toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: '下午，取消條件' }));
+    expect(within(screen.getByRole('group', { name: '已選條件' })).queryByRole('button', { name: '下午，取消條件' })).toBeNull();
+    await user.click(within(screen.getByRole('group', { name: '已選條件' })).getByRole('button', { name: '展開條件' }));
+    expect(screen.getByRole('button', { name: '週三' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '下午' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('on a phone the page itself scrolls: scrolling past the top of the results also folds them', async () => {
+    await chooseFilters();
+    fireEvent.scroll(window);
+    expect(screen.queryByRole('group', { name: '星期' })).toBeNull();
+    expect(screen.getByRole('group', { name: '已選條件' })).toBeInTheDocument();
+  });
+
+  test('adding a course folds the filters, so the undo toast never covers the first result', async () => {
+    const user = await chooseFilters();
+    await user.click(screen.getAllByRole('button', { name: /^加入課表/ })[0]!);
+    expect(screen.queryByRole('group', { name: '星期' })).toBeNull();
+  });
+
+  test('stays open while nothing is chosen, and removing the last chip hides the row', async () => {
+    const user = userEvent.setup();
+    setup('統計');
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    fireEvent.scroll(results(), { target: { scrollTop: 120 } });
+    expect(screen.getByRole('group', { name: '星期' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '週五' }));
+    fireEvent.scroll(results(), { target: { scrollTop: 240 } });
+    const row = screen.getByRole('group', { name: '已選條件' });
+    await user.click(within(row).getByRole('button', { name: '週五，取消條件' }));
+    expect(screen.queryByRole('group', { name: '已選條件' })).toBeNull();
+  });
+});
+
+// 2026-11-18：只有一頁時不顯示「每頁筆數」和翻頁，只說幾門課。
+test('a short result list shows the count without a page-size picker or pager', () => {
+  setup('統計');
+  expect(screen.getByText('2 門課')).toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: '每頁筆數' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '下一頁' })).toBeNull();
+});
+
+// 2026-12-07 P0-A2：桌機 1280×800 搜課底部免責與分頁分層排列，不擠成直條，展開多條件時結果區保留舒適最小高度。
+test('keeps the pager and disclaimer on separate stacked rows and preserves minimum height for results on desktop', () => {
+  setup('合成選修');
+  const pager = screen.getByRole('navigation', { name: '搜尋結果分頁' });
+  const disclaimer = screen.getByText(/本工具僅供排課使用/);
+  expect(pager.parentElement).not.toBe(disclaimer.parentElement);
+  expect(disclaimer.parentElement?.parentElement).toBe(pager.parentElement);
+  const resultsBox = screen.getByRole('list', { name: '搜尋結果' }).parentElement;
+  expect(resultsBox?.className).toMatch(/md:min-h-/);
+});
+
+// 2026-11-18 手機改版（使用者看過對照圖核可）：手機的搜尋結果是一列一門課的清單——課名、一行重點、右邊一顆圓的「＋」。
+// 原本一張卡 221px 高、9 種字級粗細，一屏只看得到一門課；課號、教室、愛心收藏點開才看。
+describe('search results on a phone', () => {
+  let restore = () => {};
+  afterEach(() => restore());
+  const phone = async (query: string, extra: Partial<Parameters<typeof SearchPanel>[0]> = {}) => {
+    const { phoneScreen } = await import('../test/phoneScreen.ts');
+    restore = phoneScreen();
+    return setup(query, extra);
+  };
+
+  test('a row shows the title and one line of teacher, time and credits; the code and classroom wait in the details', async () => {
+    await phone('統計學');
+    const row = screen.getByRole('article');
+    expect(row).toHaveAttribute('data-row', 'compact');
+    expect(within(row).getByRole('heading', { name: '統計學' })).toBeInTheDocument();
+    expect(row).toHaveTextContent('王合成・週一 234・3 學分');
+    expect(row).not.toHaveTextContent('900001001');
+    expect(row).not.toHaveTextContent('綜合900101');
+    await userEvent.setup().click(within(row).getByRole('button', { name: /統計學.*看詳細資料/ }));
+    const details = within(row).getByRole('region', { name: '統計學 詳細資料' });
+    expect(details).toHaveTextContent('900001001');
+    expect(details).toHaveTextContent('綜合900101');
+    // 列上沒寫的上課時刻點開才看；老師、學分列上已經有，不重複。
+    expect(details).toHaveTextContent('週一 234（09:10–12:00）');
+    for (const label of ['教師', '學分']) expect(within(details).queryByText(label)).toBeNull();
+  });
+
+  test('adding is one round button on the right; the heart is offered once the row is opened', async () => {
+    const props = await phone('統計學');
+    const user = userEvent.setup();
+    const row = screen.getByRole('article');
+    expect(within(row).queryByRole('button', { name: '加入候選：統計學' })).toBeNull();
+    await user.click(within(row).getByRole('button', { name: '加入課表：統計學' }));
+    expect(props.onAdd).toHaveBeenCalledTimes(1);
+    await user.click(within(row).getByRole('button', { name: /統計學.*看詳細資料/ }));
+    await user.click(within(row).getByRole('button', { name: '加入候選：統計學' }));
+    expect(props.onCandidate).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps the tags, marks a course that has restrictions, and says who it is offered to', async () => {
+    await phone('統計專題');
+    const row = screen.getByRole('article');
+    expect(row).toHaveTextContent('有限制');
+    expect(row).toHaveTextContent('收費');
+  });
+
+  test('a clash is said on the row, and a course on the timetable gets 移出 instead', async () => {
+    await phone('統計學', { clashesOf: () => ['會計學'], scheduledKeys: new Set<string>() });
+    expect(screen.getByRole('article')).toHaveTextContent('與「會計學」衝堂');
+  });
+
+  // 獨立審查後對齊核可的對照圖：一列只有兩行（課名、一行重點加標籤），開課對象那行點開才看；搜課列不放左邊色條
+  //（課表上的藍條是「你的課」，搜課整排藍條會被誤會）。
+  test('a row is two lines: who it is offered to waits in the details, and there is no colour bar', async () => {
+    await phone('統計專題');
+    const row = screen.getByRole('article');
+    expect(row).not.toHaveTextContent('限本系學生');
+    expect(row.className).not.toMatch(/border-l-4/);
+    expect(within(row).getByRole('button', { name: /統計專題.*看詳細資料/ })).toHaveTextContent('有限制');
+    await userEvent.setup().click(within(row).getByRole('button', { name: /統計專題.*看詳細資料/ }));
+    expect(within(row).getByRole('region', { name: '統計專題 詳細資料' })).toHaveTextContent('限本系學生');
+  });
+
+  // 對照圖：常用條件是搜尋框下面一排可以直接點的標籤，不用先點進「多條件搜尋」。
+  test('common filters are one tap under the search box: a weekday finds courses without typing', async () => {
+    await phone('');
+    const user = userEvent.setup();
+    const quick = screen.getByRole('group', { name: '常用條件' });
+    expect(within(quick).getAllByRole('button').map((button) => button.textContent)).toEqual(['通識', '週一', '週二', '週三', '週四', '週五', '早上', '下午', '晚上']);
+    await user.click(within(quick).getByRole('button', { name: '週五' }));
+    expect(within(quick).getByRole('button', { name: '週五' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['統計專題']);
+    await user.click(within(quick).getByRole('button', { name: '週五' }));
+    await user.click(within(quick).getByRole('button', { name: '通識' }));
+    expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['英文（一）']);
+  });
+
+  test('不衝堂 is on by default and one tap shows the clashing courses too; the count says how many', async () => {
+    await phone('統計', { clashesOf: (course) => (course.title === '統計學' ? ['會計學'] : []) });
+    const user = userEvent.setup();
+    const chip = within(screen.getByRole('group', { name: '常用條件' })).getByRole('button', { name: '不衝堂' });
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByTestId('result-count')).toHaveTextContent('1 門・另有 1 門會衝堂');
+    await user.click(chip);
+    expect(chip).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getByTestId('result-count')).toHaveTextContent('2 門');
+  });
+
+  test('多條件搜尋 stays one tap away, and the quick row steps aside while it is open', async () => {
+    await phone('');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    expect(screen.queryByRole('group', { name: '常用條件' })).toBeNull();
+    expect(screen.getByRole('group', { name: '星期' })).toBeVisible();
+  });
+
+  test('on a computer the row is unchanged: code on the row, heart next to 加入', () => {
+    setup('統計學');
+    const row = screen.getByRole('article');
+    expect(row).not.toHaveAttribute('data-row');
+    expect(row).toHaveTextContent('900001001');
+    expect(within(row).getByRole('button', { name: '加入候選：統計學' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '常用條件' })).toBeNull();
+  });
+
+  test('results list is positioned relative so sr-only labels stay clipped inside its scroll container', () => {
+    setup('統計學');
+    expect(screen.getByRole('list', { name: '搜尋結果' })).toHaveClass('relative');
+  });
+});

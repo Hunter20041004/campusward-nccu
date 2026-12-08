@@ -1,0 +1,36 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+*.local.*
+.DS_Store
+test-results/
+playwright-report/
+
+# 圖片預設不進版控（避免截圖夾帶個資）；站內素材以允許清單放行
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.webp
+!apps/web/public/**/*.png
+!apps/web/public/**/*.webp
+
+.impeccable/review/
+# 設計審查的紀錄檔，只留本機
+**/.impeccable/critique/
+
+# 全人系統匯出檔含大量個資，絕不進版控
+exportStudentData*.json
+
+# 代理的工作樹（每個是獨立的 git 工作區）
+.claude/worktrees/
+# 課綱原始頁含教師聯絡方式，只放本機快取（計畫 4.5）
+.cache/
+
+# 給 AI 的內部交接與規則檔，只留本機、不公開
+AGENTS.md
+CLAUDE.md
+HANDOFF.md
+STATUS.md

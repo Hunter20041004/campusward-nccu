@@ -1,0 +1,316 @@
+import { describe, expect, test } from 'vitest';
+import { AiContractError, applyAiChangeSet, MAX_CHANGE_ACTIONS, parseAiActions, type AiAction, type AiApplyResult } from '../src/ai/changeSet.ts';
+import { applyChanges, createPlannerState, type Change, type PlannerState } from '../src/plans.ts';
+import type { PlanItem, ScheduleCourse } from '../src/schedule/selection.ts';
+
+// 新增（計畫 1.11）＋移植自舊 ai-contracts（未知課號、課號錯字修正、逐課非同步）與 ai-planner（保留鎖定課）。
+function course(code: string, title: string, meeting?: { day: number; start: number; end: number }, asyncAllowed = false): ScheduleCourse {
+  return {
+    key: `1151:${code}`, code, title, credits: 3, itemType: 'course', events: [], eligibility: {},
+    meetings: meeting ? [{ ...meeting, label: '' }] : [],
+    delivery: { mode: asyncAllowed ? 'asynchronous-optional' : 'in-person', asyncAllowed, defaultAttendance: 'sync' },
+  };
+}
+const catalog = new Map([
+  course('900001001', '統計學', { day: 1, start: 550, end: 720 }),
+  course('900002001', '會計學', { day: 1, start: 610, end: 780 }),
+  course('900003001', '金融科技導論', { day: 3, start: 550, end: 730 }, true),
+  course('900004001', '人機互動', { day: 4, start: 550, end: 720 }),
+  course('900005001', '週五課', { day: 5, start: 550, end: 720 }),
+].map((value) => [value.key, value]));
+const profile = { level: 'undergrad', year: 3 } as const;
+const json = (actions: unknown[]) => JSON.stringify({ actions });
+
+describe('parseAiActions', () => {
+  test('parses fenced JSON and maps course codes to keys', () => {
+    const parsed = parseAiActions(`\`\`\`json\n${json([{ type: 'addToSchedule', course: '900001001' }])}\n\`\`\``, catalog);
+    expect(parsed.changes).toEqual([{ type: 'addToSchedule', key: '1151:900001001' }]);
+  });
+
+  test('rejects recommendation plans with hallucinated course ids', () => {
+    expect(() => parseAiActions(json([{ type: 'addToSchedule', course: '123456789' }]), catalog)).toThrow(/未知課程/);
+  });
+
+  test('repairs a uniquely identifiable two-character course id typo', () => {
+    expect(parseAiActions(json([{ type: 'addToSchedule', course: '900004011' }]), catalog).changes)
+      .toEqual([{ type: 'addToSchedule', key: '1151:900004001' }]);
+  });
+
+  test('does not guess between several close course codes', () => {
+    expect(() => parseAiActions(json([{ type: 'addToSchedule', course: '900009001' }]), catalog)).toThrow(/未知課程/);
+  });
+
+  test('preserves explicit per-course asynchronous attendance', () => {
+    expect(parseAiActions(json([{ type: 'setAttendance', course: '900003001', attendance: 'async' }]), catalog).changes)
+      .toEqual([{ type: 'setAttendance', key: '1151:900003001', attendance: 'async' }]);
+  });
+
+  test('separates questions and searches from changes', () => {
+    const parsed = parseAiActions(json([
+      { type: 'searchCourses', query: '統計' },
+      { type: 'openCourse', course: '900001001' },
+      { type: 'answer', text: '這門課每週一上課。' },
+      { type: 'recommendCareer', direction: '資料分析' },
+    ]), catalog);
+    expect(parsed.changes).toEqual([]);
+    expect(parsed.requests.map(({ type }) => type)).toEqual(['searchCourses', 'openCourse', 'answer', 'recommendCareer']);
+  });
+
+  test('accepts preference changes', () => {
+    expect(parseAiActions(json([{ type: 'setPreference', freeDays: [5] }]), catalog).changes).toEqual([{ type: 'setPreference', freeDays: [5] }]);
+  });
+
+  test.each([
+    ['an identity action', [{ type: 'setIdentity', year: 4 }]],
+    ['an identity field hidden in a preference', [{ type: 'setPreference', freeDays: [5], year: 4 }]],
+    ['eligibility conditions in a preference', [{ type: 'setPreference', conditionIds: ['official:x'] }]],
+    ['an extra field', [{ type: 'addToSchedule', course: '900001001', locked: true }]],
+    ['an unknown action', [{ type: 'deleteEverything' }]],
+    ['a free day outside the week', [{ type: 'setPreference', freeDays: [8] }]],
+  ])('rejects %s', (_, actions) => {
+    expect(() => parseAiActions(json(actions), catalog)).toThrow(AiContractError);
+  });
+
+  test(`rejects more than ${MAX_CHANGE_ACTIONS} changes`, () => {
+    const many = Array.from({ length: MAX_CHANGE_ACTIONS + 1 }, () => ({ type: 'addCandidate', course: '900001001' }));
+    expect(() => parseAiActions(json(many), catalog)).toThrow(/最多/);
+  });
+
+  test('rejects text that is not a JSON object', () => {
+    expect(() => parseAiActions('好的，我幫你加了統計學', catalog)).toThrow('AI 回覆格式不正確。');
+    expect(() => parseAiActions('[]', catalog)).toThrow('AI 回覆格式不正確。');
+  });
+
+  test('cannot express identity changes in the action type', () => {
+    // @ts-expect-error AI 動作沒有設定身分的類型
+    const identity: AiAction = { type: 'setIdentity', year: 4 };
+    // @ts-expect-error 偏好裡不能放資格條件
+    const condition: AiAction = { type: 'setPreference', conditionIds: ['x'] };
+    expect([identity, condition]).toHaveLength(2);
+  });
+});
+
+describe('applyAiChangeSet', () => {
+  const seeded = (changes: Change[]): PlannerState => {
+    const result = applyChanges(createPlannerState(), changes, catalog, { autoBackup: false });
+    if (result.status !== 'applied') throw new Error(result.status);
+    return result.state;
+  };
+  const keysOf = (state: PlannerState) => state.plans.find(({ id }) => id === state.activePlanId)!.items.map(({ key }) => key);
+
+  test('applies a valid change set and reports what was added', () => {
+    const result = applyAiChangeSet(createPlannerState(), [{ type: 'addToSchedule', key: '1151:900001001' }, { type: 'addToSchedule', key: '1151:900004001' }], catalog, { profile });
+    if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+    expect(keysOf(result.state)).toEqual(['1151:900001001', '1151:900004001']);
+    expect(result.diff.added).toEqual(['1151:900001001', '1151:900004001']);
+  });
+
+  test('rejects a change set that creates a conflict and leaves the state unchanged', () => {
+    const result = applyAiChangeSet(createPlannerState(), [{ type: 'addToSchedule', key: '1151:900001001' }, { type: 'addToSchedule', key: '1151:900002001' }], catalog, { profile });
+    expect(result.status).toBe('rejected');
+    if (result.status === 'rejected') expect(result.violations.map(({ code }) => code)).toEqual(['weekly-conflict']);
+  });
+
+  test('applies a recommendation while preserving every locked selected course', () => {
+    const state = seeded([{ type: 'addToSchedule', key: '1151:900004001' }]);
+    state.plans[0]!.items[0]!.locked = true;
+    const result = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: '1151:900004001' }, { type: 'addToSchedule', key: '1151:900001001' }], catalog, { profile });
+    expect(result.status).toBe('rejected');
+    if (result.status === 'rejected') expect(result.violations.map(({ code }) => code)).toEqual(['locked-course-removed']);
+  });
+
+  test('applies the recommendation asynchronous choice to each named course', () => {
+    const result = applyAiChangeSet(createPlannerState(), [
+      { type: 'addToSchedule', key: '1151:900004001' },
+      { type: 'addToSchedule', key: '1151:900003001' },
+      { type: 'setAttendance', key: '1151:900003001', attendance: 'async' },
+    ], catalog, { profile });
+    if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+    expect(result.state.plans[0]!.items.map(({ key, attendance }) => ({ key, attendance }))).toEqual([
+      { key: '1151:900004001', attendance: 'sync' },
+      { key: '1151:900003001', attendance: 'async' },
+    ]);
+  });
+
+  test('enforces the free-day preference set in the same change set', () => {
+    const result = applyAiChangeSet(createPlannerState(), [{ type: 'setPreference', freeDays: [5] }, { type: 'addToSchedule', key: '1151:900005001' }], catalog, { profile });
+    expect(result.status === 'rejected' && result.violations.map(({ code }) => code)).toEqual(['free-day-occupied']);
+  });
+
+  test('does not blame a change set for problems that already existed', () => {
+    const state = seeded([{ type: 'addToSchedule', key: '1151:900001001' }, { type: 'addToSchedule', key: '1151:900002001' }]);
+    const result = applyAiChangeSet(state, [{ type: 'addToSchedule', key: '1151:900004001' }], catalog, { profile });
+    expect(result.status).toBe('applied');
+  });
+
+  test('rejects an invalid internship preference', () => {
+    const result = applyAiChangeSet(createPlannerState(), [{ type: 'setPreference', internship: { targetDays: 2, start: '09:00', end: '09:30', mode: 'auto', fixedDays: {} } }], catalog, { profile });
+    expect(result.status === 'rejected' && result.violations.map(({ code }) => code)).toEqual(['invalid-preference']);
+  });
+
+  test('backs up before an AI change set removes a single course', () => {
+    const result = applyAiChangeSet(seeded([{ type: 'addToSchedule', key: '1151:900004001' }]), [{ type: 'removeFromSchedule', key: '1151:900004001' }], catalog, { profile });
+    expect(result.status === 'applied' && result.autoBackupPlanIds).toHaveLength(1);
+  });
+
+  test('passes through the automatic backup confirmation', () => {
+    const result = applyAiChangeSet(seeded([{ type: 'addToSchedule', key: '1151:900004001' }]), [{ type: 'removeFromSchedule', key: '1151:900004001' }], catalog, { profile, autoBackupLimit: 0 });
+    expect(result).toEqual({ status: 'needsConfirmation', reason: 'autoBackupFull', limit: 0, replace: 1 });
+  });
+});
+
+// 程式碼審查修正（2026-10-28）
+describe('review fixes', () => {
+  const seededWith = (keys: string[]): PlannerState => {
+    const result = applyChanges(createPlannerState(), keys.map((key): Change => ({ type: 'addToSchedule', key })), catalog, { autoBackup: false });
+    if (result.status !== 'applied') throw new Error(result.status);
+    return result.state;
+  };
+
+  // 4.0b 起「學分變多」就算新問題（見下方）；這裡保留原意：學分問題原本就在、這次沒有變差，就不怪這次變更。
+  test('does not blame a change set for a schedule-wide problem that already existed and did not get worse', () => {
+    const state = seededWith(['1151:900001001']);
+    const result = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: '1151:900001001' }, { type: 'addToSchedule', key: '1151:900004001' }], catalog, { profile, maximumCredits: 2 });
+    expect(result.status).toBe('applied');
+  });
+
+  test('refuses to remove a candidate that is locked in any plan', () => {
+    const state = seededWith(['1151:900004001']);
+    state.plans[0]!.items[0]!.locked = true;
+    const created = applyChanges(state, [{ type: 'createPlan', name: '備案' }, { type: 'removeFromSchedule', key: '1151:900004001' }], catalog, { autoBackup: false });
+    if (created.status !== 'applied') throw new Error(created.status);
+    created.state.plans[1]!.items = [];
+    const result = applyAiChangeSet(created.state, [{ type: 'removeCandidate', key: '1151:900004001' }], catalog, { profile });
+    expect(result.status === 'rejected' && result.violations.map(({ code }) => code)).toEqual(['locked-course-removed']);
+  });
+});
+
+// 獨立審查修正（2026-11-01，Phase 4 前置 4.0a–c）
+const item = (code: string, locked = false): PlanItem => ({ key: `1151:${code}`, attendance: 'sync', status: 'planned', locked });
+const withPlans = (...plans: PlanItem[][]): PlannerState => ({
+  ...createPlannerState(),
+  candidates: [...new Set(plans.flat().map(({ key }) => key))],
+  plans: plans.map((items, index) => ({ id: `plan-${index + 1}`, name: index ? `備案 ${index}` : '主方案', auto: false, items })),
+});
+const codesOf = (result: AiApplyResult) => (result.status === 'rejected' ? result.violations.map(({ code }) => code) : result.status);
+const keysIn = (state: PlannerState, id: string) => state.plans.find((plan) => plan.id === id)?.items.map(({ key }) => key);
+
+describe('checks every plan the change set touches (4.0a)', () => {
+  test('rejects a conflict created in a plan the change set then switches away from', () => {
+    const result = applyAiChangeSet(withPlans([], []), [
+      { type: 'addToSchedule', key: '1151:900001001' },
+      { type: 'addToSchedule', key: '1151:900002001' },
+      { type: 'switchPlan', planId: 'plan-2' },
+    ], catalog, { profile });
+    expect(codesOf(result)).toEqual(['weekly-conflict']);
+  });
+
+  test('does not blame switching to a plan that already had a conflict', () => {
+    const result = applyAiChangeSet(withPlans([], [item('900001001'), item('900002001')]), [{ type: 'switchPlan', planId: 'plan-2' }], catalog, { profile });
+    expect(result.status).toBe('applied');
+  });
+
+  test('checks a plan created in the change set against the plan it was copied from', () => {
+    const state = withPlans([], [item('900001001'), item('900002001')]);
+    const result = applyAiChangeSet(state, [
+      { type: 'switchPlan', planId: 'plan-2' },
+      { type: 'createPlan', name: '新方案' },
+      { type: 'addToSchedule', key: '1151:900004001' },
+    ], catalog, { profile });
+    expect(result.status).toBe('applied');
+  });
+
+  test('rejects a conflict added to a plan created in the change set', () => {
+    const result = applyAiChangeSet(withPlans([item('900001001')]), [
+      { type: 'createPlan', name: '新方案' },
+      { type: 'addToSchedule', key: '1151:900002001' },
+    ], catalog, { profile });
+    expect(codesOf(result)).toEqual(['weekly-conflict']);
+  });
+
+  test('allows removing a course that is locked only in another plan', () => {
+    const state = withPlans([item('900001001', true)], [item('900001001')]);
+    const result = applyAiChangeSet(state, [{ type: 'switchPlan', planId: 'plan-2' }, { type: 'removeFromSchedule', key: '1151:900001001' }], catalog, { profile });
+    if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+    expect(keysIn(result.state, 'plan-1')).toEqual(['1151:900001001']);
+    expect(keysIn(result.state, 'plan-2')).toEqual([]);
+  });
+
+  test('refuses to remove a course locked in the plan the change set switched to', () => {
+    const state = withPlans([item('900001001')], [item('900001001', true)]);
+    const result = applyAiChangeSet(state, [{ type: 'switchPlan', planId: 'plan-2' }, { type: 'removeFromSchedule', key: '1151:900001001' }], catalog, { profile });
+    expect(codesOf(result)).toEqual(['locked-course-removed']);
+  });
+
+  test('names the plan when the problem is not in the plan the student ends up on', () => {
+    const result = applyAiChangeSet(withPlans([], []), [
+      { type: 'addToSchedule', key: '1151:900001001' },
+      { type: 'addToSchedule', key: '1151:900002001' },
+      { type: 'switchPlan', planId: 'plan-2' },
+    ], catalog, { profile });
+    expect(result.status === 'rejected' && result.violations[0]?.message).toMatch(/^「主方案」：/);
+  });
+});
+
+describe('only blocks problems the change set makes worse (4.0b)', () => {
+  test('rejects adding credits to a plan already over the maximum', () => {
+    const result = applyAiChangeSet(withPlans([item('900001001'), item('900003001')]), [{ type: 'addToSchedule', key: '1151:900004001' }], catalog, { profile, maximumCredits: 5 });
+    expect(codesOf(result)).toEqual(['maximum-credits']);
+  });
+
+  test('allows lowering credits that are still over the maximum', () => {
+    const result = applyAiChangeSet(withPlans([item('900001001'), item('900003001'), item('900004001')]), [{ type: 'removeFromSchedule', key: '1151:900004001' }], catalog, { profile, maximumCredits: 5 });
+    expect(result.status).toBe('applied');
+  });
+
+  test('rejects fewer internship days when the minimum was already missed', () => {
+    const result = applyAiChangeSet(withPlans([item('900001001'), item('900004001')]), [{ type: 'addToSchedule', key: '1151:900005001' }], catalog, { profile, minimumInternshipDays: 5 });
+    expect(codesOf(result)).toEqual(['minimum-internship-days']);
+  });
+
+  test('allows more internship days even if the minimum is still missed', () => {
+    const result = applyAiChangeSet(withPlans([item('900001001'), item('900004001')]), [{ type: 'removeFromSchedule', key: '1151:900004001' }], catalog, { profile, minimumInternshipDays: 5 });
+    expect(result.status).toBe('applied');
+  });
+
+  test('allows clearing part of a day the student wants free', () => {
+    const state = withPlans([item('900001001'), item('900002001')]);
+    state.preferences.freeDays = [1];
+    const result = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: '1151:900001001' }], catalog, { profile });
+    expect(result.status).toBe('applied');
+  });
+
+  test('reports only the course newly placed on a free day', () => {
+    const state = withPlans([item('900001001')]);
+    state.preferences.freeDays = [1, 5];
+    const result = applyAiChangeSet(state, [{ type: 'addToSchedule', key: '1151:900005001' }], catalog, { profile });
+    expect(result.status === 'rejected' && result.violations).toEqual([expect.objectContaining({ code: 'free-day-occupied', courseKeys: ['1151:900005001'] })]);
+  });
+});
+
+describe('course code corrections (4.0c)', () => {
+  test.each(['removeFromSchedule', 'removeCandidate'])('does not guess which course %s means', (type) => {
+    expect(() => parseAiActions(json([{ type, course: '900004011' }]), catalog)).toThrow(/未知課程/);
+  });
+
+  test('reports the course codes it corrected', () => {
+    const parsed = parseAiActions(json([{ type: 'addToSchedule', course: '900004011' }, { type: 'addToSchedule', course: '900001001' }]), catalog);
+    expect(parsed.corrections).toEqual([{ from: '900004011', key: '1151:900004001' }]);
+  });
+});
+
+test('checks a plan whose attendance changed before the change set switched away from it', () => {
+  const state = withPlans([{ ...item('900003001'), attendance: 'async' }], []);
+  state.preferences.freeDays = [3];
+  const result = applyAiChangeSet(state, [
+    { type: 'setAttendance', key: '1151:900003001', attendance: 'sync' },
+    { type: 'switchPlan', planId: 'plan-2' },
+  ], catalog, { profile });
+  expect(codesOf(result)).toEqual(['free-day-occupied']);
+});
+
+test('a lock kept only in an automatic backup does not block removing a candidate', () => {
+  const state = withPlans([item('900001001')]);
+  state.plans.push({ id: 'plan-2', name: '自動備案 1（改動前）', auto: true, items: [item('900001001', true)] });
+  expect(applyAiChangeSet(state, [{ type: 'removeCandidate', key: '1151:900001001' }], catalog, { profile }).status).toBe('applied');
+});

@@ -1,0 +1,52 @@
+name: 課綱資料移除申請
+description: 授課教師或學校單位申請將特定課程大綱內容從公開課綱索引移除
+title: "[課綱移除申請] "
+labels:
+  - syllabus-removal
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感謝您通知。我們僅於建置期收錄公開課綱中的課程教學相關文字，如授課教師或學校相關單位希望將特定課程大綱自本站課綱索引與語料移除，請填寫下方資訊；收到申請後會儘速移除並更新公開索引。
+
+        > 提醒：GitHub Issue 為公開頁面，若不方便公開個人聯絡資訊，僅填寫身分／單位與需移除的課號即可。
+  - type: input
+    id: term
+    attributes:
+      label: 學期
+      description: 請填寫欲移除課綱的學期（例如：115-1、115-2）
+      placeholder: "115-1"
+    validations:
+      required: true
+  - type: input
+    id: course
+    attributes:
+      label: 課號與課名
+      description: 請提供欲移除課綱的科目代號（9 碼）與課程名稱
+      placeholder: "例如：351026011 智慧人機互動"
+    validations:
+      required: true
+  - type: input
+    id: requester
+    attributes:
+      label: 申請人身分／單位
+      description: 請說明您是授課教師、開課系所／學院或學校承辦單位
+      placeholder: "例如：資訊科學系 授課教師 / 教務處"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 移除範圍或說明
+      description: 請說明希望移除整門課綱索引、特定欄位內容，或其他補充事項
+      placeholder: "例如：請從課綱索引與全文語料中移除本課程所有內容。"
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: 聯絡方式備註（選填）
+      description: 如需回覆處理進度，請註明偏好的通知方式（建議留單位公開信箱或僅於此 Issue 內回覆，避免公開個人手機或私人信箱）
+      placeholder: "例如：請直接於此 Issue 回覆確認即可"
+    validations:
+      required: false

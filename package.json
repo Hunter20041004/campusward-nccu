@@ -1,0 +1,48 @@
+{
+  "name": "campusward-nccu",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "lint": "eslint .",
+    "typecheck": "tsc -p packages/engine/tsconfig.json && tsc -p packages/engine/tsconfig.test.json && tsc -p scripts/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p apps/web/tsconfig.node.json",
+    "check": "tsx scripts/checks/run-all.ts",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run check",
+    "prepare": "simple-git-hooks",
+    "bench": "tsx scripts/bench/catalog.ts",
+    "pipeline": "tsx scripts/pipeline/run.ts",
+    "pipeline:syllabi": "tsx scripts/pipeline/syllabus/run.ts",
+    "build": "npm run build -w @campusward/web",
+    "dev": "npm run dev -w @campusward/web",
+    "test:e2e": "playwright test",
+    "pipeline:spotcheck": "tsx scripts/pipeline/spotcheck.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^26.6.5",
+    "cheerio": "^1.2.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "fast-check": "^4.10.2",
+    "globals": "^17.13.0",
+    "simple-git-hooks": "^2.14.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^5.0.5",
+    "zod": "^4.6.7"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "sh scripts/pre-commit.sh"
+  }
+}

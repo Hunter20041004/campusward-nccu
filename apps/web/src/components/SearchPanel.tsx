@@ -1,0 +1,716 @@
+import { offeringLine } from './offering.ts';
+import {
+  candidateScheduleSummary,
+  NCCU_PERIODS,
+  offeringDepartments,
+  parseTargetGroup,
+  searchCourses,
+  toScheduleCourse,
+  type Course,
+} from '@campusward/engine';
+import { ChevronDown, ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, Search, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { CourseDetails } from './CourseDetails.tsx';
+import { CourseTags, courseTags } from './CourseTags.tsx';
+import { usePhone } from '../hooks/usePhone.ts';
+import { DAY_LABELS, DAYPARTS, formatCredits } from './labels.ts';
+
+const PAGE_SIZES = [25, 50, 100];
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
+// 桌機表格欄位：課程名稱／教師／課號／類型／時間地點／收藏與加入。課名欄放寬，課名可以換行。
+const COLUMNS = '@4xl:grid-cols-[minmax(0,2.4fr)_minmax(4rem,0.8fr)_5.5rem_minmax(0,1fr)_minmax(0,1.5fr)_auto]';
+// 早八：清晨 A、B 與第 1 節（08:10）。
+const EARLY_PERIODS = ['A', 'B', '1'];
+const ALL_GENERAL_EDUCATION = '*';
+const DEGREES = [
+  { value: '', label: '全部' },
+  { value: 'undergrad', label: '學士班' },
+  { value: 'graduate', label: '碩博士班' },
+] as const;
+type Degree = '' | 'undergrad' | 'graduate';
+
+const gradeLabel = (grade: string) => (/^[一二三四五六七1-7]$/.test(grade) ? `${grade}年級` : grade);
+/** 修課限制的第一句（例「經濟系、地政系學生優先」）。 */
+const quoteTitles = (titles: readonly string[]) => titles.map((title) => `「${title}」`).join('、');
+
+/**
+ * 課表空格帶過來的時段；nonce 每點一次就換，同一格再點也會重新帶入。
+ * start／end／codes 是點到的那一格延伸出的整段連續空堂（引擎 freeStretch）；沒給就只看那一節。
+ */
+export interface SearchSlot {
+  day: number;
+  period: string;
+  nonce: number;
+  start?: number;
+  end?: number;
+  codes?: readonly string[];
+  /** 整段空檔都算（手機行程檢視的「找課」）：不要求碰到 period 那一節。 */
+  anyPeriod?: boolean;
+  /** 不列這些課（課的 key）：例如「沒選上」的那門課和它的別班，找替補時不該又列出來。 */
+  exclude?: readonly string[];
+}
+
+/** 偏好（條件裡設一次）：每次搜課與空堂找課都自動套用。 */
+export interface SearchPreferences {
+  freeDays: readonly number[];
+  noEarly?: boolean;
+}
+
+type SlotScope = 'ge' | 'department' | 'all';
+const SLOT_SCOPES: readonly { id: SlotScope; label: string }[] = [
+  { id: 'ge', label: '通識' },
+  { id: 'department', label: '本系' },
+  { id: 'all', label: '全部' },
+];
+
+export interface SearchPanelProps {
+  courses: readonly Course[];
+  query: string;
+  onQuery?: (query: string) => void;
+  searchRef?: RefObject<HTMLInputElement | null>;
+  scheduledKeys: ReadonlySet<string>;
+  candidateKeys: ReadonlySet<string>;
+  onAdd: (course: Course) => void;
+  onRemove: (course: Course) => void;
+  onCandidate: (course: Course) => void;
+  /** 依全人系統資料：已通過同名或課號前六碼相同的課，回傳已通過的課名。 */
+  passedAs?: (course: Course) => string | null;
+  /** 這門課加進目前方案會和哪些已排的課衝堂（課名）；由 App 用引擎的衝堂判斷算。 */
+  clashesOf?: (course: Course) => readonly string[];
+  /** 學制預設值（條件裡填了學制就帶入）。 */
+  defaultDegree?: 'undergrad' | 'graduate';
+  /** 點課表空格帶入的星期與節次。 */
+  slot?: SearchSlot | null;
+  /** 偏好的空堂日與不要早八：自動套用，結果上方寫藏了幾門，可以一鍵顯示全部。 */
+  preferences?: SearchPreferences;
+  /** 學生系級的系所（例「資訊」）：空堂找課的「本系」。 */
+  identityDepartment?: string;
+  /** 畢業缺口還缺的通識類別：排在前面。 */
+  priorityCategories?: readonly string[];
+}
+
+function Chip({ pressed, onClick, children, label, className = '' }: { pressed: boolean; onClick: () => void; children: React.ReactNode; label?: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      aria-label={label}
+      onClick={onClick}
+      className={`btn btn-sm min-h-11 min-w-11 px-3 ${pressed ? 'tab-selected text-mist-ink' : ''} ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+const toggle = <T,>(values: T[], value: T) => (values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
+
+export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, identityDepartment, priorityCategories }: SearchPanelProps) {
+  const [weekdays, setWeekdays] = useState<number[]>([]);
+  const [dayparts, setDayparts] = useState<string[]>([]);
+  const [within, setWithin] = useState<SearchSlot | null>(null);
+  const [scope, setScope] = useState<SlotScope>('ge');
+  const [generalEducation, setGeneralEducation] = useState('');
+  const [department, setDepartment] = useState('');
+  const [grade, setGrade] = useState('');
+  const [degree, setDegree] = useState<Degree>(defaultDegree ?? '');
+  const [emi, setEmi] = useState(false);
+  // 偏好藏起來的課與會衝堂的課：預設收起，學生想看再展開（只在這次搜尋有效，不改偏好）。
+  const [ignorePreferences, setIgnorePreferences] = useState(false);
+  const [showClashes, setShowClashes] = useState(false);
+  const [filtersOpen, setFiltersOpenState] = useState(false);
+  // 打開過多條件搜尋之後，收起來時才用一行小標籤列出選了什麼（易用性審查第 9 名）。
+  const [filtersUsed, setFiltersUsed] = useState(false);
+  const setFiltersOpen = (open: boolean) => {
+    setFiltersOpenState(open);
+    if (open) setFiltersUsed(true);
+  };
+  const listRef = useRef<HTMLUListElement>(null);
+  // 手機上是整頁在捲：收起篩選區時把結果留在原本的位置，不會整片往上跳。
+  const anchor = useRef<number | null>(null);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!);
+  const [page, setPage] = useState(0);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const phone = usePhone();
+
+  // 條件裡改了學制就跟著換預設。
+  useEffect(() => setDegree(defaultDegree ?? ''), [defaultDegree]);
+  // 點課表空格：列出整段空堂裡排得進去的課，預設先看通識（最常用來補空堂）。
+  useEffect(() => {
+    if (!slot) return;
+    // 從空格找課是一次新的搜尋：清掉關鍵字與其他條件，不然常會因為殘留的課號直接變成「沒有符合的課」。
+    onQuery?.('');
+    setDepartment('');
+    setGrade('');
+    setGeneralEducation(ALL_GENERAL_EDUCATION);
+    setScope('ge');
+    setEmi(false);
+    setWeekdays([]);
+    setWithin(slot);
+    setDayparts([]);
+    setShowClashes(false);
+    setPage(0);
+  }, [slot]);
+  const chooseScope = (next: SlotScope) => {
+    setScope(next);
+    setGeneralEducation(next === 'ge' ? ALL_GENERAL_EDUCATION : '');
+    setDepartment(next === 'department' ? identityDepartment ?? '' : '');
+    setGrade('');
+    setPage(0);
+  };
+  const clearWithin = () => {
+    setWithin(null);
+    setGeneralEducation('');
+    setDepartment('');
+    setPage(0);
+  };
+  const stretch = useMemo(() => {
+    if (!within) return null;
+    const clicked = NCCU_PERIODS.find(({ code }) => code === within.period);
+    const codes = within.codes?.length ? within.codes : [within.period];
+    const start = within.start ?? clicked?.start ?? 0;
+    const end = within.end ?? clicked?.end ?? 0;
+    const span = codes.length > 1 ? `${codes[0]}–${codes.at(-1)}` : codes[0];
+    // 空堂比點到的那一節長時，標籤寫明課要上到哪一節（不然「A–H 節空堂」看起來像整段都算）。
+    const touches = !within.anyPeriod && codes.length > 1 ? within.period : null;
+    return { day: within.day, period: within.anyPeriod ? undefined : within.period, start, end, label: `${DAY_LABELS[within.day]} ${span} 節`, touches };
+  }, [within]);
+
+  const categories = useMemo(
+    () => [...new Set(courses.map(({ official }) => official.generalEducation).filter(Boolean))].sort(),
+    [courses],
+  );
+  const departments = useMemo(
+    () => offeringDepartments(courses).sort((first, second) => first.label.localeCompare(second.label, 'zh-Hant-TW')),
+    [courses],
+  );
+  const departmentLabels = useMemo(() => new Map(departments.map(({ department: key, label }) => [key, label])), [departments]);
+  const grades = departments.find(({ department: key }) => key === department)?.grades ?? [];
+  const filterCount = weekdays.length + dayparts.length + (stretch ? 1 : 0)
+    + [generalEducation, department, degree, emi].filter(Boolean).length;
+  const departmentLabel = department ? `${departmentLabels.get(department) ?? department}${grade ? ` ${gradeLabel(grade)}` : ''}` : '';
+  const chosen: { id: string; label: string; remove: () => void }[] = [
+    ...weekdays.map((day) => ({ id: `day-${day}`, label: DAY_LABELS[day]!, remove: () => setWeekdays(weekdays.filter((value) => value !== day)) })),
+    ...DAYPARTS.filter(({ id }) => dayparts.includes(id)).map(({ id, label }) => ({ id: `part-${id}`, label, remove: () => setDayparts(dayparts.filter((value) => value !== id)) })),
+    ...(generalEducation ? [{ id: 'ge', label: generalEducation === ALL_GENERAL_EDUCATION ? '所有通識' : generalEducation, remove: () => setGeneralEducation('') }] : []),
+    ...(degree ? [{ id: 'degree', label: DEGREES.find(({ value }) => value === degree)!.label, remove: () => setDegree('') }] : []),
+    ...(department ? [{ id: 'department', label: departmentLabel, remove: () => { setDepartment(''); setGrade(''); } }] : []),
+    ...(emi ? [{ id: 'emi', label: '英語授課', remove: () => setEmi(false) }] : []),
+  ];
+  const canFold = filtersOpen && chosen.length > 0;
+  const fold = (keepPlace: boolean) => {
+    if (!canFold) return;
+    anchor.current = keepPlace ? listRef.current?.getBoundingClientRect().top ?? null : null;
+    setFiltersOpen(false);
+  };
+  useLayoutEffect(() => {
+    if (filtersOpen || anchor.current === null) return;
+    const before = anchor.current;
+    anchor.current = null;
+    const after = listRef.current?.getBoundingClientRect().top;
+    if (after !== undefined && after !== before) window.scrollBy?.(0, after - before);
+  }, [filtersOpen]);
+  // 手機：結果不是自己捲、是整頁在捲。結果的頂端捲到頂列下面時就收起來（頂列加週條約 140px）。
+  useEffect(() => {
+    if (!canFold) return;
+    const onScroll = () => {
+      const list = listRef.current;
+      if (!list || list.scrollHeight > list.clientHeight + 1) return;
+      if (list.getBoundingClientRect().top < 140) fold(true);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  });
+  // 學制只是縮小範圍，單獨開著不列出全校的課。
+  const filtering = Boolean(query.trim() || weekdays.length || dayparts.length || stretch || generalEducation || department || emi);
+  const freeDays = preferences?.freeDays ?? [];
+  const noEarly = Boolean(preferences?.noEarly);
+  const hasPreferences = freeDays.length > 0 || noEarly;
+  const excluded = useMemo(() => new Set(within?.exclude ?? []), [within]);
+  const { results, hiddenCount, hiddenReasons, clashCount } = useMemo(() => {
+    if (!filtering) return { results: [], hiddenCount: 0, hiddenReasons: [], clashCount: 0 };
+    const matched = searchCourses(courses, {
+      text: query,
+      matchDetails: true,
+      weekdays,
+      periods: DAYPARTS.filter(({ id }) => dayparts.includes(id)).flatMap(({ periods }) => periods),
+      ...(generalEducation === ALL_GENERAL_EDUCATION ? { anyGeneralEducation: true } : generalEducation ? { generalEducation: [generalEducation] } : {}),
+      ...(department ? { department, grade } : {}),
+      ...(degree ? { degree } : {}),
+      ...(emi ? { emi } : {}),
+      ...(stretch ? { within: { day: stretch.day, start: stretch.start, end: stretch.end, ...(stretch.period ? { period: stretch.period } : {}) } } : {}),
+    });
+    const found = excluded.size ? matched.filter((course) => !excluded.has(toScheduleCourse(course).key)) : matched;
+    const preferred = hasPreferences
+      ? searchCourses(found, { ...(freeDays.length ? { excludeDays: freeDays } : {}), ...(noEarly ? { excludePeriods: EARLY_PERIODS } : {}) })
+      : found;
+    const visible = ignorePreferences ? found : preferred;
+    // 畢業缺口的通識類別排前面（同一組內維持原本順序）。
+    const priority = new Set(priorityCategories ?? []);
+    const ranked = priority.size
+      ? [...visible].sort((first, second) => Number(priority.has(second.official.generalEducation)) - Number(priority.has(first.official.generalEducation)))
+      : visible;
+    const fits = clashesOf ? ranked.filter((course) => !clashesOf(course).length) : ranked;
+    const clashing = clashesOf ? ranked.filter((course) => clashesOf(course).length > 0) : [];
+    // 全部都會衝堂（例如用課號找一門課）時直接列出來，不收成一個空清單。
+    const allClash = fits.length === 0;
+    // 「依偏好隱藏」只列真的藏掉課的那幾項（週一的空堂不會因為「週五空下來」少了課）。
+    const hiddenBy = (options: Parameters<typeof searchCourses>[1]) => found.length - searchCourses(found, options).length;
+    const hiddenReasons = hasPreferences ? [
+      freeDays.length && hiddenBy({ excludeDays: freeDays }) ? `週${freeDays.map((day) => DAY_LABELS[day]!.slice(1)).join('、')}空下來` : '',
+      noEarly && hiddenBy({ excludePeriods: EARLY_PERIODS }) ? '不要早八' : '',
+    ].filter(Boolean) : [];
+    return {
+      results: showClashes || allClash ? [...fits, ...clashing] : fits,
+      hiddenReasons,
+      hiddenCount: found.length - preferred.length,
+      clashCount: allClash ? 0 : clashing.length,
+    };
+  }, [clashesOf, courses, dayparts, degree, department, emi, excluded, filtering, freeDays, generalEducation, grade, hasPreferences, ignorePreferences, noEarly, priorityCategories, query, showClashes, stretch, weekdays]);
+  const pages = Math.max(1, Math.ceil(results.length / pageSize));
+  const current = Math.min(page, pages - 1);
+  const shown = results.slice(current * pageSize, (current + 1) * pageSize);
+
+  /** 類型欄：「必修」寫出是哪個系的必修；開課班級不明就不寫。 */
+  const requirementLabel = (course: Course) => {
+    const kind = course.official.requirementKind;
+    if (kind !== '必修') return kind;
+    const owners = [...new Set(parseTargetGroup(course.official.targetGroup).map(({ department: key }) => departmentLabels.get(key) ?? key))];
+    if (!owners.length) return '';
+    return `${owners.slice(0, 2).join('・')}${owners.length > 2 ? '等' : ''} 必修`;
+  };
+
+  const resetPaging = () => setPage(0);
+
+  return (
+    // 依這個面板自己的寬度（不是整個視窗）決定要不要排成表格：放在右邊較窄的欄位時改成一張張卡片。
+    <div className="@container flex h-full min-h-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-3 py-0.5 @4xl:py-4">
+        {onQuery && (
+          <label className="input flex h-12 min-w-0 flex-1 items-center gap-2 px-4 sm:max-w-md">
+            <Search className="size-4 shrink-0 text-mist-ink" aria-hidden="true" />
+            <span className="sr-only">搜課</span>
+            <input
+              ref={searchRef}
+              type="search"
+              className="min-w-0 grow"
+              placeholder="課名、教師或課號"
+              value={query}
+              onChange={(event) => { onQuery(event.target.value); resetPaging(); }}
+            />
+          </label>
+        )}
+        {phone ? (
+          // 手機：常用條件在下面那一排直接點；完整的多條件搜尋收成一顆圖示鈕，搜尋框才夠寬。
+          <button
+            type="button"
+            aria-label="多條件搜尋"
+            aria-expanded={filtersOpen}
+            aria-controls="search-filters"
+            className={`btn btn-circle relative size-12 min-h-12 shrink-0 ${filtersOpen ? 'tab-selected text-mist-ink' : ''}`}
+            onClick={() => setFiltersOpen(!filtersOpen)}
+          >
+            <SlidersHorizontal className="size-5" aria-hidden="true" />
+            {/* 有選條件時亮一個點（不寫數字：圖示鈕上的字要和名稱一致）。 */}
+            {filterCount > 0 && <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-primary" />}
+          </button>
+        ) : (
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls="search-filters"
+          className={`btn min-h-12 gap-1.5 px-5 ${filtersOpen ? 'tab-selected text-mist-ink' : ''}`}
+          onClick={() => setFiltersOpen(!filtersOpen)}
+        >
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          多條件搜尋{filterCount > 0 && <span className="chip ml-1">{filterCount}</span>}
+        </button>
+        )}
+      </div>
+
+      {phone && !filtersOpen && !(filtersUsed && chosen.length > 0) && (
+        // 手機常用條件（核可的對照圖）：不用打字、不用點進多條件搜尋，點一下就篩。左右可以滑。
+        <div role="group" aria-label="常用條件" className="-mx-3 -mt-2 flex gap-1.5 overflow-x-auto px-3 py-1 [scrollbar-width:none]">
+          {clashesOf && <Chip className="shrink-0 whitespace-nowrap" pressed={!showClashes} onClick={() => { setShowClashes(!showClashes); resetPaging(); }}>不衝堂</Chip>}
+          <Chip className="shrink-0 whitespace-nowrap" pressed={Boolean(generalEducation)} onClick={() => { setGeneralEducation(generalEducation ? '' : ALL_GENERAL_EDUCATION); resetPaging(); }}>通識</Chip>
+          {WEEKDAYS.slice(0, 5).map((day) => (
+            <Chip key={day} className="shrink-0 whitespace-nowrap" pressed={weekdays.includes(day)} onClick={() => { setWeekdays(toggle(weekdays, day)); resetPaging(); }}>{DAY_LABELS[day]}</Chip>
+          ))}
+          {DAYPARTS.filter(({ id }) => id !== 'noon').map(({ id, label }) => (
+            <Chip key={id} className="shrink-0 whitespace-nowrap" pressed={dayparts.includes(id)} onClick={() => { setDayparts(toggle(dayparts, id)); resetPaging(); }}>{label}</Chip>
+          ))}
+        </div>
+      )}
+
+      <fieldset id="search-filters" hidden={!filtersOpen} className="well space-y-1.5 rounded-2xl p-2.5">
+        <legend className="sr-only">篩選</legend>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="星期">
+          {WEEKDAYS.map((day) => (
+            <Chip key={day} label={DAY_LABELS[day]} pressed={weekdays.includes(day)} onClick={() => { setWeekdays(toggle(weekdays, day)); resetPaging(); }}>
+              {DAY_LABELS[day]!.slice(1)}
+            </Chip>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="時段">
+            {DAYPARTS.map(({ id, label }) => (
+              <Chip key={id} pressed={dayparts.includes(id)} onClick={() => { setDayparts(toggle(dayparts, id)); resetPaging(); }}>{label}</Chip>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="其他條件">
+            <Chip pressed={emi} onClick={() => { setEmi(!emi); resetPaging(); }}>英語授課</Chip>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <label className="flex items-center gap-2 text-sm font-bold">
+            <span>通識類別</span>
+            <select
+              className="select select-sm min-h-11 w-auto"
+              value={generalEducation}
+              onChange={(event) => { setGeneralEducation(event.target.value); resetPaging(); }}
+            >
+              <option value="">全部</option>
+              <option value={ALL_GENERAL_EDUCATION}>所有通識</option>
+              {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm font-bold">
+            <span>學制</span>
+            <select
+              className="select select-sm min-h-11 w-auto"
+              value={degree}
+              onChange={(event) => { setDegree(event.target.value as Degree); resetPaging(); }}
+            >
+              {DEGREES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="開課系級">
+            <span className="text-sm font-bold">開課系級</span>
+            <label className="min-w-0">
+              <span className="sr-only">開課系所</span>
+              <select
+                className="select select-sm min-h-11 w-auto max-w-[13rem]"
+                value={department}
+                onChange={(event) => { setDepartment(event.target.value); setGrade(''); resetPaging(); }}
+              >
+                <option value="">全部系所</option>
+                {departments.map(({ department: key, label }) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            {department && grades.length > 0 && (
+              <label>
+                <span className="sr-only">年級</span>
+                <select
+                  className="select select-sm min-h-11 w-auto"
+                  value={grade}
+                  onChange={(event) => { setGrade(event.target.value); resetPaging(); }}
+                >
+                  <option value="">全部年級</option>
+                  {grades.map((value) => <option key={value} value={value}>{gradeLabel(value)}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+        </div>
+      </fieldset>
+
+      {!filtersOpen && filtersUsed && chosen.length > 0 && (
+        // 整行都可以點來展開（滑鼠、觸控）；鍵盤用最後的「展開條件」。
+        <div
+          role="group"
+          aria-label="已選條件"
+          className="well flex cursor-pointer flex-wrap items-center gap-1.5 rounded-2xl px-2 py-1"
+          onClick={(event) => { if (event.target === event.currentTarget) setFiltersOpen(true); }}
+        >
+          {chosen.map(({ id, label, remove }) => (
+            <button
+              key={id}
+              type="button"
+              aria-label={`${label}，取消條件`}
+              className="btn btn-sm tab-selected min-h-11 gap-1 px-3 text-mist-ink"
+              onClick={() => { remove(); resetPaging(); }}
+            >
+              {label}
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          ))}
+          <button type="button" className="btn btn-ghost btn-sm ml-auto min-h-11 gap-1 px-2 text-xs" aria-expanded={false} aria-controls="search-filters" onClick={() => setFiltersOpen(true)}>
+            展開條件
+            <ChevronDown className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {stretch && (() => {
+        // 講學生的話：點了哪一節就說那一節；從行程點整段空檔時說那一段。aria-label 完整包含可見文字（WCAG 2.5.3）。
+        const slotText = stretch.touches ? `${stretch.label.split(' ')[0]}第 ${stretch.touches} 節排得進去的課` : `${stretch.label}排得進去的課`;
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-label={`清除空堂：${slotText}`}
+              className="btn btn-sm tab-selected min-h-11 gap-1 px-3 text-mist-ink"
+              onClick={clearWithin}
+            >
+              <span className="tabular">{slotText}</span>
+              <X className="size-4" aria-hidden="true" />
+            </button>
+            <div role="group" aria-label="空堂找課範圍" className="well flex rounded-full p-1">
+              {SLOT_SCOPES.filter(({ id }) => id !== 'department' || identityDepartment).map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={scope === id}
+                  onClick={() => chooseScope(id)}
+                  className={`flex min-h-11 min-w-11 items-center rounded-full px-3 text-sm font-bold ${scope === id ? 'tab-selected text-mist-ink' : 'text-base-content/80'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      <div className={`well flex min-h-48 flex-1 flex-col overflow-hidden rounded-2xl max-md:-mx-3 max-md:rounded-none max-md:bg-transparent max-md:shadow-none ${results.length > 0 ? 'md:min-h-[21rem]' : ''}`}>
+        {!filtering ? (
+          <p className="p-4 text-sm text-base-content/80">打課名、老師、課號或系所，例如「經濟系」。</p>
+        ) : (
+          <>
+            {phone && (results.length > 0 || clashCount > 0) && (
+              // 手機：一行細的計數（對照圖）；會衝堂的課用上面的「不衝堂」標籤開關，這裡只講有幾門。
+              <p data-testid="result-count" className="tabular px-4 py-1 text-xs text-base-content/75">
+                {results.length} 門{clashCount > 0 && !showClashes && <>・另有 <span className="font-bold text-coral-ink">{clashCount}</span> 門會衝堂</>}
+              </p>
+            )}
+            {(hiddenCount > 0 || (!phone && clashCount > 0) || (ignorePreferences && hasPreferences)) && (
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-0.5 text-xs text-base-content/80">
+                {hasPreferences && !ignorePreferences && hiddenCount > 0 && (
+                  <span className="flex items-center gap-1">
+                    依偏好隱藏 {hiddenCount} 門（{hiddenReasons.join('、')}）
+                    <button type="button" className="btn btn-ghost btn-xs min-h-11 px-2 text-mist-ink underline" onClick={() => { setIgnorePreferences(true); resetPaging(); }}>顯示全部</button>
+                  </span>
+                )}
+                {hasPreferences && ignorePreferences && (
+                  <span className="flex items-center gap-1">
+                    已顯示全部（含偏好會藏起來的課）
+                    <button type="button" className="btn btn-ghost btn-xs min-h-11 px-2 text-mist-ink underline" onClick={() => { setIgnorePreferences(false); resetPaging(); }}>套用偏好</button>
+                  </span>
+                )}
+                {!phone && clashCount > 0 && (
+                  <button type="button" aria-expanded={showClashes} className="btn btn-ghost btn-xs min-h-11 px-2 text-coral-ink" onClick={() => setShowClashes(!showClashes)}>
+                    {showClashes ? `收起會衝堂的 ${clashCount} 門` : `另有 ${clashCount} 門會衝堂（展開）`}
+                  </button>
+                )}
+              </p>
+            )}
+            {results.length === 0 ? (
+              <p className="p-4 text-sm text-base-content/80">
+                {hiddenCount > 0 || clashCount > 0 ? '符合的課都被偏好藏起來或會衝堂，可以用上面的按鈕看看。' : stretch ? '這段空堂沒有排得進去的課，試試「全部」或別的時段。' : '沒有符合的課。試試別的關鍵字，或放寬星期與時段。'}
+              </p>
+            ) : (
+            <>
+            <p className="sr-only" aria-live="polite">找到 {results.length} 門</p>
+            <div aria-hidden="true" className={`hidden gap-3 border-b border-base-300 px-4 py-2 text-xs font-bold text-base-content/70 @4xl:grid ${COLUMNS}`}>
+              <span className="pl-2">課程名稱</span><span>教師</span><span>課程編號</span><span>類型</span><span>時間／地點</span><span className="w-32 text-right">收藏・加入</span>
+            </div>
+            <ul
+              ref={listRef}
+              aria-label="搜尋結果"
+              className="relative min-h-0 flex-1 divide-y divide-base-300 overflow-y-auto px-2 max-md:px-0"
+              onScroll={(event) => { if (event.currentTarget.scrollTop > 16) fold(false); }}
+            >
+              {shown.map((course) => {
+                const key = toScheduleCourse(course).key;
+                const scheduled = scheduledKeys.has(key);
+                const candidate = candidateKeys.has(key);
+                const open = expanded === key;
+                const detailsId = `details-${key.replace(':', '-')}`;
+                const clashes = scheduled ? [] : clashesOf?.(course) ?? [];
+                const clashing = clashes.length > 0;
+                const offering = offeringLine(course);
+                const requirement = requirementLabel(course);
+                const bar = clashing ? 'border-dashed border-coral-ink/50' : course.official.requirementKind === '必修' ? 'border-primary' : 'border-secondary';
+                // 手機：一列一門課、兩行（核可的對照圖）。課名、一行重點（老師・時間・學分＋標籤）、右邊一顆圓的加入鈕；
+                // 開課對象、課號、教室、收藏點開才看。不放左邊色條：課表上的藍條是「你的課」，這裡整排藍條會被誤會。
+                if (phone) {
+                  const passed = passedAs?.(course);
+                  return (
+                    <li key={key}>
+                      <article data-row="compact" data-clash={clashing ? 'true' : undefined} className="bg-base-100 px-4 py-1">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            aria-controls={detailsId}
+                            onClick={() => setExpanded(open ? null : key)}
+                            className="flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1 text-left"
+                          >
+                            <h3 className={`break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-snug text-base-content/75">
+                              {scheduled && <span className="font-bold text-mist-ink">已在課表</span>}
+                              <span className="tabular">{[course.teacher || '教師未定', candidateScheduleSummary(toScheduleCourse(course), DAY_LABELS), formatCredits(course.credits)].filter(Boolean).join('・')}</span>
+                              {requirement && <span className="whitespace-nowrap">{requirement}</span>}
+                              {passed && <span className="chip shadow-none" title={`你已通過「${passed}」`}>已修過</span>}
+                              {course.restrictionText && <span className="chip shadow-none">有限制</span>}
+                              {courseTags(course).map((tag) => <span key={tag} className="chip shadow-none">{tag}</span>)}
+                            </span>
+                            <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
+                          </button>
+                          {scheduled ? (
+                            <button type="button" className="btn btn-circle size-11 min-h-11 shrink-0" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
+                              <Minus className="size-5" aria-hidden="true" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`btn btn-circle size-11 min-h-11 shrink-0 ${clashing ? '' : 'btn-primary'}`}
+                              aria-label={`加入課表：${course.title}`}
+                              onClick={() => { onAdd(course); fold(false); }}
+                            >
+                              <Plus className="size-5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        {clashing && (
+                          <p className="flex items-start gap-1 pb-1 text-xs font-bold text-coral-ink">
+                            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                            與{quoteTitles(clashes)}衝堂
+                          </p>
+                        )}
+                        {open && (
+                          <div className="pb-2">
+                            {!scheduled && (
+                              // 名稱由看得到的字開頭（WCAG 2.5.3）；收藏了沒有，看愛心有沒有填滿（aria-pressed）。
+                              <button
+                                type="button"
+                                className={`btn btn-sm min-h-11 gap-1.5 px-3 ${candidate ? 'tab-selected text-mist-ink' : 'btn-ghost -ml-3'}`}
+                                aria-label={`加入候選：${course.title}`}
+                                aria-pressed={candidate}
+                                onClick={() => onCandidate(course)}
+                              >
+                                <Heart className={`size-5 ${candidate ? 'fill-coral-ink text-coral-ink' : 'text-base-content/60'}`} aria-hidden="true" />
+                                加入候選
+                              </button>
+                            )}
+                            <CourseDetails course={course} id={detailsId} withBasics omit={['教師', '學分']} />
+                          </div>
+                        )}
+                      </article>
+                    </li>
+                  );
+                }
+                return (
+                  <li key={key}>
+                    {/* 左側色條：必修霧藍、其他米杏（與課表方塊同色）；會衝堂的課改成珊瑚虛線並淡化。 */}
+                    <article
+                      data-clash={clashing ? 'true' : undefined}
+                      className={`my-2 border-l-4 pl-3 ${bar}`}
+                    >
+                      <div className={`grid gap-x-3 gap-y-1 @4xl:items-center ${COLUMNS}`}>
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            aria-controls={detailsId}
+                            onClick={() => setExpanded(open ? null : key)}
+                            className="flex min-h-11 w-full min-w-0 items-center text-left"
+                          >
+                            <h3 title={course.title} className={`break-words text-lg font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
+                            <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
+                          </button>
+                          {offering && <p title={offering} className="line-clamp-2 text-xs leading-snug text-base-content/75">{offering}</p>}
+                          {clashing && (
+                            <p className="mt-0.5 flex items-start gap-1 text-xs font-bold text-coral-ink">
+                              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                              與{quoteTitles(clashes)}衝堂
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-sm font-bold">{course.teacher || '教師未定'}</span>
+                        <span className="tabular text-sm">{course.code}</span>
+                        <span className="flex flex-wrap items-center gap-1 text-sm">
+                          {requirement && <span className="whitespace-nowrap">{requirement}</span>}
+                          {passedAs?.(course) && <span className="chip" title={`你已通過「${passedAs(course)}」`}>已修過</span>}
+                          <CourseTags course={course} />
+                        </span>
+                        <span className="text-sm">
+                          {/* 每段時間一行；時刻不和節次拆開，窄欄位時整段括號換到下一行。 */}
+                          {candidateScheduleSummary(toScheduleCourse(course), DAY_LABELS, undefined, { clock: true }).split('・').map((part) => {
+                            const [codes, clock] = part.split('（');
+                            return <span key={part} className="block">{codes}{clock && <span className="whitespace-nowrap">（{clock}</span>}</span>;
+                          })}
+                          <span className="block text-xs text-base-content/75">{[course.classroom, formatCredits(course.credits)].filter(Boolean).join(' · ')}</span>
+                        </span>
+                        <span className="flex items-center justify-end gap-1.5 @4xl:w-32">
+                          {!scheduled && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2"
+                              aria-label={`加入候選：${course.title}`}
+                              aria-pressed={candidate}
+                              title={candidate ? '已在候選，再按一次移出' : '收藏到候選'}
+                              onClick={() => onCandidate(course)}
+                            >
+                              <Heart className={`size-5 ${candidate ? 'fill-coral-ink text-coral-ink' : 'text-base-content/60'}`} aria-hidden="true" />
+                            </button>
+                          )}
+                          {scheduled ? (
+                            <button type="button" className="btn btn-sm min-h-11 gap-1" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
+                              <Minus className="size-4" aria-hidden="true" />
+                              移出
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`btn btn-sm min-h-11 gap-1 ${clashing ? '' : 'btn-primary'}`}
+                              aria-label={`加入課表：${course.title}`}
+                              title={clashing ? `會與${quoteTitles(clashes)}衝堂` : undefined}
+                              onClick={() => { onAdd(course); fold(false); }}
+                            >
+                              <Plus className="size-4" aria-hidden="true" />
+                              加入
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                      {open && <CourseDetails course={course} id={detailsId} />}
+                    </article>
+                  </li>
+                );
+              })}
+            </ul>
+            </>
+            )}
+          </>
+        )}
+        <div className="mt-auto shrink-0 space-y-1 border-t border-base-300 px-4 py-1.5 text-sm">
+          {results.length > PAGE_SIZES[0]! && (
+            <nav aria-label="搜尋結果分頁" className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs">
+                <select aria-label="每頁筆數" className="select select-sm min-h-11 w-20" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); resetPaging(); }}>
+                  {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+                <span>每頁</span>
+              </label>
+              <div className="flex items-center gap-1">
+                <span className="tabular mr-1 text-xs">{current * pageSize + 1}–{Math.min(results.length, (current + 1) * pageSize)} / {results.length}</span>
+                <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2" aria-label="上一頁" disabled={current === 0} onClick={() => setPage(current - 1)}>
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2" aria-label="下一頁" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            </nav>
+          )}
+          <div className="flex items-start gap-2">
+            <Info className="mt-0.5 size-3.5 shrink-0 text-base-content/70" aria-hidden="true" />
+            <p className="min-w-0 flex-1 text-xs leading-relaxed text-base-content/80">本工具僅供排課使用，課程疑義請洽教務處或開課單位，選課結果以學校系統為準。</p>
+            {!phone && results.length > 0 && results.length <= PAGE_SIZES[0]! && <span className="tabular shrink-0 text-xs">{results.length} 門課</span>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
