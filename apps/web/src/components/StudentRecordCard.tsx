@@ -63,19 +63,28 @@ export function StudentRecordCard({ record, onRecord, courses, profile, onProfil
         )}
       </div>
       {!record && (
-        <div className="space-y-1 text-xs text-base-content/75">
-          <p className="font-medium text-base-content/85">如何取得全人系統檔案：</p>
-          <ol aria-label="取得全人系統檔案步驟" className="list-decimal space-y-0.5 pl-5">
-            <li>登入政大全人系統。</li>
-            <li>匯出個人資料 JSON 檔（檔名通常為 <code className="font-mono">exportStudentData.json</code>）。</li>
-            <li>點上方按鈕匯入；所有解析只在這台裝置完成、不送 AI，用完請自行刪除原始下載檔。</li>
+        <div className="space-y-2 rounded-2xl border border-base-300/80 bg-base-100 p-3.5 text-xs text-base-content/80 shadow-2xs">
+          <p className="font-semibold text-mist-ink">如何取得全人系統檔案：</p>
+          <ol aria-label="取得全人系統檔案步驟" className="space-y-2">
+            {[
+              <>登入政大全人系統。</>,
+              <>匯出個人資料 JSON 檔（檔名通常為 <code className="rounded bg-base-200 px-1 py-0.5 font-mono text-[11px] text-base-content">exportStudentData.json</code>）。</>,
+              <>點上方按鈕匯入；所有解析只在這台裝置完成、不送 AI，用完請自行刪除原始下載檔。</>,
+            ].map((step, index) => (
+              <li key={index} className="flex items-start gap-2.5 leading-relaxed">
+                <span aria-hidden="true" className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold tabular text-mist-ink">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 flex-1">{step}</span>
+              </li>
+            ))}
           </ol>
         </div>
       )}
       {error && <p role="alert" className="text-coral-ink">{error}</p>}
       {message && <p role="status">{message}</p>}
       {record && (
-        <p className="text-xs">
+        <p className="rounded-xl border border-base-300/70 bg-base-100 px-3 py-2 text-xs text-base-content/85">
           {[record.enrollment.major, record.enrollment.className].filter(Boolean).join(' · ')}
           {` · 已通過 ${passed} 門`}
           {record.audit.checkedAt && ` · 學校審查資料日期 ${record.audit.checkedAt}`}
@@ -83,7 +92,7 @@ export function StudentRecordCard({ record, onRecord, courses, profile, onProfil
         </p>
       )}
       {prerequisiteIds.length > 0 && (
-        <div className="raised rounded-2xl px-3 py-2">
+        <div className="rounded-2xl border border-base-300/80 bg-base-100 p-3.5 shadow-2xs">
           <p>你已通過的課符合本學期 {prerequisiteIds.length} 項擋修條件（只比對同名課）。</p>
           <button
             type="button"

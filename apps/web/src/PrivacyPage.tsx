@@ -85,8 +85,8 @@ const SECTIONS: { id?: string; title: string; items: { key: string; content: Rea
 
 export function PrivacyPage() {
   return (
-    <div className="min-h-dvh">
-      <header className="bg-base-100">
+    <div className="min-h-dvh bg-base-200">
+      <header className="border-b border-base-300/80 bg-base-100">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
           <a href="/" className="inline-flex min-h-11 items-center gap-2 rounded-field text-sm font-medium text-mist-ink">
             <ArrowLeft className="size-4" aria-hidden="true" />回到排課
@@ -95,17 +95,17 @@ export function PrivacyPage() {
         </div>
       </header>
       <main className="mx-auto max-w-3xl px-4 py-8">
-        <h1 className="text-2xl font-semibold">隱私說明</h1>
-        <p className="mt-2 max-w-[65ch] text-base-content/85">哪些資料留在你的裝置、哪些會送出去，以及送到哪裡。</p>
-        <ul aria-label="重點" className="well mt-4 max-w-[65ch] list-disc space-y-1 rounded-2xl py-3 pr-4 pl-8 font-medium leading-relaxed">
+        <h1 className="text-2xl font-semibold tracking-tight">隱私說明</h1>
+        <p className="mt-2 max-w-[65ch] text-base-content/80">哪些資料留在你的裝置、哪些會送出去，以及送到哪裡。</p>
+        <ul aria-label="重點" className="mt-4 max-w-[65ch] list-disc space-y-1.5 rounded-2xl border border-primary/25 bg-base-100 py-3.5 pr-4 pl-8 text-sm font-medium leading-relaxed shadow-xs">
           <li>課表和設定只存在你這台裝置的瀏覽器。</li>
           <li>用小山（AI）時，你打的字和需要的課程資料會送到 Google。</li>
           <li>本站不收集你的資料，也沒有流量追蹤。</li>
         </ul>
         {SECTIONS.map((section) => (
-          <section key={section.title} id={section.id} className="mt-8 scroll-mt-4">
-            <h2 className="text-lg font-semibold">{section.title}</h2>
-            <ul className="mt-2 max-w-[65ch] list-disc space-y-1.5 pl-5 leading-relaxed">
+          <section key={section.title} id={section.id} className="mt-5 scroll-mt-4 rounded-2xl border border-base-300/80 bg-base-100 p-5 shadow-2xs">
+            <h2 className="text-base font-bold text-mist-ink">{section.title}</h2>
+            <ul className="mt-2.5 max-w-[65ch] list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-base-content/90">
               {section.items.map(({ key, content }) => <li key={key}>{content}</li>)}
             </ul>
           </section>

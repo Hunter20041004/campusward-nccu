@@ -123,16 +123,16 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
   };
 
   return (
-    <section aria-labelledby="data-heading">
+    <section aria-labelledby="data-heading" className="space-y-3">
       <h2 id="data-heading" className="sr-only">匯出與資料</h2>
       {displayTerm && (
-        <p className="well mt-2 rounded-2xl px-3 py-2 text-xs text-base-content/80">
+        <p className="rounded-2xl border border-base-300/80 bg-base-200/55 px-3.5 py-2.5 text-xs leading-relaxed text-base-content/80">
           目前課程資料：<strong className="tabular text-base-content">{displayTerm} 學期</strong>
           {updatedDate && <>（更新日期 <span className="tabular">{updatedDate}</span>）</>}
           。登記課號前請確認與學校選課系統學期一致。
         </p>
       )}
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         <button ref={copyButton} type="button" className={action} aria-expanded={copyOpen} onClick={openCopy}>
           <ClipboardCopy className="size-4" aria-hidden="true" />複製課號清單
         </button>
@@ -174,29 +174,31 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
         />
       )}
 
-      <p role="status" aria-label="資料操作結果" aria-live="polite" className="mt-2 text-sm empty:hidden">{message}</p>
-      {importError && <p role="alert" className="mt-2 text-sm text-coral-ink">{importError}</p>}
+      <p role="status" aria-label="資料操作結果" aria-live="polite" className="text-sm empty:hidden">{message}</p>
+      {importError && <p role="alert" className="text-sm text-coral-ink">{importError}</p>}
 
       {preview && (
-        <section aria-label="匯入預覽" className="well mt-3 rounded-2xl p-3 text-sm">
-          <p>
-            檔案含 {preview.summary.terms.length} 個學期、{preview.summary.scheduled} 門排入的課、{preview.summary.manualCourses} 門手動課程
-            {preview.summary.skippedCourses > 0 && `；${preview.summary.skippedCourses} 門舊資料無法對應，會略過`}。
-          </p>
-          <p className="mt-1">會取代這台裝置上的課表與設定。匯入前會保留目前的資料，之後可以按「還原匯入前的資料」回到現在的狀態。</p>
-          <div className="mt-2 flex gap-2">
-            <button type="button" className="btn btn-primary btn-sm min-h-11" onClick={() => { onReplace(preview.data); setPreview(null); setMessage('已匯入，原本的資料已備份。'); }}>確認匯入</button>
-            <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={() => setPreview(null)}>取消</button>
+        <section aria-label="匯入預覽" className="space-y-2 rounded-2xl border border-base-300/80 bg-base-200/55 p-3.5 text-sm">
+          <div className="rounded-xl border border-base-300/80 bg-base-100 p-3 shadow-2xs">
+            <p className="font-medium text-base-content">
+              檔案含 {preview.summary.terms.length} 個學期、{preview.summary.scheduled} 門排入的課、{preview.summary.manualCourses} 門手動課程
+              {preview.summary.skippedCourses > 0 && `；${preview.summary.skippedCourses} 門舊資料無法對應，會略過`}。
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-base-content/75">會取代這台裝置上的課表與設定。匯入前會保留目前的資料，之後可以按「還原匯入前的資料」回到現在的狀態。</p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-xl px-3.5" onClick={() => { onReplace(preview.data); setPreview(null); setMessage('已匯入，原本的資料已備份。'); }}>確認匯入</button>
+            <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-xl" onClick={() => setPreview(null)}>取消</button>
           </div>
         </section>
       )}
 
       {confirmClear && (
-        <div role="group" aria-label="確認清除" className="course-conflict mt-3 rounded-2xl p-3 text-sm">
-          <p>會刪除這台裝置上的所有課表、備案、設定、保留的備份與 Gemini 金鑰，無法復原。建議先匯出資料。</p>
-          <div className="mt-2 flex gap-2">
-            <button type="button" className="btn btn-danger btn-sm min-h-11" onClick={() => { onClear(); setConfirmClear(false); setMessage('已清除本機資料。'); }}>確認清除</button>
-            <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={() => setConfirmClear(false)}>取消</button>
+        <div role="group" aria-label="確認清除" className="space-y-2 rounded-2xl border border-coral-ink/45 bg-base-100 p-3.5 text-sm shadow-xs">
+          <p className="leading-relaxed text-base-content">會刪除這台裝置上的所有課表、備案、設定、保留的備份與 Gemini 金鑰，無法復原。建議先匯出資料。</p>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-danger btn-sm min-h-11 rounded-xl" onClick={() => { onClear(); setConfirmClear(false); setMessage('已清除本機資料。'); }}>確認清除</button>
+            <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-xl" onClick={() => setConfirmClear(false)}>取消</button>
           </div>
         </div>
       )}

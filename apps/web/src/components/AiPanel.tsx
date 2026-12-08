@@ -62,7 +62,13 @@ const MODES: { id: Mode; label: string; Icon: typeof Sparkles }[] = [
   { id: 'career', label: '職涯', Icon: Compass },
   { id: 'screenshot', label: '截圖', Icon: ImageUp },
 ];
-const action = 'btn btn-sm min-h-11 gap-1.5';
+const DEMO_SCENARIOS = [
+  { id: 'pick', label: '看示範', note: '依空堂與偏好自動排一門通識，可一鍵復原', primary: true },
+  { id: 'clash', label: '試試衝堂攔截', note: '模擬 AI 誤排衝堂課，看確定性規則當場擋下', primary: false },
+  { id: 'batch', label: '試試一次補 2 門', note: '一次排入兩門不衝堂課，體驗多門修改與復原', primary: false },
+] as const;
+const cardAction = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-base-300/90 bg-base-100 px-3 py-1.5 text-xs font-semibold text-base-content shadow-2xs transition-colors hover:bg-base-200/70 disabled:cursor-not-allowed disabled:opacity-55';
+const demoBadge = 'mr-1.5 inline-flex items-center rounded-full border border-accent/45 bg-mint-wash px-2 py-0.5 text-xs font-medium text-base-content';
 
 /**
  * 小山的對話面板（2026-11-01 使用者反映舊版「好難用」後改版）：
@@ -305,9 +311,9 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   }, [undone]);
 
   const setupCard = (
-    <div className="flex items-start gap-2">
+    <div className="flex items-start gap-2.5">
       <Xiaoshan size={32} mood="idle" />
-      <div className="raised min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm px-3 py-2">
+      <div className="min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-xs">
         {!accepted ? (
           <>
             <p className="font-medium">用 AI 之前先確認一下：</p>
@@ -358,7 +364,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               這個分頁記住金鑰（關掉分頁就清除）
             </label>
             {keyError && <p role="alert" className="text-coral-ink">{keyError}</p>}
-            <button type="button" className={`${action} btn-primary`} onClick={saveKey}>使用這把金鑰</button>
+            <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-xl px-3.5" onClick={saveKey}>使用這把金鑰</button>
             <p className="text-xs text-base-content/75">金鑰只留在這個分頁，重新整理要再貼一次。其他說明見<a className="link" href="/privacy#gemini">隱私說明</a>。</p>
           </div>
         )}
@@ -370,19 +376,19 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     if (message.from === 'you') {
       return (
         <div key={message.id} className="flex justify-end">
-          <p className="well max-w-[85%] rounded-2xl rounded-br-sm px-3 py-2 whitespace-pre-wrap text-mist-ink">{message.text}</p>
+          <p className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm font-medium text-primary-content whitespace-pre-wrap shadow-xs">{message.text}</p>
         </div>
       );
     }
     const { outcome } = message;
-    if (outcome.kind === 'failed') return <p key={message.id} role="alert" className="text-coral-ink">{outcome.message}</p>;
+    if (outcome.kind === 'failed') return <p key={message.id} role="alert" className="rounded-xl border border-coral-ink/35 bg-base-100 px-3 py-2 text-xs text-coral-ink">{outcome.message}</p>;
     return (
-      <div key={message.id} className="flex items-start gap-2">
+      <div key={message.id} className="flex items-start gap-2.5">
         <Xiaoshan size={32} mood={outcome.kind === 'rejected' ? 'worried' : outcome.kind === 'applied' ? 'happy' : 'idle'} />
-        <div className="raised min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm px-3 py-2">
+        <div className="min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-xs">
           {outcome.kind === 'applied' && (
             <p className="font-medium">
-              {outcome.demo && <span className="chip mr-1">示範</span>}
+              {outcome.demo && <span className={demoBadge}>示範</span>}
               已幫你{[
                 outcome.added.length ? `加入 ${outcome.added.length} 門課` : '',
                 outcome.removed.length ? `移出 ${outcome.removed.length} 門課` : '',
@@ -390,22 +396,22 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               。{outcome.backups > 0 && `改動前的課表已另存成自動備案。`}
             </p>
           )}
-          {outcome.kind === 'applied' && outcome.added.length > 0 && <p>加入：{outcome.added.map(titleOf).join('、')}</p>}
-          {outcome.kind === 'applied' && outcome.removed.length > 0 && <p>移出：{outcome.removed.map(titleOf).join('、')}</p>}
+          {outcome.kind === 'applied' && outcome.added.length > 0 && <p className="text-base-content/85">加入：{outcome.added.map(titleOf).join('、')}</p>}
+          {outcome.kind === 'applied' && outcome.removed.length > 0 && <p className="text-base-content/85">移出：{outcome.removed.map(titleOf).join('、')}</p>}
           {(outcome.kind === 'applied' || outcome.kind === 'confirm') && outcome.corrections.map(({ from, key }) => (
-            <p key={from} className="text-xs">已修正課號：AI 寫的 {from} 改成 {catalog.get(key)?.code ?? key}（{titleOf(key)}）。</p>
+            <p key={from} className="text-xs text-base-content/75">已修正課號：AI 寫的 {from} 改成 {catalog.get(key)?.code ?? key}（{titleOf(key)}）。</p>
           ))}
           {outcome.kind === 'rejected' && (
-            <div>
+            <div className="space-y-1">
               <p className="font-medium">
-                {outcome.demo && <span className="chip mr-1">示範</span>}
+                {outcome.demo && <span className={demoBadge}>示範</span>}
                 <span>沒有修改課表，因為：</span>
               </p>
-              <ul className="list-disc pl-5">{outcome.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+              <ul className="list-disc space-y-0.5 pl-5 text-base-content/85">{outcome.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
             </div>
           )}
           {outcome.kind === 'answered' && outcome.demo && (
-            <p className="font-medium"><span className="chip">示範</span></p>
+            <p className="font-medium"><span className={demoBadge}>示範</span></p>
           )}
           {outcome.kind === 'confirm' && (message.resolved ? <p className="text-xs text-base-content/75">已處理。</p> : (
             <div className="space-y-2">
@@ -413,7 +419,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               <button
                 {...(message === latestConfirm ? { ref: confirmButton } : {})}
                 type="button"
-                className={action}
+                className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-xl px-3.5"
                 onClick={() => {
                   // 先標成已處理，按鈕就不能再按第二次（不然會多刪備案、蓋掉復原點）。
                   setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, resolved: true } : item)));
@@ -430,12 +436,12 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
           {message.light && <p className="text-xs text-base-content/75">主要模型現在很忙，這次改用輕量模型，結果可能比較簡略；不滿意可以稍後再問一次。</p>}
           {outcome.kind === 'applied' && (
             message.undone ? <p className="text-xs text-base-content/75">已復原這次修改。</p> : (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2 pt-0.5">
                 {onShowTimetable && (
-                  <button type="button" className={action} onClick={onShowTimetable}><CalendarDays className="size-4" aria-hidden="true" />看課表</button>
+                  <button type="button" className={cardAction} onClick={onShowTimetable}><CalendarDays className="size-4 text-mist-ink" aria-hidden="true" />看課表</button>
                 )}
                 {onUndo && message === lastApplied && undoLabel === outcome.label && !message.undone && (
-                  <button type="button" className={action} onClick={() => undo(message.id)}><Undo2 className="size-4" aria-hidden="true" />復原</button>
+                  <button type="button" className={cardAction} onClick={() => undo(message.id)}><Undo2 className="size-4 text-base-content/75" aria-hidden="true" />復原</button>
                 )}
               </div>
             )
@@ -445,14 +451,27 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     );
   };
 
+  const demoHandlers = { pick: demo, clash: demoClash, batch: demoBatch } as const;
   const needsAi = mode === 'career' || mode === 'screenshot';
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 text-sm">
+    <div className="flex h-full min-h-0 flex-col gap-2.5 text-sm">
       {modes.length > 1 && (
-        <div role="group" aria-label="小山能幫的事" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+        <div role="group" aria-label="小山能幫的事" className="flex gap-1 overflow-x-auto rounded-2xl border border-base-300/80 bg-base-200/75 p-1">
           {modes.map(({ id, label, Icon }) => (
-            <button key={id} type="button" aria-pressed={mode === id} disabled={busy} className={`btn btn-sm min-h-11 shrink-0 gap-1.5 ${mode === id ? 'tab-selected' : ''}`} onClick={() => chooseMode(id)}>
-              <Icon className="size-4" aria-hidden="true" />{label}
+            <button
+              key={id}
+              type="button"
+              aria-pressed={mode === id}
+              disabled={busy}
+              className={`inline-flex min-h-11 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+                mode === id
+                  ? 'border border-base-300/80 bg-base-100 font-semibold text-mist-ink shadow-xs'
+                  : 'border border-transparent font-medium text-base-content/75 hover:bg-base-100/60 hover:text-base-content'
+              }`}
+              onClick={() => chooseMode(id)}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              <span>{label}</span>
             </button>
           ))}
         </div>
@@ -463,24 +482,29 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
           <>
             {briefing && (
               // 今日重點（參考 Claude Duet）：小山先開口，附幾個一鍵帶入的問題。
-              <div className="duet-rings relative overflow-hidden rounded-2xl p-3">
-                <div className="flex items-start gap-2">
+              <div className="relative overflow-hidden rounded-2xl border border-base-300/80 bg-base-200/55 p-3">
+                <div className="flex items-start gap-2.5">
                   <Xiaoshan size={32} mood={briefing.mood} />
-                  <div className="raised rounded-2xl rounded-tl-sm px-3 py-2">
-                    <p className="font-bold">嗨！幫你看了一下課表：</p>
-                    <ul className="mt-1 space-y-0.5">{briefing.lines.map((line) => <li key={line}>{line}</li>)}</ul>
+                  <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-xs">
+                    <p className="font-bold text-base-content">嗨！幫你看了一下課表：</p>
+                    <ul className="mt-1 space-y-0.5 text-base-content/85">{briefing.lines.map((line) => <li key={line}>{line}</li>)}</ul>
                   </div>
                 </div>
                 {clashFix && (
-                  <div className="mt-2 pl-10">
-                    <button type="button" className="btn btn-primary btn-sm h-auto min-h-11 gap-1 whitespace-normal py-1 text-left text-xs" aria-label={clashFix.description} onClick={clashFix.onClick}>
+                  <div className="mt-2.5 pl-10">
+                    <button type="button" className="btn btn-primary btn-sm h-auto min-h-11 gap-1.5 whitespace-normal rounded-xl py-1.5 text-left text-xs" aria-label={clashFix.description} onClick={clashFix.onClick}>
                       <ArrowLeftRight className="size-4 shrink-0" aria-hidden="true" />{clashFix.description}
                     </button>
                   </div>
                 )}
-                <div className="mt-2 flex flex-wrap gap-1.5 pl-10" role="group" aria-label="可以這樣問">
+                <div className="mt-2.5 flex flex-wrap gap-1.5 pl-10" role="group" aria-label="可以這樣問">
                   {briefing.suggestions.map((suggestion) => (
-                    <button key={suggestion} type="button" className="btn btn-sm min-h-11 text-xs" onClick={() => { setRequest(suggestion); composer.current?.focus(); }}>
+                    <button
+                      key={suggestion}
+                      type="button"
+                      className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-base-300/90 bg-base-100 px-3 py-1.5 text-xs font-medium text-base-content transition-colors hover:border-primary/50 hover:text-mist-ink"
+                      onClick={() => { setRequest(suggestion); composer.current?.focus(); }}
+                    >
                       {suggestion}
                     </button>
                   ))}
@@ -488,14 +512,46 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               </div>
             )}
             {features.demo && !hasKey && (
-              <div role="group" aria-label="免金鑰示範" className="raised space-y-1.5 rounded-2xl px-3 py-2.5">
-                <p className="text-xs font-bold text-mist-ink">免金鑰直接體驗（本機確定性示範，結果可復原）：</p>
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" className="btn btn-sm min-h-11 text-xs" onClick={demo} disabled={!ready || busy}>看示範</button>
-                  <button type="button" className="btn btn-sm min-h-11 text-xs" onClick={demoClash} disabled={!ready || busy}>試試衝堂攔截</button>
-                  <button type="button" className="btn btn-sm min-h-11 text-xs" onClick={demoBatch} disabled={!ready || busy}>試試一次補 2 門</button>
+              messages.length === 0 ? (
+                <div role="group" aria-label="免金鑰示範" className="space-y-2 rounded-2xl border border-base-300/80 bg-base-200/55 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                    <p className="text-xs font-semibold text-mist-ink">免金鑰直接體驗</p>
+                    <span className="text-xs text-base-content/70">本機確定性示範・可一鍵復原</span>
+                  </div>
+                  <ul className="space-y-2">
+                    {DEMO_SCENARIOS.map(({ id, label, note, primary }) => (
+                      <li key={id} className="flex items-center justify-between gap-3 rounded-xl border border-base-300/80 bg-base-100 px-3 py-2 shadow-2xs">
+                        <p className="min-w-0 flex-1 text-xs leading-relaxed text-base-content/80">{note}</p>
+                        <button
+                          type="button"
+                          className={primary
+                            ? 'btn btn-primary btn-sm min-h-11 shrink-0 rounded-xl px-3.5 text-xs font-semibold'
+                            : 'inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-base-300/90 bg-base-100 px-3 text-xs font-semibold text-mist-ink transition-colors hover:border-primary/50 hover:bg-base-200/50 disabled:cursor-not-allowed disabled:opacity-55'}
+                          onClick={demoHandlers[id]}
+                          disabled={!ready || busy}
+                        >
+                          {label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              </div>
+              ) : (
+                <div role="group" aria-label="免金鑰示範" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-base-300/70 bg-base-200/50 px-2.5 py-1.5">
+                  <span className="mr-1 text-xs font-medium text-base-content/75">其他示範：</span>
+                  {DEMO_SCENARIOS.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-base-300/90 bg-base-100 px-3 text-xs font-medium text-mist-ink transition-colors hover:border-primary/50 hover:bg-base-200/50 disabled:cursor-not-allowed disabled:opacity-55"
+                      onClick={demoHandlers[id]}
+                      disabled={!ready || busy}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )
             )}
             <div className="space-y-3">{messages.map(bubble)}</div>
             {busy && (
@@ -517,12 +573,15 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       </div>
 
       {mode === 'plan' && features.orb && (
-        <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        <form
+          className="flex items-end gap-2 rounded-2xl border border-base-300 bg-base-100 p-2 shadow-xs focus-within:outline-2 focus-within:outline-mist-ink focus-within:outline-offset-2"
+          onSubmit={(event) => { event.preventDefault(); submit(); }}
+        >
           <label className="min-w-0 flex-1">
             <span className="sr-only">想怎麼排</span>
             <textarea
               ref={composer}
-              className="textarea min-h-11 w-full resize-none py-2.5"
+              className="min-h-11 w-full resize-none bg-transparent px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/55 focus:outline-none"
               rows={2}
               value={request}
               maxLength={1000}
@@ -534,23 +593,23 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               }}
             />
           </label>
-          <button type="submit" className="btn btn-primary min-h-11 gap-1.5" disabled={!ready || busy || !request.trim() || (setupOpen && !aiReady)}>
+          <button type="submit" className="btn btn-primary btn-sm min-h-11 shrink-0 gap-1.5 rounded-xl px-3.5" disabled={!ready || busy || !request.trim() || (setupOpen && !aiReady)}>
             <Send className="size-4" aria-hidden="true" />{busy ? 'AI 處理中…' : '送出'}
           </button>
         </form>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 text-xs text-base-content/75">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-base-300/60 pt-1 text-xs text-base-content/75">
         {aiReady ? (
-          <button type="button" className="btn btn-ghost btn-sm min-h-11 gap-1.5" disabled={busy} onClick={removeKey}>
+          <button type="button" className="btn btn-ghost btn-sm min-h-11 gap-1.5 px-2 font-medium" disabled={busy} onClick={removeKey}>
             <Trash2 className="size-4" aria-hidden="true" />移除金鑰
           </button>
         ) : (
-          <button type="button" className="btn btn-ghost btn-sm min-h-11 gap-1.5" onClick={() => { chooseMode('plan'); setSetupOpen(true); }}>
+          <button type="button" className="btn btn-ghost btn-sm min-h-11 gap-1.5 px-2 font-medium text-mist-ink" onClick={() => { chooseMode('plan'); setSetupOpen(true); }}>
             <KeyRound className="size-4" aria-hidden="true" />設定 AI
           </button>
         )}
-        <span>{setupOpen && !aiReady ? '先完成上面的設定，設定好會自動送出剛才那句。' : '衝堂、鎖定課與學分會先檢查，做錯可以復原。'}</span>
+        <span className="min-w-0 flex-1 leading-relaxed">{setupOpen && !aiReady ? '先完成上面的設定，設定好會自動送出剛才那句。' : '衝堂、鎖定課與學分會先檢查，做錯可以復原。'}</span>
       </div>
       <p role="status" className="sr-only">{announce}</p>
     </div>

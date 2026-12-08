@@ -87,16 +87,23 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
   return (
     <section
       aria-labelledby="copy-list-title"
-      className="well mt-3 space-y-3 rounded-2xl p-3"
+      className="space-y-3 rounded-2xl border border-base-300/80 bg-base-200/55 p-3.5"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}
     >
       <h3 id="copy-list-title" ref={heading} tabIndex={-1} className="text-base font-bold text-mist-ink outline-none">
         {termLabel ? `${termLabel} 複製課號清單：${planName}` : `複製課號清單：${planName}`}
       </h3>
       {plans.length > 1 && (
-        <div role="radiogroup" aria-label="要複製的方案" className="flex flex-wrap gap-1">
+        <div role="radiogroup" aria-label="要複製的方案" className="flex flex-wrap gap-1.5">
           {plans.map((option) => (
-            <label key={option.id} className={`btn btn-sm min-h-11 cursor-pointer gap-1.5 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-mist-ink ${option.id === planId ? 'tab-selected text-mist-ink' : ''}`}>
+            <label
+              key={option.id}
+              className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-mist-ink ${
+                option.id === planId
+                  ? 'border-primary/50 bg-base-100 font-semibold text-mist-ink shadow-2xs'
+                  : 'border-base-300/90 bg-base-100/70 font-medium text-base-content hover:bg-base-100'
+              }`}
+            >
               <input type="radio" name="copy-plan" className="sr-only" checked={option.id === planId} onChange={() => choosePlan(option.id)} />
               {option.name}・{option.entries.length} 門
             </label>
@@ -104,34 +111,34 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
         </div>
       )}
       {warnings.length > 0 && (
-        <div role="alert" className="course-conflict space-y-2 rounded-2xl p-3 text-sm">
-          <p className="flex items-start gap-1.5 font-bold">
+        <div role="alert" className="space-y-2 rounded-2xl border border-coral-ink/45 bg-base-100 p-3.5 text-sm shadow-2xs">
+          <p className="flex items-start gap-1.5 font-bold text-coral-ink">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             登記前先確認：
           </p>
-          <ul className="list-disc space-y-0.5 pl-6">
+          <ul className="list-disc space-y-0.5 pl-6 text-base-content">
             {warnings.map((warning) => <li key={warning}>{warning}</li>)}
           </ul>
-          <p className="text-xs">可以先回課表調整。</p>
+          <p className="text-xs text-base-content/75">可以先回課表調整。</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary btn-sm min-h-11" onClick={onBack}>回課表處理</button>
-            <button type="button" className="btn btn-sm min-h-11" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>仍要複製</button>
+            <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-xl" onClick={onBack}>回課表處理</button>
+            <button type="button" className="btn btn-sm min-h-11 rounded-xl" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>仍要複製</button>
           </div>
         </div>
       )}
       {underMinimum && limits && (
-        <p role="note" className="text-sm">
+        <p role="note" className="rounded-xl border border-base-300/80 bg-base-100 px-3 py-2 text-sm">
           目前 {credits} 學分，還不到下限 {limits.minimum}。確定要少修的話，要在期限內上網申請「超減修習學分數」。
           {minimumSource && <span className="ml-2 text-xs text-base-content/75">出處：{minimumSource}</span>}
         </p>
       )}
-      <p className="text-sm">打勾的課會複製；不用自己登記的課預設不勾。</p>
-      <ul aria-label="要複製的課" className="divide-y divide-base-300">
+      <p className="text-xs text-base-content/75">打勾的課會複製；不用自己登記的課預設不勾。</p>
+      <ul aria-label="要複製的課" className="divide-y divide-base-300/70 rounded-2xl border border-base-300/80 bg-base-100 px-3 shadow-2xs">
         {rows.map(({ course, item }) => (
           <li key={course.key}>
-            <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2.5 text-sm">
               <input type="checkbox" className="checkbox checkbox-sm mt-0.5" checked={ticked.has(course.key)} onChange={() => toggle(course.key)} />
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 leading-relaxed">
                 <span className="tabular">{course.code}</span>・<strong>{course.title}</strong>・{candidateScheduleSummary(course, DAY_LABELS, item.attendance, { clock: true })}・{formatCredits(course.credits)}
                 {item.status !== 'planned' && <span className="chip ml-1.5">{STATUS_LABELS[item.status]}</span>}
                 {autoEnrolled({ course, item }) && (
@@ -155,9 +162,9 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={onClose}>取消</button>
+        <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-xl" onClick={onClose}>取消</button>
         {warnings.length === 0 && !(chosen.length === 0 && allNoManualNeeded) && (
-          <button type="button" className="btn btn-primary btn-sm min-h-11" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>
+          <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-xl px-3.5" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>
             複製 {chosen.length} 個課號
           </button>
         )}

@@ -13,7 +13,7 @@ import {
   type IdentityProfile,
   type StudentRecord,
 } from '@campusward/engine';
-import { CalendarPlus, ListChecks, Plus } from 'lucide-react';
+import { CalendarPlus, ListChecks, Plus, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { isSampleGraduationRecord, SAMPLE_GRADUATION_RECORD } from '../data/sampleGraduation.ts';
 import { StudentRecordCard } from './StudentRecordCard.tsx';
@@ -188,11 +188,16 @@ export function GraduationPanel({ courses, record, onRecord, candidateKeys, sche
 
   return (
     <section className="space-y-3">
-      <div className="well space-y-2 rounded-2xl p-4">
+      <div className="space-y-3 rounded-2xl border border-base-300/80 bg-base-200/55 p-4">
         <StudentRecordCard record={record} onRecord={onRecord} courses={courses} profile={profile} onProfile={onProfile} />
         {!record && (
-          <div className="border-t border-base-300/70 pt-2">
-            <button type="button" className={action} onClick={() => onRecord(SAMPLE_GRADUATION_RECORD)}>
+          <div className="border-t border-base-300/70 pt-3">
+            <button
+              type="button"
+              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-primary/35 bg-primary/10 px-4 py-2.5 text-sm font-semibold text-mist-ink transition-colors hover:border-primary/60 hover:bg-primary/15"
+              onClick={() => onRecord(SAMPLE_GRADUATION_RECORD)}
+            >
+              <Sparkles className="size-4 shrink-0" aria-hidden="true" />
               載入範例畢業審查（示範資料）
             </button>
           </div>
@@ -200,45 +205,45 @@ export function GraduationPanel({ courses, record, onRecord, candidateKeys, sche
       </div>
 
       {record && audit && (
-        <div className="well space-y-3 rounded-2xl p-4 text-sm">
+        <div className="space-y-3 rounded-2xl border border-base-300/80 bg-base-200/55 p-4 text-sm">
           <h3 className="flex flex-wrap items-center gap-2 text-base font-bold text-mist-ink">
             <span>學校畢業審查</span>
             {isSample && <span className="chip">示範資料</span>}
           </h3>
           {isSample && (
-            <p className="text-xs text-mist-ink">
+            <p className="rounded-xl border border-primary/25 bg-base-100 px-3 py-2 text-xs text-mist-ink">
               目前載入的是純合成範例畢業審查（不含任何真實個資），體驗完可按上方「清除修課資料」移除。
             </p>
           )}
-          <p className="text-xs text-base-content/75">
+          <p className="text-xs leading-relaxed text-base-content/75">
             {audit.checkedAt && `資料日期 ${audit.checkedAt}`}
             {audit.curriculumYear && `（${audit.curriculumYear} 學年課程架構）`}。本學期正在修的課、抵免與交換課程尚未計入，學分互抵亦未檢查；結果僅供參考，以學校與系所正式審核為準。
           </p>
           {audit.graduationCredits !== null && (
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {[
                 ['畢業學分', audit.graduationCredits],
                 ['已得學分', audit.earnedCredits],
                 ['還差', audit.remainingCredits],
                 ['本方案', credits],
               ].map(([label, value]) => (
-                <div key={label} className="raised rounded-2xl px-3 py-2">
-                  <dt className="text-xs text-base-content/75">{label}</dt>
-                  <dd className="font-bold tabular-nums">{value ?? '—'}</dd>
+                <div key={label} className="rounded-2xl border border-base-300/80 bg-base-100 px-3.5 py-3 shadow-2xs">
+                  <dt className="text-xs font-medium text-base-content/70">{label}</dt>
+                  <dd className="mt-1 text-2xl font-bold tracking-tight tabular text-base-content">{value ?? '—'}</dd>
                 </div>
               ))}
             </dl>
           )}
           {noGaps && <p>學校審查未列出缺口。</p>}
           {onAddGapCourses && fillAll.length > 0 && (
-            <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5" onClick={() => onAddGapCourses(fillAll, `已補缺口：排入 ${fillAll.length} 門`)}>
+            <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-xl px-3.5" onClick={() => onAddGapCourses(fillAll, `已補缺口：排入 ${fillAll.length} 門`)}>
               <ListChecks className="size-4" aria-hidden="true" />全部補上（{fillAll.length} 門）
             </button>
           )}
           {audit.gaps.length > 0 && (
-            <ul className="space-y-3">
+            <ul className="space-y-2.5">
               {audit.gaps.map((gap) => (
-                <li key={gap.area} className="flex flex-col gap-1.5">
+                <li key={gap.area} className="flex flex-col gap-2 rounded-2xl border border-base-300/80 bg-base-100 p-3 shadow-2xs">
                   <p className="min-w-0 leading-relaxed">
                     <span className="font-bold">{gap.label}</span>：{gap.items.length ? gap.items.map((item) => `${item.label}欠 ${countLabel(item)}`).join('、') : gap.text}
                   </p>
@@ -248,20 +253,20 @@ export function GraduationPanel({ courses, record, onRecord, candidateKeys, sche
             </ul>
           )}
           {audit.unparsed.length > 0 && (
-            <div>
-              <p className="text-xs text-base-content/75">看不懂的審查內容（原文）：</p>
-              <ul className="list-disc pl-5">{audit.unparsed.map((text) => <li key={text}>{text}</li>)}</ul>
+            <div className="rounded-2xl border border-base-300/80 bg-base-100 p-3 text-xs">
+              <p className="font-medium text-base-content/75">看不懂的審查內容（原文）：</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">{audit.unparsed.map((text) => <li key={text}>{text}</li>)}</ul>
             </div>
           )}
         </div>
       )}
 
-      <div className="well space-y-2 rounded-2xl p-4 text-sm">
+      <div className="space-y-3 rounded-2xl border border-base-300/80 bg-base-200/55 p-4 text-sm">
         <h3 className="text-base font-bold text-mist-ink">還缺的必修</h3>
         {!missing.length && <p className="text-xs text-base-content/75">{record ? '學校審查沒有列出缺的必修。' : '上傳匯出檔，或自己輸入要補的課名。'}</p>}
-        <ul className="space-y-2">
+        <ul className="space-y-2.5">
           {missing.map((item) => (
-            <li key={item.label} className="space-y-1.5">
+            <li key={item.label} className="space-y-2 rounded-2xl border border-base-300/80 bg-base-100 p-3 shadow-2xs">
               <p className="font-medium">
                 {item.label}
                 {item.count > 1 && <span className="font-normal text-base-content/75"> · {countLabel(item)}（學校原文：缺{item.label}{item.count}）</span>}
@@ -280,7 +285,7 @@ export function GraduationPanel({ courses, record, onRecord, candidateKeys, sche
             setDraft('');
           }}
         >
-          <label className="input input-sm min-h-11 flex-1">
+          <label className="input input-sm min-h-11 flex-1 bg-base-100">
             <span className="sr-only">要補的課名</span>
             <input value={draft} maxLength={60} onChange={(event) => setDraft(event.target.value)} placeholder="自己輸入要補的課名" />
           </label>

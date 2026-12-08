@@ -126,3 +126,19 @@ test('shows the syllabus removal request link at the bottom', () => {
   expect(link).toHaveAttribute('rel', 'noreferrer noopener');
   expect(link).toHaveClass('min-h-11');
 });
+
+test('shows each hit as its own card with the course title, the code in a separate element, the matched passage and the official link', async () => {
+  await ask('期末報告');
+  const list = await screen.findByRole('list', { name: '找到的課綱段落' });
+  const [card] = within(list).getAllByRole('listitem');
+  expect(within(card!).getByRole('heading', { name: /英文（一）/ })).toBeInTheDocument();
+  expect(within(card!).getByText('900003001')).toBeInTheDocument();
+  expect(within(card!).getByText(/小組期末報告 60%/)).toBeInTheDocument();
+  expect(within(card!).getByRole('link', { name: /官方課綱/ })).toBeInTheDocument();
+});
+
+test('keeps every example question and the removal link at least 44px tall', () => {
+  render(<QaSection source={source} term="1151" courses={courses} client={{ generate: vi.fn() }} aiReady={false} />);
+  for (const name of ['期末交報告', '智慧人機互動評分', '不用分組']) expect(screen.getByRole('button', { name }).className).toContain('min-h-11');
+  expect(screen.getByRole('link', { name: /申請移除課綱內容/ }).className).toContain('min-h-11');
+});

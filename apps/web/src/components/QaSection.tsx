@@ -98,14 +98,18 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
   };
 
   return (
-    <section aria-labelledby="qa-heading" className="space-y-2 well px-3 py-2">
-      <h3 id="qa-heading" className="flex items-center gap-1.5 font-semibold"><BookOpenText className="size-4" aria-hidden="true" />問課綱</h3>
+    <section aria-labelledby="qa-heading" className="space-y-3 rounded-2xl border border-base-300/80 bg-base-200/55 p-3.5">
+      <h3 id="qa-heading" className="flex items-center gap-1.5 text-sm font-bold text-mist-ink">
+        <BookOpenText className="size-4" aria-hidden="true" />問課綱
+      </h3>
       <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
-        <label className="input input-sm min-h-11 flex-1">
+        <label className="input input-sm min-h-11 flex-1 bg-base-100">
           <span className="sr-only">想問課程的什麼</span>
           <input value={question} maxLength={500} onChange={(event) => setQuestion(event.target.value)} placeholder="例如：哪些課期末是交報告？" />
         </label>
-        <button type="submit" className="btn btn-sm min-h-11" disabled={busy || !question.trim()}>{busy ? '查詢中…' : '查課綱'}</button>
+        <button type="submit" className="btn btn-primary btn-sm min-h-11 rounded-xl px-3.5" disabled={busy || !question.trim()}>
+          {busy ? '查詢中…' : '查課綱'}
+        </button>
       </form>
       <div role="group" aria-label="範例問題" className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs text-base-content/75">試試看：</span>
@@ -113,7 +117,7 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
           <button
             key={example}
             type="button"
-            className="btn btn-sm min-h-11 text-xs"
+            className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-base-300/90 bg-base-100 px-3 py-1.5 text-xs font-medium text-base-content transition-colors hover:border-primary/50 hover:text-mist-ink disabled:cursor-not-allowed disabled:opacity-55"
             disabled={busy}
             onClick={() => { setQuestion(example); void ask(example); }}
           >
@@ -122,33 +126,42 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
         ))}
       </div>
       {!aiReady && <p className="text-xs text-base-content/75">沒有金鑰也能查：會列出課綱裡相關的段落；設定金鑰後 AI 會根據這些段落回答。</p>}
-      <div aria-live="polite" className="space-y-2">
-      {busy && !indexLoaded && <p className="text-xs text-base-content/75">第一次使用要先下載這學期的課綱資料（約 3 MB），網路慢時要等一下；下載過一次，之後就很快。</p>}
-      {error && <p role="alert" className="text-coral-ink">{error}</p>}
-      {answer?.status === 'failed' && <p role="alert" className="text-coral-ink">{answer.message}</p>}
-      {answer?.status === 'ok' && (
-        <div className="raised rounded-2xl px-3 py-2">
-          <AnswerText text={answer.answer} knownCodes={new Set(byCode.keys())} />
-          <p className="mt-1 text-xs text-base-content/75">
-            AI 只根據下面的課綱段落回答，可能有誤，以官方課綱為準。
-            {answer.citations.length > 0 && ` 根據：${answer.citations.map((code) => byCode.get(code)?.title ?? code).join('、')}`}
-          </p>
-        </div>
-      )}
-      {found && !found.length && <p>課綱裡找不到相關內容，換個說法試試。</p>}
-      {found && found.length > 0 && (
-        <ul aria-label="找到的課綱段落" className="space-y-2">
-          {found.map(({ code, title, passages }) => (
-            <li key={code} className="border-t border-base-300 pt-2">
-              <p className="font-medium">{title}<span className="font-normal text-base-content/75"> · {code}</span></p>
-              {passages.map(({ section, text }) => (
-                <p key={`${section}${text.slice(0, 20)}`} className="line-clamp-3 text-xs"><span className="font-medium">{section}：</span>{text}</p>
-              ))}
-              <SyllabusLink course={byCode.get(code)} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <div aria-live="polite" className="space-y-2.5">
+        {busy && !indexLoaded && <p className="text-xs text-base-content/75">第一次使用要先下載這學期的課綱資料（約 3 MB），網路慢時要等一下；下載過一次，之後就很快。</p>}
+        {error && <p role="alert" className="text-coral-ink">{error}</p>}
+        {answer?.status === 'failed' && <p role="alert" className="text-coral-ink">{answer.message}</p>}
+        {answer?.status === 'ok' && (
+          <div className="space-y-1.5 rounded-2xl border border-base-300/80 bg-base-100 p-3.5 shadow-xs">
+            <AnswerText text={answer.answer} knownCodes={new Set(byCode.keys())} />
+            <p className="text-xs text-base-content/75">
+              AI 只根據下面的課綱段落回答，可能有誤，以官方課綱為準。
+              {answer.citations.length > 0 && ` 根據：${answer.citations.map((code) => byCode.get(code)?.title ?? code).join('、')}`}
+            </p>
+          </div>
+        )}
+        {found && !found.length && <p className="text-sm text-base-content/80">課綱裡找不到相關內容，換個說法試試。</p>}
+        {found && found.length > 0 && (
+          <ul aria-label="找到的課綱段落" className="space-y-2.5">
+            {found.map(({ code, title, passages }) => (
+              <li key={code} className="space-y-2 rounded-2xl border border-base-300/80 bg-base-100 p-3 shadow-2xs">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 border-b border-base-300/60 pb-1.5">
+                  <h4 className="text-sm font-bold text-base-content">{title}</h4>
+                  <span className="tabular rounded-md bg-base-200/80 px-2 py-0.5 text-xs font-medium text-base-content/75">{code}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {passages.map(({ section, text }) => (
+                    <p key={`${section}${text.slice(0, 20)}`} className="line-clamp-3 text-xs leading-relaxed text-base-content/85">
+                      <span className="font-semibold text-base-content">{section}：</span>{text}
+                    </p>
+                  ))}
+                </div>
+                <div className="pt-0.5">
+                  <SyllabusLink course={byCode.get(code)} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       {SYLLABUS_REMOVAL_URL && (
         <p className="border-t border-base-300/70 pt-2 text-xs text-base-content/75">
@@ -156,7 +169,7 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
             href={SYLLABUS_REMOVAL_URL}
             target="_blank"
             rel="noreferrer noopener"
-            className="inline-flex min-h-11 items-center gap-1 text-mist-ink underline underline-offset-4"
+            className="inline-flex min-h-11 items-center gap-1 text-base-content/75 underline decoration-base-300 underline-offset-4 transition-colors hover:text-mist-ink"
           >
             授課教師或學校如需申請移除課綱內容，請由此提交
             <ExternalLink className="size-3 shrink-0" aria-hidden="true" />

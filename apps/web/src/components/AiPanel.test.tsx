@@ -499,3 +499,45 @@ describe('no-key interactive demo suite', () => {
     expect(screen.queryByText(/一次幫你補了/)).toBeNull();
   });
 });
+
+describe('no-key demo experience cards', () => {
+  const NOTES = {
+    '看示範': '依空堂與偏好自動排一門通識，可一鍵復原',
+    '試試衝堂攔截': '模擬 AI 誤排衝堂課，看確定性規則當場擋下',
+    '試試一次補 2 門': '一次排入兩門不衝堂課，體驗多門修改與復原',
+  } as const;
+
+  test('shows 3 experience cards before the conversation starts, each explaining what the demo does', () => {
+    setup();
+    const group = screen.getByRole('group', { name: '免金鑰示範' });
+    const cards = within(group).getAllByRole('listitem');
+    expect(cards).toHaveLength(3);
+    Object.entries(NOTES).forEach(([name, note], index) => {
+      const card = within(cards[index]!);
+      expect(card.getByText(note)).toBeInTheDocument();
+      // WCAG 2.5.3：可見文字就是無障礙名稱；觸控目標至少 44px（min-h-11）。
+      const button = card.getByRole('button', { name });
+      expect(button).toHaveTextContent(name);
+      expect(button.className).toContain('min-h-11');
+    });
+  });
+
+  test('collapses into a light one-line shortcut row once the conversation has started, keeping all 3 buttons', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: '看示範' }));
+    await screen.findByText('示範');
+    const group = screen.getByRole('group', { name: '免金鑰示範' });
+    expect(within(group).queryAllByRole('listitem')).toHaveLength(0);
+    for (const note of Object.values(NOTES)) expect(screen.queryByText(note)).toBeNull();
+    for (const name of Object.keys(NOTES)) expect(within(group).getByRole('button', { name })).toBeInTheDocument();
+    await user.click(within(group).getByRole('button', { name: '試試衝堂攔截' }));
+    expect(await screen.findByText('沒有修改課表，因為：')).toBeInTheDocument();
+  });
+
+  test('keeps the mode switch a labelled group of pressed-state buttons', () => {
+    setup([], { features: { orb: true, demo: true, qa: true, career: true, screenshot: true, graduation: true, liveCheck: true }, term: '1151' });
+    const modes = screen.getByRole('group', { name: '小山能幫的事' });
+    expect(within(modes).getAllByRole('button').map((button) => button.textContent)).toEqual(['排課', '問課綱', '職涯', '截圖']);
+    expect(within(modes).getByRole('button', { name: '排課' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
