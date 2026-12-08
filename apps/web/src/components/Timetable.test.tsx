@@ -246,19 +246,42 @@ describe('free stretches in the agenda', () => {
   });
 });
 
-test('shows the empty state with two ways to start', () => {
-  render(<Timetable entries={[]} conflicts={[]} newKeys={new Set()} onStartSearch={vi.fn()} onToggleLock={vi.fn()} onStatus={vi.fn()} onAttendance={vi.fn()} onRemove={vi.fn()} />);
-  expect(screen.getByRole('button', { name: '從搜課開始' })).toBeInTheDocument();
+test('shows the empty state with the three quick-start choices', async () => {
+  const user = userEvent.setup();
+  const onFocusClass = vi.fn();
+  const onOpenAi = vi.fn();
+  const onStartSearch = vi.fn();
+  render(
+    <Timetable
+      entries={[]}
+      conflicts={[]}
+      newKeys={new Set()}
+      onFocusClass={onFocusClass}
+      onOpenAi={onOpenAi}
+      onStartSearch={onStartSearch}
+      onToggleLock={vi.fn()}
+      onStatus={vi.fn()}
+      onAttendance={vi.fn()}
+      onRemove={vi.fn()}
+    />,
+  );
+  const start = screen.getByRole('group', { name: '快速開始' });
+  await user.click(within(start).getByRole('button', { name: '設系級排必修' }));
+  expect(onFocusClass).toHaveBeenCalledTimes(1);
+  await user.click(within(start).getByRole('button', { name: '問小山・玩示範' }));
+  expect(onOpenAi).toHaveBeenCalledTimes(1);
+  await user.click(within(start).getByRole('button', { name: '直接搜課' }));
+  expect(onStartSearch).toHaveBeenCalledTimes(1);
 });
 
-// 易用性審查第 3 名（2026-11-01）：空課表照樣畫格子，第一門課之前就能點空堂找課；說明縮成一行。
+// 易用性審查第 3 名（2026-11-01）：空課表照樣畫格子，第一門課之前就能點空堂找課；上方為三選一快速開始條。
 test('an empty timetable still draws the grid, so a free cell can be clicked before the first course', async () => {
   const onFindSlot = vi.fn();
   render(<Timetable entries={[]} conflicts={[]} newKeys={new Set()} onStartSearch={vi.fn()} onFindSlot={onFindSlot} onToggleLock={vi.fn()} onStatus={vi.fn()} onAttendance={vi.fn()} onRemove={vi.fn()} />);
   const grid = screen.getByRole('group', { name: '每週課表' });
   await userEvent.setup().click(within(grid).getByRole('button', { name: '找週一 D 節的課' }));
   expect(onFindSlot).toHaveBeenCalledWith(1, 'D');
-  expect(screen.getByText(/點空格找那段時間排得進去的課/)).toBeInTheDocument();
+  expect(screen.getByText(/點空格找課/)).toBeInTheDocument();
   // 手機預設的行程檢視在沒有課時是空的：直接顯示方格，不用先切換。
   expect(screen.queryByRole('group', { name: '課表檢視' })).toBeNull();
 });
@@ -404,17 +427,18 @@ describe('course sheet on a phone', () => {
 describe('an empty timetable on a phone', () => {
   let restore = () => {};
   afterEach(() => restore());
-  test('starts in the agenda with 找課 on every weekday, and the hint is a whole sentence with a plain button', async () => {
+  test('starts in the agenda with 找課 on every weekday, and shows the compact quick-start choices', async () => {
     const { phoneScreen } = await import('../test/phoneScreen.ts');
     restore = phoneScreen();
-    render(<Timetable entries={[]} conflicts={[]} newKeys={new Set()} onStartSearch={vi.fn()} onToggleLock={vi.fn()} onStatus={vi.fn()} onAttendance={vi.fn()} onRemove={vi.fn()} onFindSlot={vi.fn()} onFindStretch={vi.fn()} />);
+    render(<Timetable entries={[]} conflicts={[]} newKeys={new Set()} onFocusClass={vi.fn()} onOpenAi={vi.fn()} onStartSearch={vi.fn()} onToggleLock={vi.fn()} onStatus={vi.fn()} onAttendance={vi.fn()} onRemove={vi.fn()} onFindSlot={vi.fn()} onFindStretch={vi.fn()} />);
     const agenda = screen.getByRole('list', { name: '每日行程' });
     expect(agenda.className).not.toMatch(/(^| )hidden( |$)/);
     expect(within(agenda).getAllByRole('button', { name: /^找課：週.+整天$/ })).toHaveLength(5);
     expect(within(screen.getByRole('group', { name: '課表檢視' })).getByRole('button', { name: '行程' })).toHaveAttribute('aria-pressed', 'true');
     const hint = screen.getByText(/還沒有排任何課/).closest('p')!;
-    expect(hint.textContent).not.toMatch(/或$/);
-    expect(hint).toHaveTextContent('還沒有排任何課，按「找課」看那段時間排得進去的課。');
-    expect(screen.getByRole('button', { name: '從搜課開始' }).className).not.toMatch(/btn-primary/);
+    expect(hint).toHaveTextContent('還沒有排任何課，快速開始或按下方「找課」：');
+    expect(screen.getByRole('button', { name: '直接搜課' }).className).not.toMatch(/btn-primary/);
+    expect(screen.getByRole('button', { name: '設系級排必修' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '問小山・玩示範' })).toBeInTheDocument();
   });
 });

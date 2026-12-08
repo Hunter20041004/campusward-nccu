@@ -14,10 +14,7 @@ async function addCourse(page: Page, title: string) {
   await page.getByRole('button', { name: `加入課表：${title}` }).click();
 }
 
-// 使用導覽只在第一次進站出現；其他流程先標記看過（導覽本身另有一個流程測）。
-test.beforeEach(async ({ page }, testInfo) => {
-  if (!testInfo.title.includes('usage guide')) await page.addInitScript(() => localStorage.setItem('campusward:guide', 'seen'));
-});
+// 首次進站不再強制跳導覽蓋板，各流程直接從空課表三選一起點進入。
 
 /**
  * 手機（2026-11-18 改版）：系級、方案、幫我排滿、標記選課結果在課表上方那一行點開的「排課工具」面板裡。
@@ -179,7 +176,7 @@ test.describe('keyboard', () => {
     await expect(page.getByRole('banner')).toContainText('115-1');
     await page.keyboard.press('Tab');
     let guard = 0;
-    while (!(await page.evaluate(() => document.activeElement?.getAttribute('type') === 'search')) && guard++ < 10) await page.keyboard.press('Tab');
+    while (!(await page.evaluate(() => document.activeElement?.getAttribute('type') === 'search')) && guard++ < 15) await page.keyboard.press('Tab');
     await page.keyboard.type('統計學');
     guard = 0;
     while (!(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === '加入課表：統計學')) && guard++ < 60) await page.keyboard.press('Tab');
@@ -327,7 +324,7 @@ for (const viewport of ['desktop', 'mobile'] as const) {
       } else {
         await page.getByRole('status', { name: '最近的修改' }).getByRole('button', { name: '復原' }).click();
       }
-      await expect(page.getByText('從搜課開始')).toBeVisible();
+      await expect(page.getByRole('button', { name: '直接搜課' })).toBeVisible();
     });
 
     // 2026-11-18 使用者核可：AI 的修改到下一次改課表前都能復原。照一般人的順序（讀回覆 → 看課表 → 回來按復原）早就超過 15 秒。
@@ -359,41 +356,47 @@ for (const viewport of ['desktop', 'mobile'] as const) {
         await page.getByRole('button', { name: '關閉小山' }).click();
         await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表' }).click();
       }
-      await expect(page.getByText('從搜課開始')).toBeVisible();
+      await expect(page.getByRole('button', { name: '直接搜課' })).toBeVisible();
     });
   });
 }
 
-test.describe('usage guide', () => {
+test.describe('usage guide and quick start', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop only');
 
-  test('shows the usage guide on the first visit, can be skipped, and reopens from the help button', async ({ page }) => {
+  test('does not block the first visit, shows three quick-start choices, fits periods 1–8 on 1280x800, and opens guide from the help button', async ({ page }) => {
     await page.goto('/');
+    await expect(page.getByRole('banner')).toContainText('115-1');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const start = page.getByRole('group', { name: '快速開始' });
+    await expect(start.getByRole('button', { name: '設系級排必修' })).toBeVisible();
+    await expect(start.getByRole('button', { name: '問小山・玩示範' })).toBeVisible();
+    await expect(start.getByRole('button', { name: '直接搜課' })).toBeVisible();
+
+    // 1280×800 首屏量化驗收：課表起點 y <= 210px，1–8 節（含 C、D）共 10 列完整落在 800px 首屏內。
+    const gridBox = (await page.getByRole('group', { name: '每週課表' }).boundingBox())!;
+    expect(gridBox.y).toBeLessThanOrEqual(210);
+    expect(gridBox.y + gridBox.height).toBeLessThanOrEqual(800);
+
+    await expectNoAxeViolations(page);
+    await page.getByRole('button', { name: '使用導覽' }).click();
     const guide = page.getByRole('dialog');
-    // 2026-11-18：第一次進站是三頁的短版（先填系級 → 把課補滿 → 去登記）。
-    await expect(guide.getByRole('heading', { name: '先填系級' })).toBeVisible();
-    await expect(guide).toContainText('使用導覽 1 / 3');
-    // 等視窗淡入動畫結束再量顏色對比。
+    await expect(guide.getByRole('heading', { name: '搜課與多條件搜尋' })).toBeVisible();
     await expect.poll(() => guide.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
     await page.waitForTimeout(300);
     await expectNoAxeViolations(page);
-    await guide.getByRole('button', { name: '下一步' }).click();
-    await expect(guide.getByRole('heading', { name: '把課補滿' })).toBeVisible();
-    await guide.getByRole('button', { name: '略過教學' }).click();
+    await guide.getByRole('tab', { name: '圖例' }).click();
+    await expect(guide.getByRole('tabpanel', { name: '圖例' })).toBeVisible();
+    await guide.getByRole('button', { name: '開始使用' }).click();
     await expect(guide).toBeHidden();
-    await page.reload();
-    await expect(page.getByRole('banner')).toContainText('115-1');
-    await expect(page.getByRole('dialog')).toBeHidden();
-    await page.getByRole('button', { name: '使用導覽' }).click();
-    await expect(page.getByRole('dialog').getByRole('heading', { name: '搜課與多條件搜尋' })).toBeVisible();
   });
 });
 
-// 2026-11-01：外觀改版曾只改到第一頁（使用者發現）。逐頁檢查每個選單、輸入框、按鈕真的是柔浮雕樣式。
-test.describe('soft relief on every page', () => {
+// 逐頁檢查每個選單、輸入框、按鈕都採用現代極簡白卡樣式（圓角與清爽邊框）。
+test.describe('minimalist card style on every page', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop only');
 
-  test('every select, input and button on every tool page uses the soft-relief style', async ({ page }) => {
+  test('every select, input and button on every tool page uses consistent rounded bordered styling', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('banner')).toContainText('115-1');
     // 候選清單與複製預覽要有內容，才檢查得到裡面的按鈕。
@@ -411,11 +414,12 @@ test.describe('soft relief on every page', () => {
         const fieldStyle = getComputedStyle(field);
         const isButton = element.classList.contains('btn');
         const rounded = parseFloat((isButton ? style : fieldStyle).borderTopLeftRadius) >= 16;
-        const shadowed = isButton
-          ? element.classList.contains('btn-ghost') || (element as HTMLButtonElement).disabled || style.boxShadow !== 'none'
-          : fieldStyle.boxShadow.includes('inset');
-        return rounded && shadowed ? [] : [`${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 16)} radius=${(isButton ? style : fieldStyle).borderTopLeftRadius}`];
+        const bordered = isButton
+          ? element.classList.contains('btn-ghost') || parseFloat(style.borderTopWidth) >= 1
+          : parseFloat(fieldStyle.borderTopWidth) >= 1;
+        return rounded && bordered ? [] : [`${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 16)} radius=${(isButton ? style : fieldStyle).borderTopLeftRadius} border=${(isButton ? style : fieldStyle).borderTopWidth}`];
       }));
+    expect(await offenders(), '小山').toEqual([]);
     for (const name of ['課程搜尋', '候選', '條件', '匯出與資料', '畢業缺口']) {
       await openTool(page, name);
       expect(await offenders(), name).toEqual([]);
@@ -423,8 +427,6 @@ test.describe('soft relief on every page', () => {
     await openTool(page, '候選');
     await expect(page.getByRole('region', { name: '候選清單' }).getByRole('article')).toHaveCount(2);
     expect(await offenders(), '候選（有課）').toEqual([]);
-    // 小山面板的按鈕上面已檢查過；收起來才點得到複製按鈕。
-    await page.getByRole('button', { name: '小山', exact: true }).click();
     await openTool(page, '匯出與資料');
     await page.getByRole('button', { name: '複製課號清單' }).click();
     await expect(page.getByRole('region', { name: /複製課號清單：/ })).toBeVisible();
@@ -623,40 +625,47 @@ test.describe('the buddy (小山)', () => {
     expect(await orbBody(page)).toBe(afterReload);
   });
 
-  test('can be dragged anywhere, stays there after a reload, and opens its panel next to it', async ({ page, isMobile }) => {
-    // 2026-11-18 手機改版：手機上小山是底部分頁，沒有可以拖的浮動按鈕。
+  test('switches the desktop right column cleanly without covering the timetable or leaving tool remnants, and aligns UndoToast to the left column', async ({ page, isMobile }) => {
     test.skip(isMobile, 'desktop only: on a phone 小山 is a bottom tab');
     await page.goto('/');
     await expect(page.getByRole('banner')).toContainText('115-1');
-    const orb = page.getByRole('button', { name: '小山', exact: true });
-    const before = (await orb.boundingBox())!;
-    const target = { x: 120, y: 260 };
-    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(target.x, target.y, { steps: 8 });
-    await page.mouse.up();
-    await expect(page.getByRole('region', { name: '小山' })).toBeHidden();
-    const moved = (await orb.boundingBox())!;
-    expect(Math.abs(moved.x + moved.width / 2 - target.x)).toBeLessThan(12);
-    expect(Math.abs(moved.y + moved.height / 2 - target.y)).toBeLessThan(12);
-    await page.reload();
-    await expect(page.getByRole('banner')).toContainText('115-1');
-    const again = (await orb.boundingBox())!;
-    expect(Math.abs(again.x - moved.x)).toBeLessThan(2);
-    await orb.click();
-    const panel = (await page.getByRole('region', { name: '小山' }).boundingBox())!;
-    const view = page.viewportSize()!;
-    expect(panel.x).toBeGreaterThanOrEqual(0);
-    expect(panel.x + panel.width).toBeLessThanOrEqual(view.width);
-    expect(panel.y).toBeGreaterThanOrEqual(0);
-    if (!isMobile) expect(panel.x).toBeGreaterThan(again.x + again.width);
+    const rail = page.getByRole('navigation', { name: '工具' });
+    await expect(rail.getByRole('button', { name: '小山', exact: true })).toContainText('小山');
+    await expect(rail.getByRole('button', { name: '課程搜尋' })).toContainText('搜尋');
+
+    const timetable = page.locator('section[aria-labelledby="timetable-title"]');
+    const timetableBox = (await timetable.boundingBox())!;
+    await rail.getByRole('button', { name: '小山', exact: true }).click();
+    const panel = page.getByRole('region', { name: '小山', exact: true });
+    await expect(panel).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: '搜課' })).toBeHidden();
+    const panelBox = (await panel.boundingBox())!;
+    // 與左欄課表對齊且絕不重疊。
+    expect(Math.abs(panelBox.y - timetableBox.y)).toBeLessThanOrEqual(2);
+    expect(panelBox.x).toBeGreaterThanOrEqual(timetableBox.x + timetableBox.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // 點右側工具列其他分頁會自動收起小山；再切回小山後關閉則回到先前的工具。
+    await rail.getByRole('button', { name: '條件' }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('heading', { level: 2, name: /條件/ })).toBeVisible();
+    await rail.getByRole('button', { name: '小山', exact: true }).click();
+    await expect(panel).toBeVisible();
+    await page.getByRole('button', { name: '關閉小山' }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('heading', { level: 2, name: /條件/ })).toBeVisible();
+
+    // 桌機 UndoToast 對齊左欄課表底部中央，不跨入右欄。
+    await addCourse(page, '統計學');
+    const toastPill = page.getByRole('status', { name: '最近的修改' }).locator('div').first();
+    await expect(toastPill).toBeVisible();
+    const toastBox = (await toastPill.boundingBox())!;
+    expect(toastBox.x + toastBox.width).toBeLessThanOrEqual(timetableBox.x + timetableBox.width + 2);
   });
 
   test('does not move at all with reduced motion', async ({ browser }) => {
     const context = await browser.newContext({ reducedMotion: 'reduce' });
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('campusward:guide', 'seen'));
     await page.goto('/');
     const eyes = await orbEyes(page), body = await orbBody(page);
     await page.waitForTimeout(600);
@@ -868,10 +877,9 @@ test.describe('the conflict nudge', () => {
 test.describe('usage guide wording and periods', () => {
   test('usage guide speaks about the bottom tabs on a phone and lists the period times', async ({ page, isMobile }) => {
     await page.goto('/');
-    const guide = page.getByRole('dialog');
-    // 第一次進站是短版；完整版從右上角「?」打開。
-    await guide.getByRole('button', { name: '略過教學' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
     await page.getByRole('button', { name: '使用導覽' }).click();
+    const guide = page.getByRole('dialog');
     await expect(guide.getByRole('heading', { name: '搜課與多條件搜尋' })).toBeVisible();
     if (isMobile) {
       await expect(guide).toContainText('底部「搜課」');

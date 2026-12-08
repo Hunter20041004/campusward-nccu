@@ -81,10 +81,11 @@ describe('marking the selection results', () => {
     expect(within(screen.getByRole('region', { name: '沒選上「哲學與人生」的替補' })).queryByRole('button', { name: /^換這班/ })).toBeNull();
   });
 
-  test('without lost courses it just confirms; the button only shows with courses on the timetable', async () => {
+  test('without lost courses it just confirms; the button stays compact when closed and only shows with courses on the timetable', async () => {
     const user = userEvent.setup();
     const onConfirmSpy = vi.fn();
     render(<Harness onConfirmSpy={onConfirmSpy} />);
+    expect(screen.queryByText(/初選結果出來後，一次勾完/)).toBeNull();
     await user.click(screen.getByRole('button', { name: '標記選課結果' }));
     await user.click(screen.getByRole('button', { name: '確定：選上 3 門' }));
     expect(onConfirmSpy).toHaveBeenCalledWith([math.key, philosophy.key, required.key], []);

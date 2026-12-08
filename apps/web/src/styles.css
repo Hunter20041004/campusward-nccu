@@ -4,31 +4,31 @@
   themes: false;
 }
 
-/* 設計第 7 節方向 B：2026-11-01 使用者決定改為全面柔浮雕質感（數值出處見設計文件第 7 節）。
-   面板與頁面同一個淺灰，靠凸起與凹陷的陰影分層。文字對比以 WCAG 2.2 AA 為準。 */
+/* 現代極簡白卡視覺系統：保留霧藍＋米杏配色與小山造型，改以純白卡片、細邊框與克制陰影分層。
+   所有文字與互動元件對比以 WCAG 2.2 AA（>= 4.5:1）為準。 */
 @plugin "daisyui/theme" {
   name: "campusward";
   default: true;
   color-scheme: light;
-  --color-base-100: oklch(0.955 0 0);
-  --color-base-200: oklch(0.935 0 0);
-  --color-base-300: oklch(0.86 0 0);
-  --color-base-content: oklch(0.297 0 0);
-  --color-primary: oklch(0.626 0.072 263);
-  --color-primary-content: oklch(0.18 0.035 263);
-  --color-secondary: oklch(0.822 0.025 77);
-  --color-secondary-content: oklch(0.3 0.035 77);
+  --color-base-100: oklch(1 0 0);
+  --color-base-200: oklch(0.968 0.004 260);
+  --color-base-300: oklch(0.90 0.006 260);
+  --color-base-content: oklch(0.26 0.01 260);
+  --color-primary: oklch(0.50 0.095 263);
+  --color-primary-content: oklch(1 0 0);
+  --color-secondary: oklch(0.92 0.024 77);
+  --color-secondary-content: oklch(0.28 0.035 70);
   --color-accent: oklch(0.79 0.085 185);
-  --color-accent-content: oklch(0.26 0.05 185);
-  --color-neutral: oklch(0.33 0.035 263);
-  --color-neutral-content: oklch(0.97 0.005 263);
-  --color-info: oklch(0.626 0.072 263);
-  --color-info-content: oklch(0.18 0.035 263);
+  --color-accent-content: oklch(0.24 0.05 185);
+  --color-neutral: oklch(0.28 0.03 263);
+  --color-neutral-content: oklch(0.98 0.004 263);
+  --color-info: oklch(0.50 0.095 263);
+  --color-info-content: oklch(1 0 0);
   --color-success: oklch(0.72 0.11 160);
   --color-success-content: oklch(0.22 0.05 160);
   --color-warning: oklch(0.83 0.12 80);
-  --color-warning-content: oklch(0.3 0.06 70);
-  --color-error: oklch(0.62 0.143 22);
+  --color-warning-content: oklch(0.28 0.06 70);
+  --color-error: oklch(0.56 0.155 22);
   --color-error-content: oklch(0.99 0.01 22);
   --radius-selector: 0.5rem;
   --radius-field: 0.625rem;
@@ -42,11 +42,11 @@
 
 @theme {
   --font-sans: "Outfit", "Noto Sans TC", ui-sans-serif, system-ui, sans-serif;
-  /* 提醒文字用的深珊瑚紅與深霧藍，確保在淺底上對比 ≥4.5:1。 */
-  --color-coral-ink: oklch(0.5 0.15 22);
+  /* 提醒文字用的深珊瑚紅與深霧藍，確保在純白與淺灰底上對比 ≥4.5:1。 */
+  --color-coral-ink: oklch(0.50 0.15 22);
   --color-mist-ink: oklch(0.45 0.08 263);
-  --color-mint-wash: rgb(90 191 184 / 0.25);
-  --color-apricot: oklch(0.822 0.025 77);
+  --color-mint-wash: oklch(0.945 0.022 185);
+  --color-apricot: oklch(0.92 0.024 77);
 }
 
 @layer base {
@@ -79,75 +79,81 @@
   }
 }
 
-/* 柔浮雕：大面板凸起、內容區與輸入框凹陷、按鈕凸起。 */
+/* 清爽白卡分層：主卡片純白微影、內嵌區極淡冷灰細框、浮起元件輕盈細緻。 */
 @utility relief {
   background: var(--color-base-100);
+  border: 1px solid oklch(0.91 0.006 260);
   border-radius: 1rem;
-  box-shadow: -10px -11px 16px 1px rgb(252 252 252 / 0.7), 9px 14px 24px -10px rgb(0 0 0 / 0.25);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 28px -12px rgb(15 23 42 / 0.07);
 }
 
 @utility well {
+  background: oklch(0.976 0.004 260);
+  border: 1px solid oklch(0.918 0.006 260);
   border-radius: 1rem;
-  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.8);
+  box-shadow: none;
 }
 
 @utility raised {
   background: var(--color-base-100);
-  box-shadow: -5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);
+  border: 1px solid oklch(0.91 0.006 260);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.06);
 }
 
 @utility crater {
   background: var(--color-base-100);
-  box-shadow:
-    inset 3.4px 4.5px 9px -2.3px rgb(0 0 0 / 0.26),
-    inset -8px -6.8px 8px -6.8px rgb(255 255 255),
-    -5.7px -5.7px 17px rgb(255 255 255),
-    6.8px 6.8px 20.3px -15.5px rgb(0 0 0 / 0.6);
+  border: 1px solid oklch(0.86 0.008 260);
+  box-shadow: none;
 }
 
 @utility tab-selected {
-  box-shadow:
-    inset -3px -4px 19px rgb(255 255 255),
-    inset 1px 1px 21px rgb(0 0 0 / 0.06),
-    -6px -6px 9.5px -7px rgb(255 255 255),
-    3px 3px 7.5px -4px rgb(0 0 0 / 0.25);
+  background: oklch(0.945 0.024 263);
+  border-color: oklch(0.78 0.05 263);
+  color: var(--color-mist-ink);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
 }
 
-/* 薄荷標籤：灰字在薄荷底上對比 > 4.5:1。 */
+/* 薄荷屬性膠囊：清爽扁平微邊框，深青灰字在淺薄荷底上對比 > 4.5:1。 */
 @utility chip {
   display: inline-flex;
   align-items: center;
   border-radius: 9999px;
   background: var(--color-mint-wash);
-  color: oklch(0.42 0 0);
+  border: 1px solid oklch(0.87 0.032 185);
+  color: oklch(0.32 0.04 185);
   font-size: 0.75rem;
   line-height: 1.25rem;
   padding: 0 0.5rem;
-  box-shadow: 1px 1px 4px rgb(0 0 0 / 0.25);
+  box-shadow: none;
   white-space: nowrap;
 }
 
-/* 課表方塊：霧藍（必修）與米杏（其他），帶內陰影的立體感；字用深色，對比 ≥4.5:1。 */
+/* 課表方塊：清爽柔和底色＋細邊框＋左側 3.5px 實心色條（必修霧藍、選修／通識暖杏、衝堂珊瑚紅），對比 ≥4.5:1。 */
 @utility course-mist {
-  background: var(--color-primary);
-  color: oklch(0.16 0.035 263);
-  box-shadow: inset -2px -2px 6.9px rgb(0 0 0 / 0.25), inset 4px 4px 3.5px rgb(165 182 213), inset 12px 12px 11.7px -2px rgb(142 163 204);
+  background: oklch(0.935 0.032 263);
+  color: oklch(0.24 0.045 263);
+  border: 1px solid oklch(0.84 0.048 263);
+  border-left: 3.5px solid oklch(0.50 0.095 263);
+  box-shadow: none;
 }
 
 @utility course-apricot {
-  background: var(--color-secondary);
-  color: oklch(0.3 0.035 77);
-  box-shadow: inset -2px -2px 6.9px rgb(0 0 0 / 0.25), inset 4px 4px 3.5px rgb(229 221 209), inset 12px 12px 11.7px -2px rgb(218 206 188);
+  background: oklch(0.958 0.022 77);
+  color: oklch(0.28 0.035 70);
+  border: 1px solid oklch(0.87 0.038 77);
+  border-left: 3.5px solid oklch(0.66 0.08 72);
+  box-shadow: none;
 }
 
 @utility course-conflict {
-  background: oklch(0.92 0.04 22);
-  color: oklch(0.38 0.13 22);
-  box-shadow: inset -2px -2px 6.9px rgb(0 0 0 / 0.2), inset 4px 4px 3.5px rgb(240 205 200), inset 0 0 0 2px var(--color-coral-ink);
+  background: oklch(0.955 0.032 22);
+  color: oklch(0.36 0.14 22);
+  border: 1px solid oklch(0.82 0.085 22);
+  border-left: 3.5px solid oklch(0.55 0.16 22);
+  box-shadow: none;
 }
 
-/* 元件覆寫放在所有樣式層之外（daisyUI 的元件樣式在 utilities 層，放在 components 層會被蓋掉，2026-11-01 發現）。
-   選取狀態（tab-selected）與幽靈按鈕不套凸起陰影，避免蓋掉它們。
+/* 元件覆寫放在所有樣式層之外（daisyUI 的元件樣式在 utilities 層，放在 components 層會被蓋掉）。
    停用 DaisyUI 5 在 :root 注入的 data:image/svg+xml 雜訊紋理，避免 .checkbox 觸發 img-src 'self' blob: CSP 違規。 */
 :root {
   --fx-noise: none;
@@ -155,54 +161,70 @@
 
 .btn {
   background: var(--color-base-100);
-  border-color: transparent;
-  font-weight: 700;
+  border: 1px solid oklch(0.88 0.008 260);
+  font-weight: 600;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 /* 圓角：預設膠囊；元件自己指定 rounded-* 時（例如圖示列的圓角方塊）不蓋掉。 */
 .btn:not([class*="rounded-"]) {
   border-radius: 9999px;
 }
-/* 滑過：凸起按鈕稍微變亮、主色變深；幽靈按鈕淡淡一層底。元件自己寫 hover: 的不蓋掉。 */
-.btn:not(.btn-ghost):not(.btn-primary):not(:disabled):hover {
-  background: oklch(0.975 0 0);
+/* 滑過：次要按鈕微冷灰底、主按鈕微深霧藍；幽靈按鈕淡淡一層底。元件自己寫 hover: 的不蓋掉。 */
+.btn:not(.btn-ghost):not(.btn-primary):not(.tab-selected):not(:disabled):hover {
+  background: oklch(0.972 0.005 260);
+  border-color: oklch(0.82 0.012 260);
 }
-.btn-primary:not(:disabled):hover {
-  background: oklch(0.67 0.075 263);
+.btn.tab-selected {
+  background: oklch(0.945 0.024 263);
+  border-color: oklch(0.78 0.05 263);
+  color: var(--color-mist-ink);
 }
-.btn:not(.tab-selected):not(.btn-ghost):not(:disabled) {
-  box-shadow: -5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);
-}
-.btn:not(.btn-ghost):active {
-  box-shadow: inset 2px 3px 6px -1px rgb(0 0 0 / 0.22), inset -3px -3px 6px -2px rgb(255 255 255);
+.btn.tab-selected:not(:disabled):hover {
+  background: oklch(0.925 0.03 263);
 }
 .btn-primary {
   background: var(--color-primary);
-  color: var(--color-primary-content);
+  border-color: oklch(0.46 0.095 263);
+  color: #ffffff;
+}
+.btn-primary:not(:disabled):hover {
+  background: oklch(0.44 0.10 263);
+  border-color: oklch(0.41 0.10 263);
+}
+.btn:not(.tab-selected):not(.btn-ghost):not(:disabled) {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+}
+.btn:not(.btn-ghost):active {
+  box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.08);
 }
 .btn-ghost {
   background: transparent;
+  border-color: transparent;
   box-shadow: none;
 }
 .btn-ghost:not([class*="hover:"]):not(:disabled):hover {
-  background: oklch(0 0 0 / 0.05);
+  background: oklch(0.26 0.01 260 / 0.05);
 }
 .btn-danger {
   color: var(--color-coral-ink);
+  border-color: oklch(0.86 0.05 22);
+}
+.btn-danger:not(:disabled):hover {
+  background: oklch(0.965 0.02 22);
+  border-color: oklch(0.76 0.08 22);
 }
 .btn:disabled {
   box-shadow: none;
   opacity: 0.55;
 }
-/* 輸入框、選單、多行輸入：凹陷，保留一條淡框線讓邊界看得出來。 */
+/* 輸入框、選單、多行輸入：純白底＋細邊框＋柔和霧藍焦點光環。 */
 .input,
 .select,
 .textarea {
   background-color: var(--color-base-100);
-  border: 1px solid oklch(0.88 0 0);
-  box-shadow:
-    inset 3.4px 4.5px 9px -2.3px rgb(0 0 0 / 0.26),
-    inset -8px -6.8px 8px -6.8px rgb(255 255 255),
-    -5.7px -5.7px 17px rgb(255 255 255);
+  border: 1px solid oklch(0.86 0.008 260);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.03);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input,
 .select {
@@ -219,33 +241,37 @@
 .input:focus-within,
 .select:focus,
 .textarea:focus {
-  outline: 2px solid var(--color-mist-ink);
+  border-color: var(--color-mist-ink);
+  box-shadow: 0 0 0 3px oklch(0.50 0.095 263 / 0.16);
+  outline: 2px solid transparent;
   outline-offset: 2px;
 }
 .checkbox,
 .radio {
   background-color: var(--color-base-100);
-  border: 1px solid oklch(0.8 0 0);
-  box-shadow: inset 1.5px 2px 4px -1px rgb(0 0 0 / 0.3), inset -2px -2px 3px -2px rgb(255 255 255);
+  border: 1px solid oklch(0.76 0.012 260);
+  box-shadow: none;
 }
 .checkbox:checked,
 .radio:checked {
   background-color: var(--color-primary);
-  border-color: var(--color-mist-ink);
+  border-color: var(--color-primary);
+  color: #ffffff;
 }
 .modal-box {
   background: var(--color-base-100);
+  border: 1px solid oklch(0.90 0.006 260);
   border-radius: 1.5rem;
 }
-
 
 /* 兩圈交纏的細線（參考 Claude Duet 的「兩人合作」）：霧藍與薄荷，純裝飾。 */
 @utility duet-rings {
   background:
-    radial-gradient(circle at 18% 30%, transparent 46px, rgb(110 135 190 / 0.22) 47px, transparent 48.5px),
-    radial-gradient(circle at 30% 45%, transparent 46px, rgb(90 191 184 / 0.28) 47px, transparent 48.5px),
-    var(--color-base-100);
-  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.12), inset 0 -1px 0 rgb(255 255 255 / 0.8);
+    radial-gradient(circle at 18% 30%, transparent 46px, rgb(110 135 190 / 0.2) 47px, transparent 48.5px),
+    radial-gradient(circle at 30% 45%, transparent 46px, rgb(90 191 184 / 0.24) 47px, transparent 48.5px),
+    oklch(0.985 0.004 260);
+  border: 1px solid oklch(0.915 0.008 260);
+  box-shadow: none;
 }
 
 /* 方案列放不下時，還有方案的那一側淡出，看得出可以左右捲（PlanBar）。 */
@@ -253,7 +279,7 @@
 .plan-scroll[data-more="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
 .plan-scroll[data-more="both"] { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 
-/* 手機上小山的對話從底列上方滑出來（2026-11-18）。桌機的浮動面板不動；不喜歡動態的人不滑。 */
+/* 手機上小山的對話從底列上方滑出來（2026-11-18）。桌機小山常駐右欄不動；不喜歡動態的人不滑。 */
 @media (max-width: 767px) {
   .sheet-up:not([hidden]) {
     animation: sheet-up 220ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -266,4 +292,3 @@
 @media (prefers-reduced-motion: reduce) {
   .sheet-up:not([hidden]) { animation: none; }
 }
-

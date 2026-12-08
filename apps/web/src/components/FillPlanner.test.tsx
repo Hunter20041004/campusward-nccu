@@ -134,9 +134,10 @@ describe('FillPlanner', () => {
   });
 });
 
-// 2026-11-18 UI/UX 審查：排法的細節收進「怎麼排的？」，平常只講一句。
-test('says in one line what filling does, with the rules behind 怎麼排的？', async () => {
+// 2026-11-18 UI/UX 審查：排法的細節收進「怎麼排的？」，平常只講一句；收合時不放常駐長說明字。
+test('stays compact while closed and explains the rules behind 怎麼排的？ once opened', async () => {
   setup();
+  expect(screen.queryByText(/選想修幾學分，幫你排 2–3 份課表來比/)).toBeNull();
   await userEvent.setup().click(screen.getByRole('button', { name: /幫我排滿/ }));
   expect(screen.getByText('原本的課不動，只幫你補課，不會衝堂。')).toBeVisible();
   const how = screen.getByText('怎麼排的？').closest('details')!;

@@ -53,7 +53,7 @@ import { FloatingOrb } from './components/FloatingOrb.tsx';
 import { BuddyProvider } from './buddy/BuddyContext.tsx';
 import { createBuddyHub, type BuddyHub, type CourseChange } from './buddy/hub.ts';
 import { usePhone } from './hooks/usePhone.ts';
-import { loadOrbPosition, ORB_POSITION_KEY, saveOrbPosition, type OrbPosition } from './buddy/orbPosition.ts';
+import { ORB_POSITION_KEY } from './buddy/orbPosition.ts';
 import { buildBriefing } from './ai/briefing.ts';
 import { Timetable } from './components/Timetable.tsx';
 import { ClassBar } from './components/ClassBar.tsx';
@@ -73,7 +73,6 @@ import { DAY_LABELS } from './components/labels.ts';
 import { usePlanner } from './data/usePlanner.ts';
 import { renderWallpaper, wallpaperLayout } from './data/wallpaper.ts';
 
-const GUIDE_KEY = 'campusward:guide';
 /** 小山的衝堂提醒按掉後記住是哪一組衝堂（設計：同一組衝堂只提醒一次）；清除本機資料時一併清掉。 */
 const NUDGE_KEY = 'campusward:v1:nudge-dismissed';
 
@@ -90,7 +89,7 @@ function gapCategoriesFor(record: StudentRecord | null, catalog: readonly Schedu
 }
 const RULES = parseEnrollmentRules(enrollmentRules);
 
-export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide = true, buddyHub: givenHub }: { catalog?: CatalogSource; storage?: StorageLike; ai?: GeminiClient; guide?: boolean; buddyHub?: BuddyHub }) {
+export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide = false, buddyHub: givenHub }: { catalog?: CatalogSource; storage?: StorageLike; ai?: GeminiClient; guide?: boolean; buddyHub?: BuddyHub }) {
   const data = useCatalog(catalog);
   const storageRef = useRef<StorageLike | null>(storage ?? null);
   if (!storageRef.current) storageRef.current = browserStorage();
@@ -101,12 +100,6 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   const planner = usePlanner({ term: ready ? data.term : '', courses, storage: storageRef.current });
   // 小山（AI 小助手）跟著常發生的事反應：加課、移出、候選、復原、打字、等 AI（docs/design 小助手一節）。
   const [buddyHub] = useState(() => givenHub ?? createBuddyHub({ storage: storageRef.current! }));
-  // 小山拖到哪裡就記在這台裝置；清除本機資料時回到右下角。
-  const [orbPosition, setOrbPosition] = useState<OrbPosition | null>(() => loadOrbPosition(storageRef.current!));
-  const moveOrb = (next: OrbPosition) => {
-    setOrbPosition(next);
-    saveOrbPosition(storageRef.current!, next);
-  };
   // 加課要等課表更新後才知道有沒有衝堂：記下加之前的衝堂數，課表變了再告訴小山。
   const conflictsBeforeAdd = useRef<number | null>(null);
   useEffect(() => {
@@ -117,10 +110,8 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   const [query, setQuery] = useState('');
   const [tool, setTool] = useState<Tool>('search');
   const [mobileView, setMobileView] = useState<MobileView>('timetable');
-  // 第一次進站顯示使用導覽（2026-11-01 使用者決定）；看過就記在這台裝置，「?」可以再開。
-  const [guideOpen, setGuideOpen] = useState(() => guide && storageRef.current?.getItem(GUIDE_KEY) !== 'seen');
-  // 第一次進站自動打開的是三頁短版；從右上角「?」打開的是完整版。
-  const [guideFirst, setGuideFirst] = useState(true);
+  // 預設不跳全螢幕強制蓋板，讓空課表內的三選一起點條直接引導；右上角「?」隨時可開完整導覽與圖例。
+  const [guideOpen, setGuideOpen] = useState(guide);
   // 全人系統資料：匯入一次、各功能共用，存在這台瀏覽器（不送 AI、不進匯出檔）。
   const [record, setRecordState] = useState<StudentRecord | null>(() => (storageRef.current ? loadStudentRecord(storageRef.current) : null));
   const [recordNotice, setRecordNotice] = useState('');
@@ -162,15 +153,9 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  const closeGuide = () => {
-    setGuideOpen(false);
-    try {
-      storageRef.current?.setItem(GUIDE_KEY, 'seen');
-    } catch {
-      // 存不了就下次再顯示。
-    }
-  };
+  const closeGuide = () => setGuideOpen(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const classInputRef = useRef<HTMLInputElement>(null);
   const scheduledKeys = useMemo(() => new Set(planner.activePlan.items.map(({ key }) => key)), [planner.activePlan.items]);
   const candidateKeys = useMemo(() => new Set(planner.planner.candidates), [planner.planner.candidates]);
   const keyOf = (course: Course) => toScheduleCourse(course).key;
@@ -454,6 +439,8 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
     localClashFix: conflictFix !== null,
   });
   const showTool = (next: Tool) => {
+    // 桌機切到其他工具分頁時自動收起小山工作區，露出對應工具。
+    if (!phone) setAiOpen(false);
     setTool(next);
     setMobileView(next);
   };
@@ -463,7 +450,20 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
     showTool('search');
     setTimeout(() => searchRef.current?.focus(), 0);
   };
+  const openAi = () => {
+    setAiOpen(true);
+    setDismissedNudge(conflictSignature);
+  };
+  const toggleAi = () => {
+    if (aiOpen) setAiOpen(false);
+    else openAi();
+  };
   const startMode = planner.entries.length === 0;
+  const focusClass = () => {
+    if (phone && !startMode) setPhoneToolsOpen(true);
+    setTimeout(() => classInputRef.current?.focus(), 0);
+  };
+  const hasCopyableCourses = planner.entries.some(({ course }) => course.code);
   const identityLabel = planner.profile.className
     ?? (planner.profile.level === 'graduate' ? '研究所' : planner.profile.year ? `大${'一二三四'[planner.profile.year - 1] ?? '四'}` : '未設系級');
   // 系級（易用性審查第 1 名）：本班必修、空堂找課的「本系」、學分上下限都依它；全人系統匯出檔讀到的系級按一次確認就帶入。
@@ -484,11 +484,24 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   const mainPlanId = planner.planner.plans.find(({ auto }) => !auto)?.id;
   const fetchedAt = ready ? data.terms.find((item) => item.term === data.term)?.fetchedAt : undefined;
 
+  const planBarProps = {
+    plans: planner.planner.plans,
+    activePlanId: planner.planner.activePlanId,
+    credits: planner.credits,
+    catalog: planner.catalog,
+    limits,
+    onSwitch: (planId: string) => applyChange([{ type: 'switchPlan', planId }], `已切換到「${planner.planner.plans.find(({ id }) => id === planId)?.name ?? '方案'}」`),
+    onCreate: () => {
+      const name = `備案 ${planner.planner.plans.filter(({ auto }) => !auto).length}`;
+      applyChange([{ type: 'createPlan', name }], `已另存「${name}」`);
+    },
+  };
+
   return (
     <BuddyProvider hub={buddyHub}>
-    {/* 手機底部有分頁列和小山按鈕（離底 80–144px）：留足空白，列表最後的「加入」不會被蓋住。 */}
-    <div className="min-h-dvh pb-44 md:pb-6">
-      <Header termLabel={ready ? data.label : data.status === 'loading' ? '載入中' : '—'} {...(fetchedAt ? { fetchedAt } : {})} onGuide={() => { setGuideFirst(false); setGuideOpen(true); }} />
+    {/* 手機底部有分頁列和小山按鈕（離底 80–144px）：留足空白，列表最後的「加入」與「複製課號」不會被蓋住。 */}
+    <div className="min-h-dvh pb-44 md:pb-4">
+      <Header termLabel={ready ? data.label : data.status === 'loading' ? '載入中' : '—'} {...(fetchedAt ? { fetchedAt } : {})} onGuide={() => setGuideOpen(true)} />
       <main data-mobile-view={mobileView} className="mx-auto max-w-[1600px] md:px-6 md:pt-2">
         {data.status === 'error' && (
           <p role="alert" className="well mb-3 rounded-2xl px-4 py-3 text-sm text-coral-ink max-md:mx-3 max-md:mt-2">
@@ -502,22 +515,36 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             <button type="button" className="btn btn-sm min-h-11" onClick={planner.dismissNotice}>知道了</button>
           </p>
         )}
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3.5rem] lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_3.5rem]">
-          {/* 2026-11-01 使用者決定：模擬課表在左邊當主畫面，一直看得到；右邊面板預設是搜課，圖示列切換其他工具。 */}
-          <section aria-labelledby="timetable-title" className={`relief flex-col max-md:rounded-none max-md:bg-transparent max-md:shadow-none md:sticky md:top-20 md:h-[calc(100dvh-6rem)] ${mobileOnly(mobileView === 'timetable')}`}>
-            {/* 手機不顯示大標題（2026-11-18 改版）：底部分頁已經寫了現在在哪一頁，省下的高度給課表。報讀器仍讀得到。 */}
-            <h2 id="timetable-title" className="flex items-center gap-2 px-5 pt-4 text-xl font-bold text-mist-ink max-md:sr-only">
-              <CalendarDays className="size-5" aria-hidden="true" />模擬課表<span aria-hidden="true" className="h-5 w-0.5 rounded bg-mist-ink/50" />
-            </h2>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 max-md:space-y-0 max-md:p-0">
-              {phoneToolsOpen && <div data-sheet-backdrop="" aria-hidden="true" className="fixed inset-0 z-[25] bg-neutral/30 md:hidden" onClick={() => setPhoneToolsOpen(false)} />}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem] lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_4.5rem]">
+          {/* 模擬課表在左邊當主畫面，一直看得到；桌機頂部收斂為 2 列，讓 1–8 節整張課表在 1280×800 首屏完整入眼。 */}
+          <section aria-labelledby="timetable-title" className={`relief flex-col max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none md:sticky md:top-16 md:h-[calc(100dvh-4.5rem)] ${mobileOnly(mobileView === 'timetable')}`}>
+            {/* 手機不顯示大標題（2026-11-18 改版）；桌機把標題、方案切換、學分壓在 1 條精簡列。 */}
+            {phone ? (
+              <h2 id="timetable-title" className="sr-only">模擬課表</h2>
+            ) : (
+              <div className="border-b border-base-300/70 px-3.5 py-1.5">
+                <PlanBar
+                  {...planBarProps}
+                  compact
+                  lead={(
+                    <h2 id="timetable-title" className="flex shrink-0 items-center gap-1.5 pr-1 text-base font-bold text-mist-ink">
+                      <CalendarDays className="size-4.5" aria-hidden="true" />模擬課表
+                    </h2>
+                  )}
+                />
+              </div>
+            )}
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 py-2 max-md:space-y-0 max-md:p-0">
+              {phone && phoneToolsOpen && <div data-sheet-backdrop="" aria-hidden="true" className="fixed inset-0 z-[25] bg-neutral/30 md:hidden" onClick={() => setPhoneToolsOpen(false)} />}
               <div
                 id="planning-tools"
-                className={`space-y-3 ${phoneToolsOpen
-                  ? 'sheet-up max-md:fixed max-md:inset-x-0 max-md:max-h-[calc(100dvh-9.5rem)] max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:z-30 max-md:overflow-y-auto max-md:rounded-t-3xl max-md:bg-base-100 max-md:px-4 max-md:pb-8 max-md:shadow-[0_-8px_30px_rgb(0_0_0/0.18)]'
-                  : startMode ? 'max-md:px-3 max-md:pt-3 max-md:[&>*:not([data-start-card])]:hidden' : 'max-md:hidden'}`}
+                className={phone
+                  ? `space-y-3 ${phoneToolsOpen
+                    ? 'sheet-up fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 max-h-[calc(100dvh-9.5rem)] overflow-y-auto rounded-t-3xl bg-base-100 px-4 pb-8 shadow-[0_-8px_30px_rgb(0_0_0/0.18)]'
+                    : startMode ? 'px-3 pt-3 [&>*:not([data-start-card])]:hidden' : 'hidden'}`
+                  : 'flex flex-wrap items-center gap-1.5'}
               >
-              {phoneToolsOpen && (
+              {phone && phoneToolsOpen && (
                 <div className="sticky top-0 z-10 -mx-4 flex items-center gap-2 bg-base-100 px-4 pt-3 pb-1 md:hidden">
                   <h3 className="flex-1 text-base font-bold text-mist-ink">排課工具</h3>
                   <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2" aria-label="關閉排課工具" onClick={() => setPhoneToolsOpen(false)}>
@@ -526,41 +553,52 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 </div>
               )}
               {ready && (
-                <div data-start-card="">
-                <ClassBar
-                  courses={courses}
-                  profile={planner.profile}
-                  onProfile={planner.setProfile}
-                  entries={planner.entries}
-                  preferences={planner.planner.preferences}
-                  suggested={suggestedClass}
-                  onAddCourses={(keys, label) => {
-                    // 手機：排進去就收起面板，直接看到課表。
-                    setPhoneToolsOpen(false);
-                    if (keys.length === 1) addOne(keys[0]!);
-                    // 只加課、不拿掉任何課：一筆可復原的修改，不另存自動備案（設計 6.1 的備份是給會替換課表的改動）。
-                    else courseChange('add', keys.map((key) => ({ type: 'addToSchedule', key })), label, { autoBackup: false });
-                  }}
-                  onSearch={(text) => {
-                    setPhoneToolsOpen(false);
-                    setQuery(text);
-                    startSearch();
-                  }}
-                />
-                </div>
+                phone ? (
+                  <div data-start-card="">
+                    <ClassBar
+                      inputRef={classInputRef}
+                      courses={courses}
+                      profile={planner.profile}
+                      onProfile={planner.setProfile}
+                      entries={planner.entries}
+                      preferences={planner.planner.preferences}
+                      suggested={suggestedClass}
+                      onAddCourses={(keys, label) => {
+                        // 手機：排進去就收起面板，直接看到課表。
+                        setPhoneToolsOpen(false);
+                        if (keys.length === 1) addOne(keys[0]!);
+                        // 只加課、不拿掉任何課：一筆可復原的修改，不另存自動備案（設計 6.1 的備份是給會替換課表的改動）。
+                        else courseChange('add', keys.map((key) => ({ type: 'addToSchedule', key })), label, { autoBackup: false });
+                      }}
+                      onSearch={(text) => {
+                        setPhoneToolsOpen(false);
+                        setQuery(text);
+                        startSearch();
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <ClassBar
+                    compact
+                    inputRef={classInputRef}
+                    courses={courses}
+                    profile={planner.profile}
+                    onProfile={planner.setProfile}
+                    entries={planner.entries}
+                    preferences={planner.planner.preferences}
+                    suggested={suggestedClass}
+                    onAddCourses={(keys, label) => {
+                      if (keys.length === 1) addOne(keys[0]!);
+                      else courseChange('add', keys.map((key) => ({ type: 'addToSchedule', key })), label, { autoBackup: false });
+                    }}
+                    onSearch={(text) => {
+                      setQuery(text);
+                      startSearch();
+                    }}
+                  />
+                )
               )}
-              <PlanBar
-                plans={planner.planner.plans}
-                activePlanId={planner.planner.activePlanId}
-                credits={planner.credits}
-                catalog={planner.catalog}
-                limits={limits}
-                onSwitch={(planId) => applyChange([{ type: 'switchPlan', planId }], `已切換到「${planner.planner.plans.find(({ id }) => id === planId)?.name ?? '方案'}」`)}
-                onCreate={() => {
-                  const name = `備案 ${planner.planner.plans.filter(({ auto }) => !auto).length}`;
-                  applyChange([{ type: 'createPlan', name }], `已另存「${name}」`);
-                }}
-              />
+              {phone && <PlanBar {...planBarProps} />}
               {ready && (
                 <FillPlanner
                   context={fillContext}
@@ -599,6 +637,15 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                   onOpenChange={setResultsOpen}
                 />
               )}
+              {!phone && hasCopyableCourses && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm ml-auto min-h-11 shrink-0 gap-1 px-2.5 text-xs"
+                  onClick={() => { showTool('data'); setCopyRequest((count) => count + 1); }}
+                >
+                  <ClipboardCopy className="size-3.5" aria-hidden="true" />複製課號
+                </button>
+              )}
               </div>
               <Timetable
                 lead={(
@@ -629,6 +676,8 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 conflicts={planner.conflicts}
                 newKeys={planner.newKeys}
                 onStartSearch={startSearch}
+                onFocusClass={focusClass}
+                {...(aiEnabled ? { onOpenAi: openAi } : {})}
                 onFindSlot={(day, period) => findSlotAt(day, period)}
                 // 手機行程檢視的空檔「找課」：整段空檔都算（易用性審查第 8 名）。
                 onFindStretch={(day, stretch) => findInSlot({ day, period: stretch.codes[0] ?? '1', start: stretch.start, end: stretch.end, codes: stretch.codes, anyPeriod: true })}
@@ -647,9 +696,9 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 onSelect={setCardOpenFor}
                 focus={cardFocus}
               />
-              {planner.entries.some(({ course }) => course.code) && (
-                <div className="mt-3 flex justify-end max-md:mt-2 max-md:px-3">
-                  <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 max-md:w-full" onClick={() => { showTool('data'); setCopyRequest((count) => count + 1); }}>
+              {phone && hasCopyableCourses && (
+                <div className="mt-2 px-3">
+                  <button type="button" className="btn btn-primary btn-sm min-h-11 w-full gap-1.5" onClick={() => { showTool('data'); setCopyRequest((count) => count + 1); }}>
                     <ClipboardCopy className="size-4" aria-hidden="true" />複製課號
                   </button>
                 </div>
@@ -667,9 +716,13 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             </div>
           </section>
 
-          <section aria-labelledby="tool-title" className={`relief flex-col max-md:rounded-none max-md:bg-transparent max-md:shadow-none md:sticky md:top-20 md:h-[calc(100dvh-6rem)] ${mobileOnly(mobileView !== 'timetable')}`}>
-            <h2 id="tool-title" className={`flex items-center gap-2 px-5 pt-4 text-xl font-bold text-mist-ink ${tool === 'search' ? 'max-md:sr-only' : ''}`}>
-              {current.icon}{current.label}<span aria-hidden="true" className="h-5 w-0.5 rounded bg-mist-ink/50" />
+          <section
+            aria-labelledby="tool-title"
+            hidden={!phone && aiOpen}
+            className={`relief flex-col max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none md:sticky md:top-16 md:h-[calc(100dvh-4.5rem)] ${!phone && aiOpen ? 'hidden' : mobileOnly(mobileView !== 'timetable')}`}
+          >
+            <h2 id="tool-title" className={`flex items-center gap-2 px-4 pt-3 pb-2 text-lg font-bold text-mist-ink md:border-b md:border-base-300/70 md:py-2.5 md:text-base ${tool === 'search' ? 'max-md:sr-only' : ''}`}>
+              {current.icon}{current.label}
             </h2>
             {/* 手機是整頁在捲（不在這個框裡捲），週條才黏得住頂端；桌機面板固定高度、在框裡捲。 */}
             <div className="min-h-0 flex-1 overflow-x-clip p-4 max-md:px-3 max-md:py-3 md:overflow-y-auto">
@@ -742,7 +795,6 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                       ai.removeKey();
                       buddyHub.setQuiet(false);
                       try { storageRef.current!.setItem(ORB_POSITION_KEY, ''); } catch { /* 擋住儲存時沒有東西要清 */ }
-                      setOrbPosition(null);
                       setDismissedNudge('');
                       void clearBrowserCaches();
                       setGeneration((value) => value + 1);
@@ -795,7 +847,67 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             </div>
           </section>
 
-          <ToolRail tool={tool} tools={tools} onTool={showTool} />
+          {aiEnabled && (
+            <FloatingOrb
+              docked={!phone}
+              open={aiOpen}
+              onClose={() => setAiOpen(false)}
+            >
+              <AiPanel
+                key={`ai-${generation}`}
+                client={ai}
+                term={ready ? data.term : ''}
+                termLabel={ready ? data.label : ''}
+                planner={planner.planner}
+                catalog={planner.catalog}
+                courses={courses}
+                ready={ready}
+                briefing={briefing}
+                clashFix={conflictFix && {
+                  ...conflictFix,
+                  onClick: () => {
+                    conflictFix.onClick();
+                    // 手機上面板蓋住整個畫面：換完或要挑班時先收起來，看得到課表。
+                    if (typeof matchMedia === 'function' && !matchMedia('(min-width: 768px)').matches) setAiOpen(false);
+                  },
+                }}
+                onShowTimetable={() => {
+                  showTimetable();
+                  // 手機上面板蓋住整個畫面，看課表就先收起來（對話內容保留）。
+                  if (typeof matchMedia === 'function' && !matchMedia('(min-width: 768px)').matches) setAiOpen(false);
+                }}
+                onUndo={undoLast}
+                undoLabel={planner.undoLabel}
+                undone={undone}
+                visible={aiOpen}
+                {...(maximumCredits !== undefined ? { maximumCredits } : {})}
+                onApply={(changes, label, replaceOldestAutoBackup) => planner.applyAi(changes, label, {
+                  ...(ready ? { termLabel: data.label } : {}),
+                  ...(maximumCredits !== undefined ? { maximumCredits } : {}),
+                  ...(replaceOldestAutoBackup ? { replaceOldestAutoBackup } : {}),
+                })}
+              />
+            </FloatingOrb>
+          )}
+
+          <ToolRail
+            tool={tool}
+            tools={tools}
+            onTool={showTool}
+            candidateCount={planner.planner.candidates.length}
+            {...(aiEnabled ? {
+              ai: {
+                open: aiOpen,
+                onToggle: toggleAi,
+                nudge,
+                onNudge: openClashingCourse,
+                onDismissNudge: () => setDismissedNudge(conflictSignature),
+                nudgeHidden,
+                // 提示條已經附了換班按鈕：小山的衝堂提醒先等提示條消失再出現（同一件事不講兩次，手機上也不會互相蓋住）。
+                nudgeWaiting: toastAction !== null,
+              },
+            } : {})}
+          />
         </div>
       </main>
       <ConfirmDialog
@@ -819,59 +931,9 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
         onMenu={setMenuOpen}
         // 手機的小山是分頁：換到別的分頁就收起對話（內容保留）。
         onView={(next) => { setAiOpen(false); if (next === 'timetable') showTimetable(); else showTool(next); }}
-        {...(aiEnabled ? { ai: { open: aiOpen, onToggle: () => { if (aiOpen) setAiOpen(false); else { setAiOpen(true); setDismissedNudge(conflictSignature); } }, reminder: nudge } } : {})}
+        {...(aiEnabled ? { ai: { open: aiOpen, onToggle: toggleAi, reminder: nudge } } : {})}
       />
-      {aiEnabled && (
-        <FloatingOrb
-          open={aiOpen}
-          onOpen={() => { setAiOpen(true); setDismissedNudge(conflictSignature); }}
-          onClose={() => setAiOpen(false)}
-          nudge={nudge}
-          onDismissNudge={() => setDismissedNudge(conflictSignature)}
-          onNudge={openClashingCourse}
-          nudgeHidden={nudgeHidden}
-          // 提示條已經附了換班按鈕：小山的衝堂提醒先等提示條消失再出現（同一件事不講兩次，手機上也不會互相蓋住）。
-          nudgeWaiting={toastAction !== null}
-          position={orbPosition}
-          onPosition={moveOrb}
-        >
-          <AiPanel
-                    key={`ai-${generation}`}
-                    client={ai}
-                    term={ready ? data.term : ''}
-                    termLabel={ready ? data.label : ''}
-                    planner={planner.planner}
-                    catalog={planner.catalog}
-                    courses={courses}
-                    ready={ready}
-                    briefing={briefing}
-                    clashFix={conflictFix && {
-                      ...conflictFix,
-                      onClick: () => {
-                        conflictFix.onClick();
-                        // 手機上面板蓋住整個畫面：換完或要挑班時先收起來，看得到課表。
-                        if (typeof matchMedia === 'function' && !matchMedia('(min-width: 768px)').matches) setAiOpen(false);
-                      },
-                    }}
-                    onShowTimetable={() => {
-                      showTimetable();
-                      // 手機上面板蓋住整個畫面，看課表就先收起來（對話內容保留）。
-                      if (typeof matchMedia === 'function' && !matchMedia('(min-width: 768px)').matches) setAiOpen(false);
-                    }}
-                    onUndo={undoLast}
-                    undoLabel={planner.undoLabel}
-                    undone={undone}
-                    visible={aiOpen}
-                    {...(maximumCredits !== undefined ? { maximumCredits } : {})}
-                    onApply={(changes, label, replaceOldestAutoBackup) => planner.applyAi(changes, label, {
-                      ...(ready ? { termLabel: data.label } : {}),
-                      ...(maximumCredits !== undefined ? { maximumCredits } : {}),
-                      ...(replaceOldestAutoBackup ? { replaceOldestAutoBackup } : {}),
-                    })}
-                  />
-        </FloatingOrb>
-      )}
-      <Guide open={guideOpen} first={guideFirst} onClose={closeGuide} />
+      <Guide open={guideOpen} onClose={closeGuide} />
     </div>
     </BuddyProvider>
   );

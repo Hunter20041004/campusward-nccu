@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { App } from './App.tsx';
@@ -35,41 +35,56 @@ describe('app shell', () => {
     expect(screen.getByRole('searchbox', { name: '搜課' })).toBeInTheDocument();
   });
 
-  test('opens the AI orb from anywhere and keeps the timetable visible', async () => {
+  test('opens 小山 in the right workspace column without covering the timetable, and switching rail tools closes it', async () => {
     const user = userEvent.setup();
-    render(<App catalog={fakeCatalog()} storage={memoryStorage()} guide={false} />);
-    const orb = screen.getByRole('button', { name: '小山' });
+    render(<App catalog={fakeCatalog()} storage={memoryStorage()} />);
+    const rail = screen.getByRole('navigation', { name: '工具' });
+    const orb = within(rail).getByRole('button', { name: '小山' });
     expect(orb).toHaveAttribute('aria-expanded', 'false');
     await user.click(orb);
     expect(orb).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('region', { name: '小山' })).toBeInTheDocument();
+    const panel = screen.getByRole('region', { name: '小山' });
+    expect(panel).toBeInTheDocument();
+    expect(panel).toHaveAttribute('data-docked', 'true');
+    // 桌機小山常駐右欄時隱藏原工具區，不露殘影；左欄課表仍保持可見。
+    expect(screen.queryByRole('searchbox', { name: '搜課' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: /模擬課表/ })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('region', { name: '小山' })).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: '搜課' })).toBeInTheDocument();
     expect(orb).toHaveFocus();
+    // 打開小山後點右側工具列其他分頁會自動收起小山切過去。
+    await user.click(orb);
+    expect(screen.getByRole('region', { name: '小山' })).toBeInTheDocument();
+    await user.click(within(rail).getByRole('button', { name: '條件' }));
+    expect(screen.queryByRole('region', { name: '小山' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /條件/ })).toBeInTheDocument();
   });
 
-  test('shows the usage guide on the first visit only, and reopens it from the help button', async () => {
+  test('does not block the first visit with a guide modal, and opens the full guide and legend from the help button', async () => {
     const user = userEvent.setup();
-    const storage = memoryStorage();
-    const first = render(<App catalog={fakeCatalog()} storage={storage} />);
-    // 2026-11-18：第一次進站是三頁的短版；右上角「?」打開的是完整版。
-    expect(screen.getByRole('heading', { name: '先填系級' })).toBeInTheDocument();
-    expect(screen.getByText('使用導覽 1 / 3')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '略過教學' }));
-    first.unmount();
-    render(<App catalog={fakeCatalog()} storage={storage} />);
-    expect(screen.queryByRole('heading', { name: '先填系級' })).not.toBeInTheDocument();
+    render(<App catalog={fakeCatalog()} storage={memoryStorage()} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '快速開始' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '使用導覽' }));
     expect(screen.getByRole('heading', { name: '搜課與多條件搜尋' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: '圖例' }));
+    expect(screen.getByRole('tabpanel', { name: '圖例' })).toBeInTheDocument();
   });
 
-  // 2026-11-18 UI/UX 審查：空課表只留一個起點；「匯入舊站資料」只有舊站使用者需要，改從「匯出與資料」的「匯入資料」進去。
-  test('offers one way to start when the timetable is empty; importing lives in 匯出與資料', async () => {
+  test('offers three quick-start choices when the timetable is empty; importing lives in 匯出與資料', async () => {
     const user = userEvent.setup();
-    render(<App catalog={fakeCatalog()} storage={memoryStorage()} guide={false} />);
-    expect(screen.getByRole('button', { name: '從搜課開始' })).toBeInTheDocument();
+    render(<App catalog={fakeCatalog()} storage={memoryStorage()} />);
+    await screen.findByText('115-1');
+    const start = screen.getByRole('group', { name: '快速開始' });
+    expect(within(start).getByRole('button', { name: '設系級排必修' })).toBeInTheDocument();
+    expect(within(start).getByRole('button', { name: '問小山・玩示範' })).toBeInTheDocument();
+    expect(within(start).getByRole('button', { name: '直接搜課' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '匯入舊站資料' })).toBeNull();
+    await user.click(within(start).getByRole('button', { name: '設系級排必修' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '系級' })).toHaveFocus());
+    await user.click(within(start).getByRole('button', { name: '問小山・玩示範' }));
+    expect(screen.getByRole('region', { name: '小山' })).toBeInTheDocument();
     await user.click(within(screen.getByRole('navigation', { name: '工具' })).getByRole('button', { name: '匯出與資料' }));
     expect(shown(screen.getAllByLabelText('匯入資料'))).toBeInTheDocument();
   });
@@ -86,8 +101,8 @@ describe('app shell', () => {
   test('starting from search focuses the search box', async () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog()} storage={memoryStorage()} guide={false} />);
-    await user.click(screen.getByRole('button', { name: '從搜課開始' }));
-    expect(screen.getByRole('searchbox', { name: '搜課' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: '直接搜課' }));
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜課' })).toHaveFocus());
   });
 });
 
@@ -263,24 +278,23 @@ test('clearing local data also removes the Gemini key', async () => {
   expect(ai.removeKey).toHaveBeenCalled();
 });
 
-test('小山 stays where the student moved it after a reload, and clearing local data puts it back', async () => {
+test('closing docked 小山 on desktop returns to the tool that was open before, and clearing local data removes legacy orb position', async () => {
   const user = userEvent.setup();
   const storage = memoryStorage({ 'campusward:v1:buddy-position': '{"right":300,"bottom":200}' });
-  const first = render(<App catalog={fakeCatalog()} storage={storage} guide={false} />);
+  render(<App catalog={fakeCatalog()} storage={storage} />);
   await screen.findByText('115-1');
-  const orb = screen.getByRole('button', { name: '小山' });
-  expect(orb.style.right).toBe('300px');
-  fireEvent.keyDown(orb, { key: 'ArrowLeft', altKey: true });
-  expect(storage.values['campusward:v1:buddy-position']).toBe('{"right":324,"bottom":200}');
-  first.unmount();
-  render(<App catalog={fakeCatalog()} storage={storage} guide={false} />);
-  await screen.findByText('115-1');
-  expect(screen.getByRole('button', { name: '小山' }).style.right).toBe('324px');
-  await user.click(within(screen.getByRole('navigation', { name: '工具' })).getByRole('button', { name: '匯出與資料' }));
+  const rail = screen.getByRole('navigation', { name: '工具' });
+  await user.click(within(rail).getByRole('button', { name: '條件' }));
+  expect(screen.getByRole('heading', { level: 2, name: /條件/ })).toBeInTheDocument();
+  await user.click(within(rail).getByRole('button', { name: '小山' }));
+  expect(screen.getByRole('region', { name: '小山' })).toHaveAttribute('data-docked', 'true');
+  expect(screen.queryByRole('heading', { level: 2, name: /條件/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '關閉小山' }));
+  expect(screen.getByRole('heading', { level: 2, name: /條件/ })).toBeInTheDocument();
+  await user.click(within(rail).getByRole('button', { name: '匯出與資料' }));
   await user.click(await screen.findByRole('button', { name: '清除本機資料' }));
   await user.click(screen.getByRole('button', { name: '確認清除' }));
   expect(storage.values['campusward:v1:buddy-position'] ?? '').toBe('');
-  expect(screen.getByRole('button', { name: '小山' }).style.right).toBe('');
 });
 
 test('clearing local data resets the AI panel and the graduation gaps', async () => {

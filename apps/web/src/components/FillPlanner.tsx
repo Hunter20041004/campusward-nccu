@@ -88,12 +88,15 @@ export function FillPlanner({ context, className, candidateKeys, credits, limits
 
   if (!open) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <button ref={trigger} type="button" className="btn btn-sm min-h-11 gap-1.5" onClick={() => setOpen(true)}>
-          <WandSparkles className="size-4" aria-hidden="true" />幫我排滿
-        </button>
-        <span className="text-xs text-base-content/75">選想修幾學分，幫你排 2–3 份課表來比</span>
-      </div>
+      <button
+        ref={trigger}
+        type="button"
+        title="選想修幾學分，幫你排 2–3 份課表來比"
+        className="btn btn-sm min-h-11 shrink-0 gap-1 px-2.5 text-xs"
+        onClick={() => setOpen(true)}
+      >
+        <WandSparkles className="size-3.5 text-mist-ink" aria-hidden="true" />幫我排滿
+      </button>
     );
   }
 
@@ -109,7 +112,7 @@ export function FillPlanner({ context, className, candidateKeys, credits, limits
     )),
   ].filter(Boolean);
   return (
-    <section aria-labelledby="fill-title" className="well space-y-3 rounded-2xl p-3 text-sm">
+    <section aria-labelledby="fill-title" className="well w-full space-y-3 rounded-2xl p-3 text-sm">
       <div className="flex items-start gap-2">
         <h3 ref={title} id="fill-title" tabIndex={-1} className="flex flex-1 items-center gap-1.5 text-base font-bold text-mist-ink">
           <WandSparkles className="size-4" aria-hidden="true" />幫我排滿

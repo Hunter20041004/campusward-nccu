@@ -31,6 +31,8 @@ export interface ClassBarProps {
   /** 排不進去的必修：搜這門課讓學生自己挑班。 */
   onSearch: (text: string) => void;
   inputRef?: RefObject<HTMLInputElement | null>;
+  /** 桌機單行工具列精簡模式：輸入框＋年級與其他工具排在同一列，有必修清單或提醒時再展開。 */
+  compact?: boolean;
 }
 
 const YEARS = [
@@ -53,7 +55,7 @@ const without = (profile: IdentityProfile, ...fields: (keyof IdentityProfile)[])
  * 課表上方的系級（2026-11-01 易用性審查第 1 名，使用者核可）：選一次系級，就列出本班本學期必修、自動挑不衝堂的班一鍵排入；
  * 年級也決定學分上下限。只依官方開課班級與修別，不從課名猜，畫面寫明「以系上公告為準」。
  */
-export function ClassBar({ courses, profile, onProfile, entries, preferences, suggested, onAddCourses, onSearch, inputRef }: ClassBarProps) {
+export function ClassBar({ courses, profile, onProfile, entries, preferences, suggested, onAddCourses, onSearch, inputRef, compact = false }: ClassBarProps) {
   const options = useMemo(() => classOptions(courses), [courses]);
   const [draft, setDraft] = useState(profile.className ?? '');
   useEffect(() => setDraft(profile.className ?? ''), [profile.className]);
@@ -96,20 +98,27 @@ export function ClassBar({ courses, profile, onProfile, entries, preferences, su
   };
 
   const showSuggestion = suggested && parseClassName(suggested.className) && suggested.className !== profile.className;
+  const showRequired = Boolean(className && profile.className && settled);
+  const hasExpansion = Boolean(unknown || reverted || showSuggestion || showRequired);
 
   return (
-    <section aria-label="我的系級" className="well space-y-2 rounded-2xl px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-w-0 flex-1 basis-48 items-center gap-2 text-sm font-bold">
+    <section
+      aria-label="我的系級"
+      className={compact
+        ? (hasExpansion ? 'well w-full space-y-2 rounded-2xl px-3 py-2' : 'flex min-w-0 flex-wrap items-center gap-1.5')
+        : 'well space-y-2 rounded-2xl px-3 py-2'}
+    >
+      <div className={`flex flex-wrap items-center ${compact ? 'gap-1.5' : 'gap-2'}`}>
+        <label className={`flex min-w-0 items-center text-sm font-bold ${compact ? 'gap-1.5' : 'flex-1 basis-48 gap-2'}`}>
           <GraduationCap className="size-4 shrink-0 text-mist-ink" aria-hidden="true" />
-          <span className="shrink-0">我的系級</span>
+          <span className={compact ? 'sr-only' : 'shrink-0'}>我的系級</span>
           <input
             ref={inputRef}
             id="identity-class"
             aria-label="系級"
             list="class-options"
-            className="input input-sm min-h-11 min-w-0 flex-1 font-normal"
-            placeholder="例：資訊二、會計二甲"
+            className={`input input-sm min-h-11 font-normal ${compact ? 'w-[7rem] px-2.5 text-xs' : 'min-w-0 flex-1'}`}
+            placeholder={compact ? '系級，例：資訊二' : '例：資訊二、會計二甲'}
             value={draft}
             onChange={(event) => commit(event.target.value)}
             onBlur={blur}
@@ -121,7 +130,7 @@ export function ClassBar({ courses, profile, onProfile, entries, preferences, su
             {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </datalist>
         </label>
-        <YearChoice profile={profile} onYear={setYear} onGraduate={() => onProfile({ ...without(profile, 'className', 'year'), level: 'graduate' })} />
+        <YearChoice compact={compact} profile={profile} onYear={setYear} onGraduate={() => onProfile({ ...without(profile, 'className', 'year'), level: 'graduate' })} />
       </div>
       <p id="identity-class-message" aria-live="polite" className="text-sm text-coral-ink empty:hidden">
         {unknown ? `找不到「${draft.trim()}」這個系級，請從清單選（例：資訊二、會計二甲）。`
@@ -135,7 +144,7 @@ export function ClassBar({ courses, profile, onProfile, entries, preferences, su
           </button>
         </p>
       )}
-      {className && profile.className && settled && (
+      {showRequired && className && profile.className && (
         <RequiredCourses
           key={profile.className}
           className={className}
@@ -152,7 +161,7 @@ export function ClassBar({ courses, profile, onProfile, entries, preferences, su
 }
 
 /** 年級：單選（一個 Tab 停留點，左右鍵切換），延畢的學生選大四（學分下限相同）。 */
-function YearChoice({ profile, onYear, onGraduate }: { profile: IdentityProfile; onYear: (year: number) => void; onGraduate: () => void }) {
+function YearChoice({ profile, onYear, onGraduate, compact = false }: { profile: IdentityProfile; onYear: (year: number) => void; onGraduate: () => void; compact?: boolean }) {
   const choices = [...YEARS.map(({ year, label }) => ({ id: String(year), label })), { id: 'graduate', label: '研究所' }];
   const selected = profile.level === 'graduate' ? 'graduate'
     : profile.level === 'undergrad' && profile.year ? String(Math.min(profile.year, 4)) : '';
@@ -167,7 +176,7 @@ function YearChoice({ profile, onYear, onGraduate }: { profile: IdentityProfile;
   };
   return (
     // 手機：系級已經選好（系級裡就有年級）時不另外列這一排，省一列；桌機照舊。
-    <div role="radiogroup" aria-label="年級" className={`flex flex-wrap gap-1 ${profile.className ? 'max-md:hidden' : ''}`}>
+    <div role="radiogroup" aria-label="年級" className={`flex flex-wrap ${compact ? 'gap-0.5' : 'gap-1'} ${profile.className ? 'max-md:hidden' : ''}`}>
       {choices.map(({ id, label }, index) => {
         const checked = selected === id;
         return (
@@ -179,7 +188,7 @@ function YearChoice({ profile, onYear, onGraduate }: { profile: IdentityProfile;
             tabIndex={checked || (!selected && index === 0) ? 0 : -1}
             onClick={() => choose(id)}
             onKeyDown={(event) => move(event, index)}
-            className={`btn btn-sm min-h-11 min-w-11 px-2.5 ${checked ? 'tab-selected text-mist-ink' : ''}`}
+            className={`btn btn-sm min-h-11 min-w-11 ${compact ? 'px-1.5 text-xs' : 'px-2.5'} ${checked ? 'tab-selected text-mist-ink' : ''}`}
           >
             {label}
           </button>

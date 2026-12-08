@@ -14,7 +14,7 @@ import {
   type ScheduleCourse,
   type ScheduleEntry,
 } from '@campusward/engine';
-import { ArrowLeftRight, CalendarDays, ChevronDown, LayoutGrid, Lock, Plus, Search, X } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, ChevronDown, GraduationCap, LayoutGrid, Lock, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CourseDetails } from './CourseDetails.tsx';
 import { DAY_LABELS, formatCredits } from './labels.ts';
@@ -28,6 +28,10 @@ export interface TimetableProps {
   /** 最近一次修改加入的課，標示「新」。 */
   newKeys: ReadonlySet<string>;
   onStartSearch: () => void;
+  /** 空課表快速開始：聚焦到系級輸入框排必修。 */
+  onFocusClass?: () => void;
+  /** 空課表快速開始：直接打開小山面板玩示範或問答。 */
+  onOpenAi?: () => void;
   /** 點空格：找那一天、那一節的課。 */
   onFindSlot?: (day: number, period: string) => void;
   /** 手機行程檢視的空檔「找課」：帶整段空檔（易用性審查第 8 名）。給了才列出空檔。 */
@@ -246,19 +250,35 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   );
 }
 
-/** 空課表的一行說明：格子照樣畫出來，點空格就能找課（易用性審查第 3 名）。手機的行程檢視是每天一行「找課」。 */
-function EmptyHint({ onStartSearch, canFindSlot, phone = false, agenda = false }: Pick<TimetableProps, 'onStartSearch'> & { canFindSlot: boolean; phone?: boolean; agenda?: boolean }) {
+/** 空課表內的三選一起點條：不擋住下方互動空格課表，進站就能直接開玩。 */
+function EmptyHint({ onStartSearch, onFocusClass, onOpenAi, canFindSlot, phone = false, agenda = false }: Pick<TimetableProps, 'onStartSearch' | 'onFocusClass' | 'onOpenAi'> & { canFindSlot: boolean; phone?: boolean; agenda?: boolean }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-sm max-md:px-3 max-md:py-2">
-      <p className="min-w-0 flex-1 basis-56 text-base-content/80">
-        <span className="font-semibold text-base-content">還沒有排任何課</span>
-        {/* 手機：句子自己講完（原本句尾的「或」會獨自掉到下一行），按鈕另外放。 */}
-        {phone ? (agenda ? '，按「找課」看那段時間排得進去的課。' : canFindSlot ? '，點空格找那段時間排得進去的課。' : '。') : canFindSlot ? '：點空格找那段時間排得進去的課，或' : '：'}
+    <div
+      role="group"
+      aria-label="快速開始"
+      className="well flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl px-2.5 py-1 text-xs max-md:mx-3 max-md:mt-2 max-md:mb-1"
+    >
+      <p className="font-semibold text-base-content/80">
+        {phone
+          ? (agenda ? '還沒有排任何課，快速開始或按下方「找課」：' : canFindSlot ? '還沒有排任何課，快速開始或點空格找課：' : '還沒有排任何課，快速開始：')
+          : canFindSlot ? '快速開始（也可點空格找課）：' : '快速開始：'}
       </p>
-      <div className="flex flex-wrap gap-1">
-        <button type="button" className={`btn btn-sm min-h-11 gap-1.5 ${phone ? '' : 'btn-primary'}`} onClick={onStartSearch}>
-          <Search className="size-4" aria-hidden="true" />
-          從搜課開始
+      <div className="flex flex-wrap items-center gap-1.5">
+        {onFocusClass && (
+          <button type="button" className="btn btn-sm min-h-11 gap-1 px-2.5 text-xs" onClick={onFocusClass}>
+            <GraduationCap className="size-3.5 text-mist-ink" aria-hidden="true" />
+            設系級排必修
+          </button>
+        )}
+        {onOpenAi && (
+          <button type="button" className="btn btn-sm min-h-11 gap-1 px-2.5 text-xs" onClick={onOpenAi}>
+            <Sparkles className="size-3.5 text-mist-ink" aria-hidden="true" />
+            問小山・玩示範
+          </button>
+        )}
+        <button type="button" className={`btn btn-sm min-h-11 gap-1 px-2.5 text-xs ${phone ? '' : 'btn-primary'}`} onClick={onStartSearch}>
+          <Search className="size-3.5" aria-hidden="true" />
+          直接搜課
         </button>
       </div>
     </div>
@@ -344,25 +364,34 @@ export function Timetable(props: TimetableProps) {
         )}
       </div>
 
-      {entries.length === 0 && <EmptyHint onStartSearch={props.onStartSearch} canFindSlot={Boolean(props.onFindSlot)} phone={phone} agenda={agendaWhenEmpty && mobileMode === 'agenda'} />}
+      {entries.length === 0 && (
+        <EmptyHint
+          onStartSearch={props.onStartSearch}
+          {...(props.onFocusClass ? { onFocusClass: props.onFocusClass } : {})}
+          {...(props.onOpenAi ? { onOpenAi: props.onOpenAi } : {})}
+          canFindSlot={Boolean(props.onFindSlot)}
+          phone={phone}
+          agenda={agendaWhenEmpty && mobileMode === 'agenda'}
+        />
+      )}
         <>
-          <div className={`${mobileMode === 'grid' ? '' : 'hidden md:block'} well mt-2 overflow-x-auto rounded-2xl p-2 max-md:mx-1 max-md:p-1`}>
+          <div className={`${mobileMode === 'grid' ? '' : 'hidden md:block'} well mt-1.5 overflow-x-auto rounded-2xl p-1.5 max-md:mx-1 max-md:mt-2 max-md:p-1`}>
             <div
               role="group"
               aria-label="每週課表"
               // 週一到週五不設最小寬度，手機上五天都看得到；有週末課（六、七欄）才保留最小寬度，由外框左右捲。
               className={`grid gap-px ${days.length > 5 ? 'min-w-[22rem]' : ''}`}
-              style={{ gridTemplateColumns: `2.5rem repeat(${days.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${periods.length}, minmax(2.75rem, auto))` }}
+              style={{ gridTemplateColumns: `2.5rem repeat(${days.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${periods.length}, minmax(2.45rem, auto))` }}
             >
               {days.map((day, index) => (
-                <div key={day} data-day-header className="py-1 text-center text-sm font-medium" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
+                <div key={day} data-day-header className="py-0.5 text-center text-xs font-semibold text-base-content/75" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
               ))}
               {periods.map((code, index) => {
                 const period = NCCU_PERIODS[indexOf(code)]!;
                 return (
-                  <div key={code} data-period={code} className="flex flex-col items-center justify-center border-t border-base-300 text-xs" style={{ gridColumnStart: 1, gridRowStart: index + 2 }}>
-                    <span className="font-semibold">{code}</span>
-                    <span className="tabular text-[0.6875rem] text-base-content/70">{formatClock(period.start)}</span>
+                  <div key={code} data-period={code} className="flex flex-col items-center justify-center border-t border-base-300/70 text-xs" style={{ gridColumnStart: 1, gridRowStart: index + 2 }}>
+                    <span className="font-semibold leading-tight">{code}</span>
+                    <span className="tabular text-[0.625rem] leading-tight text-base-content/70">{formatClock(period.start)}</span>
                   </div>
                 );
               })}
@@ -375,12 +404,12 @@ export function Timetable(props: TimetableProps) {
                     tabIndex={-1}
                     aria-label={`找${DAY_LABELS[day]} ${code} 節的課`}
                     title={`找${DAY_LABELS[day]} ${code} 節的課`}
-                    className="cursor-pointer border-t border-base-300 bg-base-200/40 transition-colors duration-150 hover:bg-mint-wash"
+                    className="cursor-pointer border-t border-base-300/70 bg-base-100/80 transition-colors duration-150 hover:bg-mint-wash/70"
                     style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }}
                     onClick={() => props.onFindSlot?.(day, code)}
                   />
                 ) : (
-                  <div key={`${code}-${day}`} aria-hidden="true" className="border-t border-base-300 bg-base-200/40" style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }} />
+                  <div key={`${code}-${day}`} aria-hidden="true" className="border-t border-base-300/70 bg-base-100/80" style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }} />
                 )
               )))}
               {blocks.map((block) => {

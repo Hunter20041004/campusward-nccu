@@ -1,156 +1,168 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { FloatingOrb } from './FloatingOrb.tsx';
+import { ToolRail, type Tool } from './ToolRail.tsx';
 import { BuddyProvider } from '../buddy/BuddyContext.tsx';
 import { createBuddyHub } from '../buddy/hub.ts';
 import { memoryStorage } from '../test/memoryStorage.ts';
 
-test('shows a dismissible nudge next to the closed orb and opens the assistant from it', async () => {
-  const onOpen = vi.fn();
-  const onDismissNudge = vi.fn();
-  render(<FloatingOrb open={false} onOpen={onOpen} onClose={vi.fn()} nudge="有 1 個衝堂，要我幫忙看看嗎？" onDismissNudge={onDismissNudge}>內容</FloatingOrb>);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' }));
-  expect(onOpen).toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: '不用了，關掉提醒' }));
-  expect(onDismissNudge).toHaveBeenCalled();
+const ALL_TOOLS: Tool[] = ['search', 'candidates', 'conditions', 'data', 'graduation'];
+
+describe('FloatingOrb docked workspace on desktop', () => {
+  test('renders as a docked right-column workspace without a floating corner button or backdrop', () => {
+    render(<FloatingOrb open onClose={vi.fn()}>內容</FloatingOrb>);
+    const panel = screen.getByRole('region', { name: '小山' });
+    expect(panel).toHaveTextContent('內容');
+    expect(panel).toHaveAttribute('data-docked', 'true');
+    expect(document.querySelector('[data-sheet-backdrop]')).toBeNull();
+    expect(screen.queryByRole('button', { name: '小山' })).toBeNull();
+  });
+
+  test('lets the student make the buddy hold still, and remembers it', async () => {
+    const hub = createBuddyHub({ storage: memoryStorage() });
+    render(<BuddyProvider hub={hub}><FloatingOrb open onClose={vi.fn()}>內容</FloatingOrb></BuddyProvider>);
+    const user = userEvent.setup();
+    const toggle = screen.getByRole('button', { name: '讓小山安靜' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(toggle);
+    expect(hub.quiet).toBe(true);
+    expect(screen.getByRole('button', { name: '讓小山安靜' })).toHaveAttribute('aria-pressed', 'true');
+    hub.destroy();
+  });
+
+  test('Escape while picking a character with the input method does not close the panel', () => {
+    const onClose = vi.fn();
+    render(<FloatingOrb open onClose={onClose}><input aria-label="輸入" /></FloatingOrb>);
+    fireEvent.keyDown(screen.getByLabelText('輸入'), { key: 'Escape', isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByLabelText('輸入'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  test('returns focus to the rail dock button when closed', async () => {
+    const onClose = vi.fn();
+    render(
+      <>
+        <ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={{ open: true, onToggle: vi.fn() }} />
+        <FloatingOrb open onClose={onClose}>內容</FloatingOrb>
+      </>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: '關閉小山' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '小山' })).toHaveFocus();
+  });
 });
 
-test('hides the nudge while the assistant is open', () => {
-  render(<FloatingOrb open onOpen={vi.fn()} onClose={vi.fn()} nudge="提醒">內容</FloatingOrb>);
-  expect(screen.queryByText('提醒')).not.toBeInTheDocument();
-  expect(screen.getByRole('region', { name: '小山' })).toHaveTextContent('內容');
-});
+describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
+  test('renders 小山 at the top and concise Chinese labels matching aria-label (WCAG 2.5.3)', () => {
+    render(<ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} candidateCount={3} ai={{ open: false, onToggle: vi.fn() }} />);
+    const nav = screen.getByRole('navigation', { name: '工具' });
+    const buttons = within(nav).getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['小山', '課程搜尋', '候選', '條件', '匯出與資料', '畢業缺口']);
+    expect(buttons[0]).toHaveTextContent('小山');
+    expect(buttons[1]).toHaveTextContent('搜尋');
+    expect(buttons[2]).toHaveTextContent('候選');
+    expect(buttons[2]).toHaveTextContent('3');
+    expect(buttons[3]).toHaveTextContent('條件');
+    expect(buttons[4]).toHaveTextContent('匯出');
+    expect(buttons[5]).toHaveTextContent('畢業');
+    // WCAG 2.5.3：可見標籤文字包含在 aria-label 內。
+    for (const [index, visible] of ['小山', '搜尋', '候選', '條件', '匯出', '畢業'].entries()) {
+      expect(buttons[index]!.getAttribute('aria-label')).toContain(visible);
+    }
+  });
 
-test('lets the student make the buddy hold still, and remembers it', async () => {
-  const hub = createBuddyHub({ storage: memoryStorage() });
-  render(<BuddyProvider hub={hub}><FloatingOrb open onOpen={vi.fn()} onClose={vi.fn()}>內容</FloatingOrb></BuddyProvider>);
-  const user = userEvent.setup();
-  const toggle = screen.getByRole('button', { name: '讓小山安靜' });
-  expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await user.click(toggle);
-  expect(hub.quiet).toBe(true);
-  expect(screen.getByRole('button', { name: '讓小山安靜' })).toHaveAttribute('aria-pressed', 'true');
-  hub.destroy();
-});
-
-test('Escape while picking a character with the input method does not close the panel', () => {
-  const onClose = vi.fn();
-  render(<FloatingOrb open onOpen={vi.fn()} onClose={onClose}><input aria-label="輸入" /></FloatingOrb>);
-  fireEvent.keyDown(screen.getByLabelText('輸入'), { key: 'Escape', isComposing: true });
-  expect(onClose).not.toHaveBeenCalled();
-  fireEvent.keyDown(screen.getByLabelText('輸入'), { key: 'Escape' });
-  expect(onClose).toHaveBeenCalled();
-});
-
-test('the nudge folds into a small dot on the button after a few seconds, and opening from the dot works', async () => {
-  vi.useFakeTimers();
-  try {
-    const onOpen = vi.fn();
-    render(<FloatingOrb open={false} onOpen={onOpen} onClose={vi.fn()} nudge="有 1 個衝堂，要我幫忙看看嗎？">內容</FloatingOrb>);
-    expect(screen.getByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeInTheDocument();
-    act(() => { vi.advanceTimersByTime(8000); });
-    expect(screen.queryByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeNull();
+  test('shows a dismissible conflict nudge beside the rail 小山 button and lights up the coral dot', async () => {
+    const onNudge = vi.fn();
+    const onDismissNudge = vi.fn();
+    render(
+      <ToolRail
+        tool="search"
+        tools={ALL_TOOLS}
+        onTool={vi.fn()}
+        ai={{ open: false, onToggle: vi.fn(), nudge: '有 1 個衝堂，要我幫忙看看嗎？', onNudge, onDismissNudge }}
+      />,
+    );
     const orb = screen.getByRole('button', { name: '小山' });
     expect(orb.querySelector('[data-nudge-dot]')).not.toBeNull();
-    expect(orb).toHaveAccessibleDescription('有 1 個衝堂，要我幫忙看看嗎？');
-    fireEvent.click(orb);
-    expect(onOpen).toHaveBeenCalled();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test('the nudge stays hidden while something else is open on top', () => {
-  render(<FloatingOrb open={false} onOpen={vi.fn()} onClose={vi.fn()} nudge="提醒" nudgeHidden>內容</FloatingOrb>);
-  // 泡泡不出現（不擋住上面的東西）；提醒收成按鈕上的小點，報讀器仍念得到。
-  expect(screen.queryByRole('button', { name: '提醒' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '小山' })).toHaveAccessibleDescription('提醒');
-});
-
-test('the nudge does not pop up again after another menu covered it (phones open 更多 on every page switch)', () => {
-  const props = { open: false, onOpen: vi.fn(), onClose: vi.fn(), nudge: '有 1 個衝堂，要我幫忙看看嗎？' };
-  const { rerender } = render(<FloatingOrb {...props}>內容</FloatingOrb>);
-  expect(screen.getByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeInTheDocument();
-  rerender(<FloatingOrb {...props} nudgeHidden>內容</FloatingOrb>);
-  rerender(<FloatingOrb {...props} nudgeHidden={false}>內容</FloatingOrb>);
-  expect(screen.queryByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).not.toBeInTheDocument();
-});
-
-describe('dragging 小山 anywhere', () => {
-  const base = { open: false, onOpen: vi.fn(), onClose: vi.fn() };
-
-  test('dragging moves the button and does not open the panel; a tap still opens it', () => {
-    const onOpen = vi.fn();
-    const onPosition = vi.fn();
-    render(<FloatingOrb {...base} onOpen={onOpen} onPosition={onPosition}>內容</FloatingOrb>);
-    const orb = screen.getByRole('button', { name: '小山' });
-    fireEvent.pointerDown(orb, { clientX: 1000, clientY: 700, pointerId: 1 });
-    fireEvent.pointerMove(orb, { clientX: 800, clientY: 400, pointerId: 1 });
-    fireEvent.pointerUp(orb, { clientX: 800, clientY: 400, pointerId: 1 });
-    fireEvent.click(orb);
-    expect(onOpen).not.toHaveBeenCalled();
-    expect(onPosition).toHaveBeenLastCalledWith(expect.objectContaining({ right: expect.any(Number), bottom: expect.any(Number) }));
-    expect(orb.style.right).not.toBe('');
-    fireEvent.pointerDown(orb, { clientX: 800, clientY: 400, pointerId: 2 });
-    fireEvent.pointerMove(orb, { clientX: 802, clientY: 401, pointerId: 2 });
-    fireEvent.pointerUp(orb, { clientX: 802, clientY: 401, pointerId: 2 });
-    fireEvent.click(orb);
-    expect(onOpen).toHaveBeenCalledTimes(1);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' }));
+    expect(onNudge).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: '不用了，關掉提醒' }));
+    expect(onDismissNudge).toHaveBeenCalledTimes(1);
   });
 
-  test('starts where it was left last time', () => {
-    render(<FloatingOrb {...base} position={{ right: 300, bottom: 200 }}>內容</FloatingOrb>);
-    const orb = screen.getByRole('button', { name: '小山' });
-    expect(orb.style.right).toBe('300px');
-    expect(orb.style.bottom).toBe('200px');
+  test('hides the nudge and clears active tool highlight while 小山 workspace is open', () => {
+    render(
+      <ToolRail
+        tool="search"
+        tools={ALL_TOOLS}
+        onTool={vi.fn()}
+        ai={{ open: true, onToggle: vi.fn(), nudge: '提醒' }}
+      />,
+    );
+    expect(screen.queryByText('提醒')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '小山' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '課程搜尋' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('can be moved with the keyboard (Alt + arrow keys)', () => {
-    const onPosition = vi.fn();
-    render(<FloatingOrb {...base} position={{ right: 300, bottom: 200 }} onPosition={onPosition}>內容</FloatingOrb>);
-    const orb = screen.getByRole('button', { name: '小山' });
-    fireEvent.keyDown(orb, { key: 'ArrowLeft', altKey: true });
-    expect(onPosition).toHaveBeenLastCalledWith({ right: 324, bottom: 200 });
-    fireEvent.keyDown(orb, { key: 'ArrowUp', altKey: true });
-    expect(onPosition).toHaveBeenLastCalledWith({ right: 324, bottom: 224 });
+  test('folds the nudge bubble into the dot after 8 seconds and keeps its accessible description', () => {
+    vi.useFakeTimers();
+    try {
+      const onToggle = vi.fn();
+      render(
+        <ToolRail
+          tool="search"
+          tools={ALL_TOOLS}
+          onTool={vi.fn()}
+          ai={{ open: false, onToggle, nudge: '有 1 個衝堂，要我幫忙看看嗎？' }}
+        />,
+      );
+      expect(screen.getByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(8000); });
+      expect(screen.queryByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeNull();
+      const orb = screen.getByRole('button', { name: '小山' });
+      expect(orb.querySelector('[data-nudge-dot]')).not.toBeNull();
+      expect(orb).toHaveAccessibleDescription('有 1 個衝堂，要我幫忙看看嗎？');
+      fireEvent.click(orb);
+      expect(onToggle).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  test('tells people it can be dragged', () => {
-    render(<FloatingOrb {...base}>內容</FloatingOrb>);
-    expect(screen.getByRole('button', { name: '小山' })).toHaveAttribute('title', expect.stringMatching(/拖/));
-  });
-
-  test('shows a subtle 小山 badge on desktop without changing the button accessible name', () => {
-    render(<FloatingOrb {...base}>內容</FloatingOrb>);
-    const orb = screen.getByRole('button', { name: '小山' });
-    const badge = orb.querySelector('[data-orb-badge]');
-    expect(badge).not.toBeNull();
-    expect(badge).toHaveTextContent('小山');
-    expect(badge).toHaveAttribute('aria-hidden', 'true');
+  test('keeps the nudge folded into the dot while another overlay is open and does not pop back out', () => {
+    const ai = { open: false, onToggle: vi.fn(), nudge: '有 1 個衝堂，要我幫忙看看嗎？' };
+    const { rerender } = render(<ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={ai} />);
+    expect(screen.getByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeInTheDocument();
+    rerender(<ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={{ ...ai, nudgeHidden: true }} />);
+    expect(screen.queryByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeNull();
+    expect(screen.getByRole('button', { name: '小山' })).toHaveAccessibleDescription('有 1 個衝堂，要我幫忙看看嗎？');
+    rerender(<ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={{ ...ai, nudgeHidden: false }} />);
+    expect(screen.queryByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' })).toBeNull();
   });
 });
 
-// 2026-11-18 手機改版（使用者核可）：手機上不畫浮動的小山和提醒泡泡（原本蓋住搜課第一張卡的「加入」），改由底部分頁打開。
+// 2026-11-18 手機改版（維持不變）：手機上小山由底部分頁打開，面板從底部滑出並附變暗遮罩。
 describe('FloatingOrb on a phone', () => {
-  test('renders only the panel: no floating button and no reminder bubble', async () => {
+  test('renders the bottom sheet panel with backdrop and no floating button', async () => {
     const { phoneScreen } = await import('../test/phoneScreen.ts');
     const restore = phoneScreen();
     try {
-      const { rerender } = render(<FloatingOrb open={false} onOpen={vi.fn()} onClose={vi.fn()} nudge="有 1 個衝堂，要我幫忙看看嗎？">內容</FloatingOrb>);
-      expect(screen.queryByRole('button', { name: '小山' })).toBeNull();
-      expect(screen.queryByText('有 1 個衝堂，要我幫忙看看嗎？')).toBeNull();
       const onClose = vi.fn();
-      rerender(<FloatingOrb open onOpen={vi.fn()} onClose={onClose}>內容</FloatingOrb>);
-      expect(screen.getByRole('region', { name: '小山' })).toHaveTextContent('內容');
+      const { rerender } = render(<FloatingOrb open={false} onClose={onClose}>內容</FloatingOrb>);
+      expect(screen.queryByRole('button', { name: '小山' })).toBeNull();
+      rerender(<FloatingOrb open onClose={onClose}>內容</FloatingOrb>);
+      const panel = screen.getByRole('region', { name: '小山' });
+      expect(panel).toHaveTextContent('內容');
+      expect(panel).not.toHaveAttribute('data-docked');
       expect(screen.getByRole('button', { name: '關閉小山' })).toBeInTheDocument();
-      // 對話是蓋在目前這一頁上的面板：後面變暗，點暗的地方就收起來。
       const backdrop = document.querySelector('[data-sheet-backdrop]');
       expect(backdrop).not.toBeNull();
       fireEvent.click(backdrop!);
       expect(onClose).toHaveBeenCalledTimes(1);
-      rerender(<FloatingOrb open={false} onOpen={vi.fn()} onClose={onClose}>內容</FloatingOrb>);
+      rerender(<FloatingOrb open={false} onClose={onClose}>內容</FloatingOrb>);
       expect(document.querySelector('[data-sheet-backdrop]')).toBeNull();
     } finally {
       restore();

@@ -18,7 +18,12 @@ export function UndoToast({ label, changeId = null, onUndo, onExpire, action, er
     ? (action.description.includes(action.label) ? action.description : `${action.label}：${action.description}`)
     : undefined;
   return (
-    <div role="status" aria-label="最近的修改" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 md:bottom-6">
+    <div
+      role="status"
+      aria-label="最近的修改"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 md:bottom-5 md:left-6 md:right-auto md:w-[calc(50%-3rem)] md:justify-center md:px-0 lg:left-[max(1.5rem,calc((100vw-1600px)/2+1.5rem))] lg:w-[calc((min(100vw,1600px)-9.5rem)*0.6)]"
+    >
       {error && (
         <div role="alert" className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-neutral py-2 pl-4 pr-2 text-sm text-neutral-content shadow-lg">
           <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />

@@ -57,12 +57,18 @@ export function ResultMarker({ entries, catalog, replacementsFor, onConfirm, onR
   if (stage === 'closed') {
     if (!entries.length) return null;
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <button ref={trigger} type="button" className="btn btn-sm min-h-11 gap-1.5" onClick={() => { setUnticked(new Set()); setMessage(''); setFailure(''); setStage('marking'); }}>
-          <ClipboardCheck className="size-4" aria-hidden="true" />標記選課結果
+      <>
+        <button
+          ref={trigger}
+          type="button"
+          title="初選結果出來後，一次勾完選上哪些，沒上的直接給替補"
+          className="btn btn-sm min-h-11 shrink-0 gap-1 px-2.5 text-xs"
+          onClick={() => { setUnticked(new Set()); setMessage(''); setFailure(''); setStage('marking'); }}
+        >
+          <ClipboardCheck className="size-3.5 text-mist-ink" aria-hidden="true" />標記選課結果
         </button>
-        <span role="status" className="text-xs text-base-content/75">{message || '初選結果出來後，一次勾完選上哪些，沒上的直接給替補'}</span>
-      </div>
+        {message && <span role="status" className="text-xs text-base-content/75">{message}</span>}
+      </>
     );
   }
 
@@ -101,7 +107,7 @@ export function ResultMarker({ entries, catalog, replacementsFor, onConfirm, onR
       }
     };
     return (
-      <section aria-labelledby="result-title" className="well space-y-3 rounded-2xl p-3 text-sm">
+      <section aria-labelledby="result-title" className="well w-full space-y-3 rounded-2xl p-3 text-sm">
         {header}
         <p>選上的保持打勾，<strong>沒選上的取消勾選</strong>。確定後選上的標成「已選上」並鎖定，沒選上的移出課表（留在候選），馬上給替補。</p>
         <div role="group" aria-label="選上的課">
@@ -141,7 +147,7 @@ export function ResultMarker({ entries, catalog, replacementsFor, onConfirm, onR
   }
 
   return (
-    <section aria-labelledby="result-title" className="well space-y-3 rounded-2xl p-3 text-sm">
+    <section aria-labelledby="result-title" className="well w-full space-y-3 rounded-2xl p-3 text-sm">
       {header}
       <p>選上的已鎖定。沒選上的課，下面是排得進去的替補（避開衝堂、空堂日與早八），點一下就加進課表；名額以官方即時餘額為準。</p>
       {lostKeys.map((lostKey) => {

@@ -107,7 +107,7 @@ describe('first-visit guide', () => {
     expect(screen.getByText('在「我的系級」打你的班（例：資訊二），這學期的必修可以一鍵排進課表。')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByRole('heading', { name: '把課補滿' })).toBeInTheDocument();
-    expect(screen.getByText('搜課名或點課表空格找課，也可以點右下角的小山，用說的排課、看示範或免金鑰查課綱；改錯了按「復原」。')).toBeInTheDocument();
+    expect(screen.getByText('搜課名或點課表空格找課，也可以點右側的小山，用說的排課、看示範或免金鑰查課綱；改錯了按「復原」。')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByRole('heading', { name: '去登記' })).toBeInTheDocument();
     expect(screen.getByText('課表下方按「複製課號」，貼到學校選課系統。Campusward 不是政大官方服務，選課結果以學校系統為準。')).toBeInTheDocument();
@@ -132,13 +132,13 @@ describe('first-visit guide', () => {
     const user = userEvent.setup();
     const { unmount } = render(<Guide open first phone={false} onClose={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByText(/右下角的小山/)).toBeInTheDocument();
+    expect(screen.getByText(/右側的小山/)).toBeInTheDocument();
     expect(screen.getByText(/看示範或免金鑰查課綱/)).toBeInTheDocument();
     unmount();
     render(<Guide open first phone onClose={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByText(/底列的小山/)).toBeInTheDocument();
-    expect(screen.queryByText(/右下角/)).toBeNull();
+    expect(screen.queryByText(/右側/)).toBeNull();
   });
 
   test('the full guide opened from 「?」 still has every page', () => {

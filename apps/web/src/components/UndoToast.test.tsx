@@ -28,3 +28,11 @@ test('keeps the visible action label inside aria-label for WCAG 2.5.3 even when 
   await userEvent.setup().click(button);
   expect(onClick).toHaveBeenCalled();
 });
+
+test('aligns to the left timetable column on desktop instead of straddling the center gutter', () => {
+  render(<UndoToast label="已加入「統計學」" onUndo={vi.fn()} onExpire={vi.fn()} />);
+  const toast = screen.getByRole('status', { name: '最近的修改' });
+  expect(toast.className).toContain('md:left-6');
+  expect(toast.className).toContain('md:right-auto');
+  expect(toast.className).toContain('md:justify-center');
+});

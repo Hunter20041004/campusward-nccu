@@ -11,6 +11,10 @@ export interface PlanBarProps {
   onCreate: () => void;
   /** 依身分的學分上下限（選課須知）；有就顯示在學分數旁。 */
   limits?: { minimum: number; maximum: number } | null;
+  /** 桌機標題列同行的前置標題（例：模擬課表 h2）。 */
+  lead?: React.ReactNode;
+  /** 桌機頂部精簡單列模式。 */
+  compact?: boolean;
 }
 
 function creditRangeNote(credits: number, { minimum, maximum }: { minimum: number; maximum: number }) {
@@ -32,7 +36,7 @@ function autoCompareId(plans: readonly Plan[], activePlanId: string, previous: s
   return (others.filter(({ auto }) => !auto).at(-1) ?? others.at(-1))?.id ?? '';
 }
 
-export function PlanBar({ plans, activePlanId, credits, catalog, onSwitch, onCreate, limits }: PlanBarProps) {
+export function PlanBar({ plans, activePlanId, credits, catalog, onSwitch, onCreate, limits, lead, compact = false }: PlanBarProps) {
   // 記住上一個看過的方案；學生自己選的比較對象只對當下這個方案有效，換方案就回到自動。
   const [seen, setSeen] = useState<{ current: string; previous: string | null }>({ current: activePlanId, previous: null });
   if (seen.current !== activePlanId) setSeen({ current: activePlanId, previous: seen.current });
@@ -78,11 +82,12 @@ export function PlanBar({ plans, activePlanId, credits, catalog, onSwitch, onCre
   }, [activePlanId]);
 
   return (
-    <div className="space-y-2">
-      {/* 窄螢幕上方案列至少要 16rem，放不下時學分數換到下一行（不然方案列只剩一顆按鈕寬）。 */}
+    <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
+      {/* 窄螢幕上方案列至少要 16rem，放不下時學分數換到下一行；桌機精簡模式與標題、方案、學分同行。 */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <div role="group" aria-label="方案" className="flex min-w-0 flex-1 basis-64 items-center gap-1">
-        <div ref={scroller} data-plan-scroll="" data-more={more} className="plan-scroll flex min-w-0 items-center gap-2 overflow-x-auto pb-1">
+        {lead}
+        <div role="group" aria-label="方案" className={`flex min-w-0 flex-1 items-center gap-1 ${compact ? 'basis-44' : 'basis-64'}`}>
+        <div ref={scroller} data-plan-scroll="" data-more={more} className={`plan-scroll flex min-w-0 items-center gap-1.5 overflow-x-auto ${compact ? '' : 'pb-1'}`}>
           {plans.map((plan) => {
             const pressed = plan.id === activePlanId;
             return (
@@ -91,7 +96,7 @@ export function PlanBar({ plans, activePlanId, credits, catalog, onSwitch, onCre
                 type="button"
                 aria-pressed={pressed}
                 onClick={() => onSwitch(plan.id)}
-                className={`btn btn-sm min-h-11 shrink-0 gap-1.5 ${pressed ? 'tab-selected text-mist-ink' : ''}`}
+                className={`btn btn-sm min-h-11 shrink-0 gap-1.5 ${compact ? 'px-3 text-xs' : ''} ${pressed ? 'tab-selected text-mist-ink' : ''}`}
               >
                 {plan.name}
                 {plan.auto && <span className="rounded-full bg-secondary px-2 text-xs font-normal text-secondary-content">自動</span>}
@@ -99,7 +104,7 @@ export function PlanBar({ plans, activePlanId, credits, catalog, onSwitch, onCre
             );
           })}
         </div>
-          <button type="button" className="btn btn-ghost btn-sm mb-1 min-h-11 shrink-0 gap-1" aria-label="另存為新備案" onClick={onCreate}>
+          <button type="button" className={`btn btn-ghost btn-sm min-h-11 shrink-0 gap-1 ${compact ? 'px-2 text-xs' : 'mb-1'}`} aria-label="另存為新備案" onClick={onCreate}>
             <Plus className="size-4" aria-hidden="true" />
             備案
           </button>
