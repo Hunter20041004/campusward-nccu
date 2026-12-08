@@ -17,8 +17,6 @@ import { DAY_LABELS, DAYPARTS, formatCredits } from './labels.ts';
 
 const PAGE_SIZES = [25, 50, 100];
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
-// 桌機表格欄位：課程名稱／教師／課號／類型／時間地點／收藏與加入。課名欄放寬，課名可以換行。
-const COLUMNS = '@4xl:grid-cols-[minmax(0,2.4fr)_minmax(4rem,0.8fr)_5.5rem_minmax(0,1fr)_minmax(0,1.5fr)_auto]';
 // 早八：清晨 A、B 與第 1 節（08:10）。
 const EARLY_PERIODS = ['A', 'B', '1'];
 const ALL_GENERAL_EDUCATION = '*';
@@ -105,6 +103,36 @@ function Chip({ pressed, onClick, children, label, className = '' }: { pressed: 
 
 const toggle = <T,>(values: T[], value: T) => (values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
 
+export interface CourseGroup {
+  primary: Course;
+  others: Course[];
+}
+
+/** 依課名將多班同名課折疊成一組，保留各組第一次出現的順序；優先挑未避開（不衝堂且未排入課表）的班當代表。 */
+export function groupCoursesByTitle(
+  courses: readonly Course[],
+  options?: { avoid?: (course: Course) => boolean; fold?: boolean },
+): CourseGroup[] {
+  if (options?.fold === false) {
+    return courses.map((course) => ({ primary: course, others: [] }));
+  }
+  const buckets = new Map<string, Course[]>();
+  for (const course of courses) {
+    const bucket = buckets.get(course.title);
+    if (bucket) bucket.push(course);
+    else buckets.set(course.title, [course]);
+  }
+  const avoid = options?.avoid;
+  return [...buckets.values()].map((list) => {
+    const primaryIndex = avoid ? Math.max(0, list.findIndex((course) => !avoid(course))) : 0;
+    const primary = list[primaryIndex]!;
+    const others = list.filter((_, index) => index !== primaryIndex);
+    return { primary, others };
+  });
+}
+
+const CODE_QUERY = /^\d{5,9}$/;
+
 export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, identityDepartment, priorityCategories }: SearchPanelProps) {
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [dayparts, setDayparts] = useState<string[]>([]);
@@ -131,6 +159,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const phone = usePhone();
 
   // 條件裡改了學制就跟著換預設。
@@ -150,6 +179,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     setDayparts([]);
     setShowClashes(false);
     setPage(0);
+    setExpandedGroups(new Set());
   }, [slot]);
   const chooseScope = (next: SlotScope) => {
     setScope(next);
@@ -157,12 +187,14 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     setDepartment(next === 'department' ? identityDepartment ?? '' : '');
     setGrade('');
     setPage(0);
+    setExpandedGroups(new Set());
   };
   const clearWithin = () => {
     setWithin(null);
     setGeneralEducation('');
     setDepartment('');
     setPage(0);
+    setExpandedGroups(new Set());
   };
   const stretch = useMemo(() => {
     if (!within) return null;
@@ -227,8 +259,8 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   const noEarly = Boolean(preferences?.noEarly);
   const hasPreferences = freeDays.length > 0 || noEarly;
   const excluded = useMemo(() => new Set(within?.exclude ?? []), [within]);
-  const { results, hiddenCount, hiddenReasons, clashCount } = useMemo(() => {
-    if (!filtering) return { results: [], hiddenCount: 0, hiddenReasons: [], clashCount: 0 };
+  const { fits, clashing, allClash, results, hiddenCount, hiddenReasons, clashCount } = useMemo(() => {
+    if (!filtering) return { fits: [], clashing: [], allClash: false, results: [], hiddenCount: 0, hiddenReasons: [], clashCount: 0 };
     const matched = searchCourses(courses, {
       text: query,
       matchDetails: true,
@@ -261,15 +293,26 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
       noEarly && hiddenBy({ excludePeriods: EARLY_PERIODS }) ? '不要早八' : '',
     ].filter(Boolean) : [];
     return {
+      fits,
+      clashing,
+      allClash,
       results: showClashes || allClash ? [...fits, ...clashing] : fits,
       hiddenReasons,
       hiddenCount: found.length - preferred.length,
       clashCount: allClash ? 0 : clashing.length,
     };
   }, [clashesOf, courses, dayparts, degree, department, emi, excluded, filtering, freeDays, generalEducation, grade, hasPreferences, ignorePreferences, noEarly, priorityCategories, query, showClashes, stretch, weekdays]);
-  const pages = Math.max(1, Math.ceil(results.length / pageSize));
+  const isCodeQuery = CODE_QUERY.test(query.trim());
+  const groups = useMemo(() => {
+    const avoid = (course: Course) => scheduledKeys.has(toScheduleCourse(course).key) || Boolean(clashesOf?.(course).length);
+    const options = { fold: !isCodeQuery, avoid };
+    const fitGroups = groupCoursesByTitle(fits, options).map((group) => ({ ...group, groupKey: `fit:${group.primary.title}` }));
+    const clashGroups = groupCoursesByTitle(clashing, options).map((group) => ({ ...group, groupKey: `clash:${group.primary.title}` }));
+    return showClashes || allClash ? [...fitGroups, ...clashGroups] : fitGroups;
+  }, [allClash, clashesOf, clashing, fits, isCodeQuery, scheduledKeys, showClashes]);
+  const pages = Math.max(1, Math.ceil(groups.length / pageSize));
   const current = Math.min(page, pages - 1);
-  const shown = results.slice(current * pageSize, (current + 1) * pageSize);
+  const shown = groups.slice(current * pageSize, (current + 1) * pageSize);
 
   /** 類型欄：「必修」寫出是哪個系的必修；開課班級不明就不寫。 */
   const requirementLabel = (course: Course) => {
@@ -280,10 +323,188 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     return `${owners.slice(0, 2).join('・')}${owners.length > 2 ? '等' : ''} 必修`;
   };
 
-  const resetPaging = () => setPage(0);
+  const resetPaging = () => {
+    setPage(0);
+    setExpandedGroups(new Set());
+  };
+  const toggleGroup = (groupKey: string) => setExpandedGroups((prev) => {
+    const next = new Set(prev);
+    if (next.has(groupKey)) next.delete(groupKey);
+    else next.add(groupKey);
+    return next;
+  });
+
+  const renderCourseCard = (course: Course, nested = false) => {
+    const key = toScheduleCourse(course).key;
+    const scheduled = scheduledKeys.has(key);
+    const candidate = candidateKeys.has(key);
+    const open = expanded === key;
+    const detailsId = `details-${key.replace(':', '-')}`;
+    const clashes = scheduled ? [] : clashesOf?.(course) ?? [];
+    const clashing = clashes.length > 0;
+    const offering = offeringLine(course);
+    const requirement = requirementLabel(course);
+    const passed = passedAs?.(course);
+    const bar = clashing ? 'border-dashed border-coral-ink/50' : course.official.requirementKind === '必修' ? 'border-primary' : 'border-secondary';
+
+    // 手機：一列一門課、兩行（核可的對照圖）。課名、一行重點（老師・時間・學分＋標籤）、右邊一顆圓的加入鈕；
+    // 開課對象、課號、教室、收藏點開才看。不放左邊色條：課表上的藍條是「你的課」，這裡整排藍條會被誤會。
+    if (phone) {
+      return (
+        <article
+          data-row="compact"
+          data-clash={clashing ? 'true' : undefined}
+          className={`bg-white px-4 py-1.5 ${nested ? 'rounded-xl border border-base-300/70' : ''}`}
+        >
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={detailsId}
+              onClick={() => setExpanded(open ? null : key)}
+              className="flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1 text-left"
+            >
+              <h3 className={`break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-snug text-base-content/75">
+                {scheduled && <span className="font-bold text-mist-ink">已在課表</span>}
+                <span className="tabular">{[course.teacher || '教師未定', candidateScheduleSummary(toScheduleCourse(course), DAY_LABELS), formatCredits(course.credits)].filter(Boolean).join('・')}</span>
+                {requirement && <span className="whitespace-nowrap">{requirement}</span>}
+                {passed && <span className="chip shadow-none" title={`你已通過「${passed}」`}>已修過</span>}
+                {course.restrictionText && <span className="chip shadow-none">有限制</span>}
+                {courseTags(course).map((tag) => <span key={tag} className="chip shadow-none">{tag}</span>)}
+              </span>
+              <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
+            </button>
+            {scheduled ? (
+              <button type="button" className="btn btn-circle size-11 min-h-11 shrink-0" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
+                <Minus className="size-5" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`btn btn-circle size-11 min-h-11 shrink-0 ${clashing ? '' : 'btn-primary'}`}
+                aria-label={`加入課表：${course.title}`}
+                onClick={() => { onAdd(course); fold(false); }}
+              >
+                <Plus className="size-5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {clashing && (
+            <p className="flex items-start gap-1 pb-1 text-xs font-bold text-coral-ink">
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              與{quoteTitles(clashes)}衝堂
+            </p>
+          )}
+          {open && (
+            <div className="pb-2">
+              {!scheduled && (
+                // 名稱由看得到的字開頭（WCAG 2.5.3）；收藏了沒有，看愛心有沒有填滿（aria-pressed）。
+                <button
+                  type="button"
+                  className={`btn btn-sm min-h-11 gap-1.5 px-3 ${candidate ? 'tab-selected text-mist-ink' : 'btn-ghost -ml-3'}`}
+                  aria-label={`加入候選：${course.title}`}
+                  aria-pressed={candidate}
+                  onClick={() => onCandidate(course)}
+                >
+                  <Heart className={`size-5 ${candidate ? 'fill-coral-ink text-coral-ink' : 'text-base-content/60'}`} aria-hidden="true" />
+                  加入候選
+                </button>
+              )}
+              <CourseDetails course={course} id={detailsId} withBasics omit={['教師', '學分']} />
+            </div>
+          )}
+        </article>
+      );
+    }
+
+    const summary = [
+      course.teacher || '教師未定',
+      candidateScheduleSummary(toScheduleCourse(course), DAY_LABELS, undefined, { clock: true }),
+      formatCredits(course.credits),
+      course.classroom,
+      course.code,
+    ].filter(Boolean).join('・');
+
+    // 桌機：專為右側工作欄設計的 2–3 行緊湊白卡，左側色條區分必修霧藍／其他米杏／衝堂珊瑚虛線。
+    return (
+      <article
+        data-clash={clashing ? 'true' : undefined}
+        className={`rounded-xl border border-base-300/80 border-l-4 px-3 py-1.5 shadow-xs ${bar} ${nested ? 'bg-white/90' : 'bg-white'}`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={detailsId}
+              onClick={() => setExpanded(open ? null : key)}
+              className="flex min-h-11 min-w-0 items-center text-left"
+            >
+              <h3 title={course.title} className={`break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
+              <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
+            </button>
+            {requirement && <span className="rounded-full bg-base-200 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-base-content/80">{requirement}</span>}
+            {passed && <span className="chip shadow-none" title={`你已通過「${passed}」`}>已修過</span>}
+            <CourseTags course={course} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {!scheduled && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2"
+                aria-label={`加入候選：${course.title}`}
+                aria-pressed={candidate}
+                title={candidate ? '已在候選，再按一次移出' : '收藏到候選'}
+                onClick={() => onCandidate(course)}
+              >
+                <Heart className={`size-5 ${candidate ? 'fill-coral-ink text-coral-ink' : 'text-base-content/60'}`} aria-hidden="true" />
+              </button>
+            )}
+            {scheduled ? (
+              <button type="button" className="btn btn-sm min-h-11 gap-1 px-3" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
+                <Minus className="size-4" aria-hidden="true" />
+                移出
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`btn btn-sm min-h-11 gap-1 px-3 ${clashing ? '' : 'btn-primary'}`}
+                aria-label={`加入課表：${course.title}`}
+                title={clashing ? `會與${quoteTitles(clashes)}衝堂` : undefined}
+                onClick={() => { onAdd(course); fold(false); }}
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                加入
+              </button>
+            )}
+          </div>
+        </div>
+        <p data-testid="card-summary" title={summary} className="tabular mt-0.5 truncate text-xs leading-snug text-base-content/75">
+          {summary}
+        </p>
+        {(offering || clashing) && (
+          <div className="mt-0.5 space-y-0.5">
+            {offering && (
+              <p title={offering} className="line-clamp-1 text-xs leading-snug text-base-content/75">
+                {offering}
+              </p>
+            )}
+            {clashing && (
+              <p className="flex items-center gap-1 text-xs font-bold leading-snug text-coral-ink">
+                <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>與{quoteTitles(clashes)}衝堂</span>
+              </p>
+            )}
+          </div>
+        )}
+        {open && <CourseDetails course={course} id={detailsId} />}
+      </article>
+    );
+  };
 
   return (
-    // 依這個面板自己的寬度（不是整個視窗）決定要不要排成表格：放在右邊較窄的欄位時改成一張張卡片。
+    // 桌機採用專為右側工作欄設計的緊湊白卡，手機則維持核可的兩行精簡列。
     <div className="@container flex h-full min-h-0 flex-col gap-2">
       <div className="flex flex-wrap items-center justify-center gap-3 py-0.5 @4xl:py-4">
         {onQuery && (
@@ -480,7 +701,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             {phone && (results.length > 0 || clashCount > 0) && (
               // 手機：一行細的計數（對照圖）；會衝堂的課用上面的「不衝堂」標籤開關，這裡只講有幾門。
               <p data-testid="result-count" className="tabular px-4 py-1 text-xs text-base-content/75">
-                {results.length} 門{clashCount > 0 && !showClashes && <>・另有 <span className="font-bold text-coral-ink">{clashCount}</span> 門會衝堂</>}
+                {results.length} 門{groups.length < results.length && `（${groups.length} 種課名）`}{clashCount > 0 && !showClashes && <>・另有 <span className="font-bold text-coral-ink">{clashCount}</span> 門會衝堂</>}
               </p>
             )}
             {(hiddenCount > 0 || (!phone && clashCount > 0) || (ignorePreferences && hasPreferences)) && (
@@ -511,171 +732,46 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             ) : (
             <>
             <p className="sr-only" aria-live="polite">找到 {results.length} 門</p>
-            <div aria-hidden="true" className={`hidden gap-3 border-b border-base-300 px-4 py-2 text-xs font-bold text-base-content/70 @4xl:grid ${COLUMNS}`}>
-              <span className="pl-2">課程名稱</span><span>教師</span><span>課程編號</span><span>類型</span><span>時間／地點</span><span className="w-32 text-right">收藏・加入</span>
-            </div>
             <ul
               ref={listRef}
               aria-label="搜尋結果"
-              className="relative min-h-0 flex-1 divide-y divide-base-300 overflow-y-auto px-2 max-md:px-0"
+              className={`relative min-h-0 flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300/70 px-0' : 'space-y-1.5 px-2 py-1.5'}`}
               onScroll={(event) => { if (event.currentTarget.scrollTop > 16) fold(false); }}
             >
-              {shown.map((course) => {
-                const key = toScheduleCourse(course).key;
-                const scheduled = scheduledKeys.has(key);
-                const candidate = candidateKeys.has(key);
-                const open = expanded === key;
-                const detailsId = `details-${key.replace(':', '-')}`;
-                const clashes = scheduled ? [] : clashesOf?.(course) ?? [];
-                const clashing = clashes.length > 0;
-                const offering = offeringLine(course);
-                const requirement = requirementLabel(course);
-                const bar = clashing ? 'border-dashed border-coral-ink/50' : course.official.requirementKind === '必修' ? 'border-primary' : 'border-secondary';
-                // 手機：一列一門課、兩行（核可的對照圖）。課名、一行重點（老師・時間・學分＋標籤）、右邊一顆圓的加入鈕；
-                // 開課對象、課號、教室、收藏點開才看。不放左邊色條：課表上的藍條是「你的課」，這裡整排藍條會被誤會。
-                if (phone) {
-                  const passed = passedAs?.(course);
-                  return (
-                    <li key={key}>
-                      <article data-row="compact" data-clash={clashing ? 'true' : undefined} className="bg-base-100 px-4 py-1">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            aria-expanded={open}
-                            aria-controls={detailsId}
-                            onClick={() => setExpanded(open ? null : key)}
-                            className="flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1 text-left"
-                          >
-                            <h3 className={`break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
-                            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-snug text-base-content/75">
-                              {scheduled && <span className="font-bold text-mist-ink">已在課表</span>}
-                              <span className="tabular">{[course.teacher || '教師未定', candidateScheduleSummary(toScheduleCourse(course), DAY_LABELS), formatCredits(course.credits)].filter(Boolean).join('・')}</span>
-                              {requirement && <span className="whitespace-nowrap">{requirement}</span>}
-                              {passed && <span className="chip shadow-none" title={`你已通過「${passed}」`}>已修過</span>}
-                              {course.restrictionText && <span className="chip shadow-none">有限制</span>}
-                              {courseTags(course).map((tag) => <span key={tag} className="chip shadow-none">{tag}</span>)}
-                            </span>
-                            <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
-                          </button>
-                          {scheduled ? (
-                            <button type="button" className="btn btn-circle size-11 min-h-11 shrink-0" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
-                              <Minus className="size-5" aria-hidden="true" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className={`btn btn-circle size-11 min-h-11 shrink-0 ${clashing ? '' : 'btn-primary'}`}
-                              aria-label={`加入課表：${course.title}`}
-                              onClick={() => { onAdd(course); fold(false); }}
-                            >
-                              <Plus className="size-5" aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                        {clashing && (
-                          <p className="flex items-start gap-1 pb-1 text-xs font-bold text-coral-ink">
-                            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                            與{quoteTitles(clashes)}衝堂
-                          </p>
-                        )}
-                        {open && (
-                          <div className="pb-2">
-                            {!scheduled && (
-                              // 名稱由看得到的字開頭（WCAG 2.5.3）；收藏了沒有，看愛心有沒有填滿（aria-pressed）。
-                              <button
-                                type="button"
-                                className={`btn btn-sm min-h-11 gap-1.5 px-3 ${candidate ? 'tab-selected text-mist-ink' : 'btn-ghost -ml-3'}`}
-                                aria-label={`加入候選：${course.title}`}
-                                aria-pressed={candidate}
-                                onClick={() => onCandidate(course)}
-                              >
-                                <Heart className={`size-5 ${candidate ? 'fill-coral-ink text-coral-ink' : 'text-base-content/60'}`} aria-hidden="true" />
-                                加入候選
-                              </button>
-                            )}
-                            <CourseDetails course={course} id={detailsId} withBasics omit={['教師', '學分']} />
-                          </div>
-                        )}
-                      </article>
-                    </li>
-                  );
-                }
+              {shown.map(({ primary, others, groupKey }) => {
+                const primaryKey = toScheduleCourse(primary).key;
+                const groupOpen = expandedGroups.has(groupKey);
+                const othersId = `group-others-${primaryKey.replace(':', '-')}`;
                 return (
-                  <li key={key}>
-                    {/* 左側色條：必修霧藍、其他米杏（與課表方塊同色）；會衝堂的課改成珊瑚虛線並淡化。 */}
-                    <article
-                      data-clash={clashing ? 'true' : undefined}
-                      className={`my-2 border-l-4 pl-3 ${bar}`}
-                    >
-                      <div className={`grid gap-x-3 gap-y-1 @4xl:items-center ${COLUMNS}`}>
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            aria-expanded={open}
-                            aria-controls={detailsId}
-                            onClick={() => setExpanded(open ? null : key)}
-                            className="flex min-h-11 w-full min-w-0 items-center text-left"
+                  <li key={primaryKey}>
+                    {renderCourseCard(primary)}
+                    {others.length > 0 && (
+                      <div className={phone ? 'bg-base-200/40 px-4 pb-1.5' : 'mt-1'}>
+                        <button
+                          type="button"
+                          aria-expanded={groupOpen}
+                          aria-controls={groupOpen ? othersId : undefined}
+                          onClick={() => toggleGroup(groupKey)}
+                          className={`btn btn-ghost btn-sm min-h-11 gap-1 px-3 text-xs font-bold text-mist-ink ${phone ? '' : 'ml-1'}`}
+                        >
+                          <ChevronDown className={`size-4 transition-transform ${groupOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                          {groupOpen ? `收起其餘 ${others.length} 班` : `還有 ${others.length} 個班別`}
+                        </button>
+                        {groupOpen && (
+                          <ul
+                            id={othersId}
+                            aria-label={`${primary.title} 其餘班別`}
+                            className={phone ? 'mt-1 space-y-1 border-l-2 border-primary/40 pl-2' : 'mt-1 space-y-1.5 border-l-2 border-primary/35 pl-3'}
                           >
-                            <h3 title={course.title} className={`break-words text-lg font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
-                            <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
-                          </button>
-                          {offering && <p title={offering} className="line-clamp-2 text-xs leading-snug text-base-content/75">{offering}</p>}
-                          {clashing && (
-                            <p className="mt-0.5 flex items-start gap-1 text-xs font-bold text-coral-ink">
-                              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                              與{quoteTitles(clashes)}衝堂
-                            </p>
-                          )}
-                        </div>
-                        <span className="text-sm font-bold">{course.teacher || '教師未定'}</span>
-                        <span className="tabular text-sm">{course.code}</span>
-                        <span className="flex flex-wrap items-center gap-1 text-sm">
-                          {requirement && <span className="whitespace-nowrap">{requirement}</span>}
-                          {passedAs?.(course) && <span className="chip" title={`你已通過「${passedAs(course)}」`}>已修過</span>}
-                          <CourseTags course={course} />
-                        </span>
-                        <span className="text-sm">
-                          {/* 每段時間一行；時刻不和節次拆開，窄欄位時整段括號換到下一行。 */}
-                          {candidateScheduleSummary(toScheduleCourse(course), DAY_LABELS, undefined, { clock: true }).split('・').map((part) => {
-                            const [codes, clock] = part.split('（');
-                            return <span key={part} className="block">{codes}{clock && <span className="whitespace-nowrap">（{clock}</span>}</span>;
-                          })}
-                          <span className="block text-xs text-base-content/75">{[course.classroom, formatCredits(course.credits)].filter(Boolean).join(' · ')}</span>
-                        </span>
-                        <span className="flex items-center justify-end gap-1.5 @4xl:w-32">
-                          {!scheduled && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2"
-                              aria-label={`加入候選：${course.title}`}
-                              aria-pressed={candidate}
-                              title={candidate ? '已在候選，再按一次移出' : '收藏到候選'}
-                              onClick={() => onCandidate(course)}
-                            >
-                              <Heart className={`size-5 ${candidate ? 'fill-coral-ink text-coral-ink' : 'text-base-content/60'}`} aria-hidden="true" />
-                            </button>
-                          )}
-                          {scheduled ? (
-                            <button type="button" className="btn btn-sm min-h-11 gap-1" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
-                              <Minus className="size-4" aria-hidden="true" />
-                              移出
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className={`btn btn-sm min-h-11 gap-1 ${clashing ? '' : 'btn-primary'}`}
-                              aria-label={`加入課表：${course.title}`}
-                              title={clashing ? `會與${quoteTitles(clashes)}衝堂` : undefined}
-                              onClick={() => { onAdd(course); fold(false); }}
-                            >
-                              <Plus className="size-4" aria-hidden="true" />
-                              加入
-                            </button>
-                          )}
-                        </span>
+                            {others.map((other) => (
+                              <li key={toScheduleCourse(other).key}>
+                                {renderCourseCard(other, true)}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
-                      {open && <CourseDetails course={course} id={detailsId} />}
-                    </article>
+                    )}
                   </li>
                 );
               })}
@@ -685,7 +781,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           </>
         )}
         <div className="mt-auto shrink-0 space-y-1 border-t border-base-300 px-4 py-1.5 text-sm">
-          {results.length > PAGE_SIZES[0]! && (
+          {groups.length > PAGE_SIZES[0]! && (
             <nav aria-label="搜尋結果分頁" className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex items-center gap-1.5 text-xs">
                 <select aria-label="每頁筆數" className="select select-sm min-h-11 w-20" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); resetPaging(); }}>
@@ -694,7 +790,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
                 <span>每頁</span>
               </label>
               <div className="flex items-center gap-1">
-                <span className="tabular mr-1 text-xs">{current * pageSize + 1}–{Math.min(results.length, (current + 1) * pageSize)} / {results.length}</span>
+                <span className="tabular mr-1 text-xs">{current * pageSize + 1}–{Math.min(groups.length, (current + 1) * pageSize)} / {groups.length}</span>
                 <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2" aria-label="上一頁" disabled={current === 0} onClick={() => setPage(current - 1)}>
                   <ChevronLeft className="size-4" aria-hidden="true" />
                 </button>
@@ -707,7 +803,11 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           <div className="flex items-start gap-2">
             <Info className="mt-0.5 size-3.5 shrink-0 text-base-content/70" aria-hidden="true" />
             <p className="min-w-0 flex-1 text-xs leading-relaxed text-base-content/80">本工具僅供排課使用，課程疑義請洽教務處或開課單位，選課結果以學校系統為準。</p>
-            {!phone && results.length > 0 && results.length <= PAGE_SIZES[0]! && <span className="tabular shrink-0 text-xs">{results.length} 門課</span>}
+            {!phone && results.length > 0 && groups.length <= PAGE_SIZES[0]! && (
+              <span className="tabular shrink-0 text-xs">
+                {results.length} 門{groups.length < results.length ? `（${groups.length} 種課名）` : '課'}
+              </span>
+            )}
           </div>
         </div>
       </div>

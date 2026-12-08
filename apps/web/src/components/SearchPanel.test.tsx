@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { rowToCourse, type Course } from '@campusward/engine';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
-import { SearchPanel } from './SearchPanel.tsx';
+import { groupCoursesByTitle, SearchPanel } from './SearchPanel.tsx';
 
 const make = (code: string, overrides: Record<string, unknown> = {}): Course =>
   rowToCourse(officialRow({ subNum: code, ...overrides }), { year: 115, semester: 1 }).course!;
@@ -545,5 +545,158 @@ describe('search results on a phone', () => {
   test('results list is positioned relative so sr-only labels stay clipped inside its scroll container', () => {
     setup('統計學');
     expect(screen.getByRole('list', { name: '搜尋結果' })).toHaveClass('relative');
+  });
+});
+
+// 2026-12-08 點 3a：桌機搜課卡收成 2–3 行（右欄 440px 也不再退化成 6 行直堆）。
+describe('compact desktop card', () => {
+  test('puts the title, tags and both action buttons on the first line, and one summary line below', () => {
+    setup('英文');
+    const card = screen.getByRole('article');
+    const heading = within(card).getByRole('heading');
+    expect(heading).toHaveClass('text-[0.9375rem]', 'font-bold', 'leading-snug');
+    const top = heading.closest('div.flex')!.parentElement!;
+    expect(top).toContainElement(within(card).getByRole('button', { name: '加入候選：英文（一）' }));
+    expect(top).toContainElement(within(card).getByRole('button', { name: '加入課表：英文（一）' }));
+    expect(top).toHaveTextContent('外文通識');
+    expect(top).toHaveTextContent('英語授課');
+    expect(within(card).getByRole('button', { name: '加入課表：英文（一）' })).toHaveClass('min-h-11', 'btn-primary');
+    expect(within(card).getByRole('button', { name: '加入候選：英文（一）' })).toHaveClass('min-h-11', 'min-w-11');
+    expect(card.innerHTML).not.toMatch(/grid-cols/);
+  });
+
+  test('the summary line reads teacher・time with clock・credits・code', () => {
+    setup('統計學');
+    const summary = screen.getByTestId('card-summary');
+    expect(summary).toHaveClass('tabular');
+    expect(summary.textContent).toMatch(/^王合成・週一 234（09:10–12:00）・3 學分・.*900001001$/);
+  });
+
+  test('a clash is one coral line, and the offering group is clamped to one line with the full text as a tooltip', () => {
+    setup('統計專題', { clashesOf: () => ['會計學'] });
+    const card = screen.getByRole('article');
+    expect(card).toHaveTextContent('與「會計學」衝堂');
+    const offering = card.querySelector('.line-clamp-1')!;
+    expect(offering).toHaveTextContent('限本系學生');
+    expect(offering.getAttribute('title')).toContain('限本系學生');
+  });
+
+  test('details still open under the card', async () => {
+    setup('統計專題');
+    await userEvent.setup().click(screen.getByRole('button', { name: /統計專題.*看詳細資料/ }));
+    expect(screen.getByRole('region', { name: '統計專題 詳細資料' })).toBeInTheDocument();
+  });
+});
+
+// 2026-12-08 點 6c：同名課程自動折疊，通識不再被同一課名洗版。
+describe('grouping sections of the same course', () => {
+  const sections = [
+    make('900401001', { subNam: '國文－古典詩選讀', teaNam: '甲老師', subTime: '一34' }),
+    make('900401011', { subNam: '國文－古典詩選讀', teaNam: '乙老師', subTime: '二34' }),
+    make('900401021', { subNam: '國文－古典詩選讀', teaNam: '丙老師', subTime: '三34' }),
+    make('900402001', { subNam: '哲學概論', teaNam: '丁老師', subTime: '四34' }),
+  ];
+  const titles = () => screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent);
+
+  describe('groupCoursesByTitle', () => {
+    test('keeps first-appearance order and puts the other sections under the first one', () => {
+      const groups = groupCoursesByTitle(sections);
+      expect(groups.map(({ primary, others }) => [primary.code, others.map((course) => course.code)])).toEqual([
+        ['900401001', ['900401011', '900401021']],
+        ['900402001', []],
+      ]);
+    });
+
+    test('prefers a section that is not avoided (clash or already on the timetable) as the representative', () => {
+      const groups = groupCoursesByTitle(sections, { avoid: (course) => course.code === '900401001' });
+      expect(groups[0]!.primary.code).toBe('900401011');
+      expect(groups[0]!.others.map((course) => course.code)).toEqual(['900401001', '900401021']);
+    });
+
+    test('keeps the first section when every one is avoided', () => {
+      expect(groupCoursesByTitle(sections, { avoid: () => true })[0]!.primary.code).toBe('900401001');
+    });
+
+    test('folds nothing when asked not to', () => {
+      expect(groupCoursesByTitle(sections, { fold: false })).toHaveLength(4);
+    });
+  });
+
+  test('shows one representative with a toggle for the other sections', async () => {
+    const user = userEvent.setup();
+    setup('國文', { courses: sections });
+    expect(titles()).toEqual(['國文－古典詩選讀']);
+    const toggle = screen.getByRole('button', { name: '還有 2 個班別' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveClass('min-h-11');
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: '收起其餘 2 班' })).toHaveAttribute('aria-expanded', 'true');
+    expect(titles()).toEqual(['國文－古典詩選讀', '國文－古典詩選讀', '國文－古典詩選讀']);
+    expect(screen.getAllByRole('article').map((item) => item.textContent).join('|')).toMatch(/甲老師.*乙老師.*丙老師/);
+    await user.click(screen.getByRole('button', { name: '收起其餘 2 班' }));
+    expect(titles()).toEqual(['國文－古典詩選讀']);
+  });
+
+  test('every expanded section can still be added, hearted or opened', async () => {
+    const user = userEvent.setup();
+    const props = setup('國文', { courses: sections });
+    await user.click(screen.getByRole('button', { name: '還有 2 個班別' }));
+    const [, second] = screen.getAllByRole('article');
+    await user.click(within(second!).getByRole('button', { name: '加入課表：國文－古典詩選讀' }));
+    expect(props.onAdd).toHaveBeenCalledWith(sections[1]);
+    await user.click(within(second!).getByRole('button', { name: '加入候選：國文－古典詩選讀' }));
+    expect(props.onCandidate).toHaveBeenCalledWith(sections[1]);
+  });
+
+  test('a section that does not clash represents the group', () => {
+    setup('國文', { courses: sections, clashesOf: (course) => (course.code === '900401001' ? ['會計學'] : []) });
+    const [first] = screen.getAllByRole('article');
+    expect(first).toHaveTextContent('乙老師');
+    expect(screen.getByRole('button', { name: '還有 1 個班別' })).toBeInTheDocument();
+  });
+
+  test('a pure course-number search lists the exact section without folding', () => {
+    setup('900401011', { courses: sections });
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /個班別/ })).toBeNull();
+  });
+
+  test('a title with only one section shows no toggle', () => {
+    setup('哲學', { courses: sections });
+    expect(screen.queryByRole('button', { name: /個班別/ })).toBeNull();
+  });
+
+  test('pages by distinct titles, 25 per page, and the pager counts titles', async () => {
+    const user = userEvent.setup();
+    const many = [
+      ...Array.from({ length: 5 }, (_, index) => make(`9005${index}1001`, { subNam: '通識甲', teaNam: `師${index}`, subTime: '一34', lmtKind: '人文通識', subGde: '教務處通識教育中心', subKind: '' })),
+      ...Array.from({ length: 30 }, (_, index) => make(`9006${String(index).padStart(2, '0')}001`, { subNam: `通識課${index}`, lmtKind: '人文通識', subGde: '教務處通識教育中心', subKind: '' })),
+    ];
+    setup('通識', { courses: many });
+    expect(screen.getAllByRole('article')).toHaveLength(25);
+    expect(screen.getByText('1–25 / 31')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '下一頁' }));
+    expect(screen.getAllByRole('article')).toHaveLength(6);
+  });
+
+  test('on a phone the toggle is there too, and the count keeps the 門 prefix and mentions the titles', async () => {
+    const { phoneScreen } = await import('../test/phoneScreen.ts');
+    const restore = phoneScreen();
+    try {
+      setup('國文', { courses: sections });
+      expect(screen.getByRole('button', { name: '還有 2 個班別' })).toHaveClass('min-h-11');
+      expect(screen.getByTestId('result-count')).toHaveTextContent(/^3 門（1 種課名）/);
+    } finally {
+      restore();
+    }
+  });
+
+  test('clashing courses are grouped on their own, after the ones that fit', async () => {
+    const user = userEvent.setup();
+    setup('國文', { courses: sections, clashesOf: (course) => (course.code === '900401011' ? ['會計學'] : []) });
+    expect(screen.getByRole('button', { name: '還有 1 個班別' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '另有 1 門會衝堂（展開）' }));
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getAllByRole('article')[1]).toHaveAttribute('data-clash', 'true');
   });
 });
