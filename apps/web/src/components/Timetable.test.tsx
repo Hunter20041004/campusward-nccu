@@ -246,32 +246,46 @@ describe('free stretches in the agenda', () => {
   });
 });
 
-test('shows the empty state with the three quick-start choices', async () => {
-  const user = userEvent.setup();
-  const onFocusClass = vi.fn();
-  const onOpenAi = vi.fn();
-  const onStartSearch = vi.fn();
-  render(
-    <Timetable
-      entries={[]}
-      conflicts={[]}
-      newKeys={new Set()}
-      onFocusClass={onFocusClass}
-      onOpenAi={onOpenAi}
-      onStartSearch={onStartSearch}
-      onToggleLock={vi.fn()}
-      onStatus={vi.fn()}
-      onAttendance={vi.fn()}
-      onRemove={vi.fn()}
-    />,
-  );
-  const start = screen.getByRole('group', { name: '快速開始' });
-  await user.click(within(start).getByRole('button', { name: '設系級排必修' }));
-  expect(onFocusClass).toHaveBeenCalledTimes(1);
-  await user.click(within(start).getByRole('button', { name: '問小山・玩示範' }));
-  expect(onOpenAi).toHaveBeenCalledTimes(1);
-  await user.click(within(start).getByRole('button', { name: '直接搜課' }));
-  expect(onStartSearch).toHaveBeenCalledTimes(1);
+// 2026-12-13 使用者核可：桌機的系級鈕、右側小山與搜課框都已在畫面上，空課表只留一行提示，不再重複三個起點。
+test('on a desktop an empty timetable shows one line of hint, without repeating the quick-start buttons', () => {
+  render(<Timetable entries={[]} conflicts={[]} newKeys={new Set()} onFocusClass={vi.fn()} onOpenAi={vi.fn()} onStartSearch={vi.fn()} onFindSlot={vi.fn()} onToggleLock={vi.fn()} onStatus={vi.fn()} onAttendance={vi.fn()} onRemove={vi.fn()} />);
+  expect(screen.queryByRole('group', { name: '快速開始' })).toBeNull();
+  for (const name of ['設系級排必修', '問小山・玩示範', '直接搜課']) expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(screen.getByText(/還沒有排任何課/)).toHaveTextContent('還沒有排任何課：在右邊搜課，或點空格找那段時間排得進去的課。');
+});
+
+test('on a phone the empty state keeps the three quick-start choices', async () => {
+  const { phoneScreen } = await import('../test/phoneScreen.ts');
+  const restorePhone = phoneScreen();
+  try {
+    const user = userEvent.setup();
+    const onFocusClass = vi.fn();
+    const onOpenAi = vi.fn();
+    const onStartSearch = vi.fn();
+    render(
+      <Timetable
+        entries={[]}
+        conflicts={[]}
+        newKeys={new Set()}
+        onFocusClass={onFocusClass}
+        onOpenAi={onOpenAi}
+        onStartSearch={onStartSearch}
+        onToggleLock={vi.fn()}
+        onStatus={vi.fn()}
+        onAttendance={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+    const start = screen.getByRole('group', { name: '快速開始' });
+    await user.click(within(start).getByRole('button', { name: '設系級排必修' }));
+    expect(onFocusClass).toHaveBeenCalledTimes(1);
+    await user.click(within(start).getByRole('button', { name: '問小山・玩示範' }));
+    expect(onOpenAi).toHaveBeenCalledTimes(1);
+    await user.click(within(start).getByRole('button', { name: '直接搜課' }));
+    expect(onStartSearch).toHaveBeenCalledTimes(1);
+  } finally {
+    restorePhone();
+  }
 });
 
 // 易用性審查第 3 名（2026-11-01）：空課表照樣畫格子，第一門課之前就能點空堂找課；上方為三選一快速開始條。
@@ -281,7 +295,7 @@ test('an empty timetable still draws the grid, so a free cell can be clicked bef
   const grid = screen.getByRole('group', { name: '每週課表' });
   await userEvent.setup().click(within(grid).getByRole('button', { name: '找週一 D 節的課' }));
   expect(onFindSlot).toHaveBeenCalledWith(1, 'D');
-  expect(screen.getByText(/點空格找課/)).toBeInTheDocument();
+  expect(screen.getByText(/點空格找那段時間排得進去的課/)).toBeInTheDocument();
   // 手機預設的行程檢視在沒有課時是空的：直接顯示方格，不用先切換。
   expect(screen.queryByRole('group', { name: '課表檢視' })).toBeNull();
 });

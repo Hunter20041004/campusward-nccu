@@ -324,7 +324,7 @@ for (const viewport of ['desktop', 'mobile'] as const) {
       } else {
         await page.getByRole('status', { name: '最近的修改' }).getByRole('button', { name: '復原' }).click();
       }
-      await expect(page.getByRole('button', { name: '直接搜課' })).toBeVisible();
+      await expect(page.getByText(/還沒有排任何課/)).toBeVisible();
     });
 
     // 2026-11-18 使用者核可：AI 的修改到下一次改課表前都能復原。照一般人的順序（讀回覆 → 看課表 → 回來按復原）早就超過 15 秒。
@@ -356,7 +356,7 @@ for (const viewport of ['desktop', 'mobile'] as const) {
         await page.getByRole('button', { name: '關閉小山' }).click();
         await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表' }).click();
       }
-      await expect(page.getByRole('button', { name: '直接搜課' })).toBeVisible();
+      await expect(page.getByText(/還沒有排任何課/)).toBeVisible();
     });
   });
 }
@@ -364,14 +364,13 @@ for (const viewport of ['desktop', 'mobile'] as const) {
 test.describe('usage guide and quick start', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop only');
 
-  test('does not block the first visit, shows three quick-start choices, fits periods 1–8 on 1280x800, and opens guide from the help button', async ({ page }) => {
+  // 2026-12-13 使用者核可：桌機空課表只留一行提示，系級、小山、搜課都從畫面上原本的位置進入。
+  test('does not block the first visit, shows a one-line empty hint instead of repeated quick-start buttons, fits periods 1–8 on 1280x800, and opens guide from the help button', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('banner')).toContainText('115-1');
     await expect(page.getByRole('dialog')).toBeHidden();
-    const start = page.getByRole('group', { name: '快速開始' });
-    await expect(start.getByRole('button', { name: '設系級排必修' })).toBeVisible();
-    await expect(start.getByRole('button', { name: '問小山・玩示範' })).toBeVisible();
-    await expect(start.getByRole('button', { name: '直接搜課' })).toBeVisible();
+    await expect(page.getByRole('group', { name: '快速開始' })).toHaveCount(0);
+    await expect(page.getByText(/還沒有排任何課/)).toContainText('在右邊搜課');
 
     // 1280×800 首屏量化驗收：課表起點 y <= 210px，1–8 節（含 C、D）共 10 列完整落在 800px 首屏內。
     const gridBox = (await page.getByRole('group', { name: '每週課表' }).boundingBox())!;
@@ -392,20 +391,19 @@ test.describe('usage guide and quick start', () => {
     }));
     expect(await page.locator('[data-period]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-period')))).toEqual(['1', '2', '3', '4', 'C', 'D', '5', '6', '7', '8']);
     expect(clippedPeriods).toEqual([]);
-    await start.getByRole('button', { name: '設系級排必修' }).click();
+    await page.getByRole('button', { name: /^系級設定/ }).click();
     const classInput = page.getByRole('combobox', { name: '系級' });
-    await expect(classInput).toBeFocused();
+    await expect(classInput).toBeVisible();
     const className = await page.locator('#class-options option').first().getAttribute('value');
     await classInput.fill(className!);
     await page.getByRole('button', { name: /^系級設定/ }).click();
     await expect(classInput).toBeHidden();
     const lastPeriod = await page.locator('[data-period="8"]').boundingBox();
     expect(lastPeriod!.y + lastPeriod!.height).toBeLessThanOrEqual(800);
-    await start.getByRole('button', { name: '問小山・玩示範' }).click();
+    await page.getByRole('navigation', { name: '工具' }).getByRole('button', { name: '小山', exact: true }).click();
     await expect(page.getByRole('region', { name: '小山', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '關閉小山' }).click();
-    await start.getByRole('button', { name: '直接搜課' }).click();
-    await expect(page.getByRole('searchbox', { name: '搜課' })).toBeFocused();
+    await expect(page.getByRole('searchbox', { name: '搜課' })).toBeVisible();
     await expectNoAxeViolations(page);
     await page.getByRole('button', { name: '使用導覽' }).click();
     const guide = page.getByRole('dialog');

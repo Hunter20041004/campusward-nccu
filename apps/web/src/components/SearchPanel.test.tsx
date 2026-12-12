@@ -169,6 +169,28 @@ describe('finding the right section', () => {
     expect(item).toHaveTextContent('經濟系 必修');
   });
 
+  // 2026-12-13 使用者核可：桌機搜課卡不重複系名，例如「經濟系 必修」後面不再接一次「經濟系」。
+  test('does not repeat the department when the offering group is just the department that requires it', () => {
+    panel('經濟學');
+    const item = screen.getAllByRole('article').find((article) => within(article).getByRole('heading').textContent === '經濟學')!;
+    expect(item).toHaveTextContent('經濟系 必修');
+    expect(item.textContent!.split('經濟系').length - 1).toBe(1);
+  });
+
+  test('keeps the offering group when it adds a grade or a restriction the requirement label does not say', () => {
+    panel('個體經濟學');
+    expect(screen.getByRole('article')).toHaveTextContent('經濟二・經濟系、地政系學生優先');
+  });
+
+  // 2026-12-13：搜課卡裡的屬性標籤不加陰影，減少一頁同時凸起的東西（手機搜課列原本就不加）。
+  test('attribute chips inside a desktop result card are flat', () => {
+    panel('經濟學');
+    const item = screen.getAllByRole('article').find((article) => within(article).getByRole('heading').textContent === '經濟學')!;
+    const chip = within(item).getByText('英語授課');
+    expect(chip.className).toMatch(/(^| )chip( |$)/);
+    expect(chip.className).toMatch(/(^| )shadow-none( |$)/);
+  });
+
   test('shows clock times next to the NCCU periods', () => {
     panel('個體經濟學');
     expect(screen.getByRole('article')).toHaveTextContent('週一 D56（13:10–16:00）');

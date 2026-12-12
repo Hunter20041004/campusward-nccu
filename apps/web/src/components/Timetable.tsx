@@ -250,8 +250,18 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   );
 }
 
-/** 空課表內的三選一起點條：不擋住下方互動空格課表，進站就能直接開玩。 */
+/**
+ * 空課表的起點。手機：三選一起點條（系級與小山收在別處）。
+ * 桌機（2026-12-13 使用者核可）：系級鈕、右側小山與搜課框都已在畫面上，只留一行提示，不重複三顆按鈕。
+ */
 function EmptyHint({ onStartSearch, onFocusClass, onOpenAi, canFindSlot, phone = false, agenda = false }: Pick<TimetableProps, 'onStartSearch' | 'onFocusClass' | 'onOpenAi'> & { canFindSlot: boolean; phone?: boolean; agenda?: boolean }) {
+  if (!phone) {
+    return (
+      <p className="px-1 py-1 text-sm text-base-content/80">
+        {canFindSlot ? '還沒有排任何課：在右邊搜課，或點空格找那段時間排得進去的課。' : '還沒有排任何課：在右邊搜課。'}
+      </p>
+    );
+  }
   return (
     <div
       role="group"
@@ -259,9 +269,7 @@ function EmptyHint({ onStartSearch, onFocusClass, onOpenAi, canFindSlot, phone =
       className="well flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl px-2.5 py-0 text-xs max-md:mx-3 max-md:mt-2 max-md:mb-1"
     >
       <p className="font-semibold text-base-content/80">
-        {phone
-          ? (agenda ? '還沒有排任何課，快速開始或按下方「找課」：' : canFindSlot ? '還沒有排任何課，快速開始或點空格找課：' : '還沒有排任何課，快速開始：')
-          : canFindSlot ? '快速開始（也可點空格找課）：' : '快速開始：'}
+        {agenda ? '還沒有排任何課，快速開始或按下方「找課」：' : canFindSlot ? '還沒有排任何課，快速開始或點空格找課：' : '還沒有排任何課，快速開始：'}
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
         {onFocusClass && (
@@ -276,7 +284,7 @@ function EmptyHint({ onStartSearch, onFocusClass, onOpenAi, canFindSlot, phone =
             問小山・玩示範
           </button>
         )}
-        <button type="button" className={`btn btn-sm min-h-11 gap-1 px-2.5 text-xs ${phone ? '' : 'btn-primary'}`} onClick={onStartSearch}>
+        <button type="button" className="btn btn-sm min-h-11 gap-1 px-2.5 text-xs" onClick={onStartSearch}>
           <Search className="size-3.5" aria-hidden="true" />
           直接搜課
         </button>

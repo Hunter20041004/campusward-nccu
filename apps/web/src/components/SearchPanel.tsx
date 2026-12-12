@@ -364,8 +364,9 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     const detailsId = `details-${key.replace(':', '-')}`;
     const clashes = scheduled ? [] : clashesOf?.(course) ?? [];
     const clashing = clashes.length > 0;
-    const offering = offeringLine(course);
     const requirement = requirementLabel(course);
+    // 開課班級只是「誰的必修」那幾個系時不再寫一次（2026-12-13），有年級或限制說明才保留。
+    const offering = offeringLine(course, requirement);
     const passed = passedAs?.(course);
     const bar = clashing ? 'border-dashed border-coral-ink/50' : course.official.requirementKind === '必修' ? 'border-primary' : 'border-secondary';
 
@@ -508,8 +509,8 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs leading-snug">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
           {requirement && <span className="shrink-0 whitespace-nowrap text-base-content/75">{requirement}</span>}
-          {passed && <span className="chip shrink-0" title={`你已通過「${passed}」`}>已修過</span>}
-          {courseTags(course).map((tag) => <span key={tag} className="chip shrink-0">{tag}</span>)}
+          {passed && <span className="chip shrink-0 shadow-none" title={`你已通過「${passed}」`}>已修過</span>}
+          {courseTags(course).map((tag) => <span key={tag} className="chip shrink-0 shadow-none">{tag}</span>)}
           {clashing ? (
             <p title={`與${quoteTitles(clashes)}衝堂`} className="flex min-w-0 items-center gap-1 font-bold text-coral-ink">
               <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">與{quoteTitles(clashes)}衝堂</span>

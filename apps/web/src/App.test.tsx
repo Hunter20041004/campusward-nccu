@@ -69,27 +69,28 @@ describe('app shell', () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog()} storage={memoryStorage()} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '快速開始' })).toBeInTheDocument();
+    expect(screen.getByText(/還沒有排任何課/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '使用導覽' }));
     expect(screen.getByRole('heading', { name: '搜課與多條件搜尋' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: '圖例' }));
     expect(screen.getByRole('tabpanel', { name: '圖例' })).toBeInTheDocument();
   });
 
-  test('offers three quick-start choices when the timetable is empty; importing lives in 匯出與資料', async () => {
+  // 2026-12-13 使用者核可：桌機的系級鈕、右側小山與搜課框都在畫面上，空課表只留一行提示，不重複三個起點。
+  test('on a desktop the empty timetable is one line of hint; class, 小山 and search are reached from where they already are; importing lives in 匯出與資料', async () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog()} storage={memoryStorage()} />);
     await screen.findByText('115-1');
-    const start = screen.getByRole('group', { name: '快速開始' });
-    expect(within(start).getByRole('button', { name: '設系級排必修' })).toBeInTheDocument();
-    expect(within(start).getByRole('button', { name: '問小山・玩示範' })).toBeInTheDocument();
-    expect(within(start).getByRole('button', { name: '直接搜課' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '快速開始' })).toBeNull();
+    expect(screen.getByText(/還沒有排任何課/)).toHaveTextContent('在右邊搜課');
+    expect(screen.getByRole('searchbox', { name: '搜課' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '匯入舊站資料' })).toBeNull();
-    await user.click(within(start).getByRole('button', { name: '設系級排必修' }));
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '系級' })).toHaveFocus());
-    await user.click(within(start).getByRole('button', { name: '問小山・玩示範' }));
+    await user.click(screen.getByRole('button', { name: /^系級設定/ }));
+    expect(screen.getByRole('combobox', { name: '系級' })).toBeInTheDocument();
+    const rail = screen.getByRole('navigation', { name: '工具' });
+    await user.click(within(rail).getByRole('button', { name: '小山' }));
     expect(screen.getByRole('region', { name: '小山' })).toBeInTheDocument();
-    await user.click(within(screen.getByRole('navigation', { name: '工具' })).getByRole('button', { name: '匯出與資料' }));
+    await user.click(within(rail).getByRole('button', { name: '匯出與資料' }));
     expect(shown(screen.getAllByLabelText('匯入資料'))).toBeInTheDocument();
   });
 
@@ -102,11 +103,25 @@ describe('app shell', () => {
     expect(document.querySelector('[data-mobile-view="search"]')).toBeInTheDocument();
   });
 
-  test('starting from search focuses the search box', async () => {
-    const user = userEvent.setup();
-    render(<App catalog={fakeCatalog()} storage={memoryStorage()} guide={false} />);
-    await user.click(screen.getByRole('button', { name: '直接搜課' }));
-    await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜課' })).toHaveFocus());
+  test('on a phone the three quick-start choices open the class settings, 小山 and a focused search box', async () => {
+    const { phoneScreen } = await import('./test/phoneScreen.ts');
+    const restorePhone = phoneScreen();
+    try {
+      const user = userEvent.setup();
+      render(<App catalog={fakeCatalog()} storage={memoryStorage()} guide={false} />);
+      await screen.findByText('115-1');
+      const start = () => screen.getByRole('group', { name: '快速開始' });
+      await user.click(within(start()).getByRole('button', { name: '設系級排必修' }));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: '系級' })).toHaveFocus());
+      await user.click(document.querySelector<HTMLElement>('[data-sheet-backdrop]')!);
+      await user.click(within(start()).getByRole('button', { name: '問小山・玩示範' }));
+      expect(screen.getByRole('region', { name: '小山' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '關閉小山' }));
+      await user.click(within(start()).getByRole('button', { name: '直接搜課' }));
+      await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜課' })).toHaveFocus());
+    } finally {
+      restorePhone();
+    }
   });
 });
 
