@@ -67,7 +67,7 @@ const DEMO_SCENARIOS = [
   { id: 'clash', label: '試試衝堂攔截', note: '模擬 AI 誤排衝堂課，看確定性規則當場擋下', primary: false },
   { id: 'batch', label: '試試一次補 2 門', note: '一次排入兩門不衝堂課，體驗多門修改與復原', primary: false },
 ] as const;
-const cardAction = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-base-300/90 bg-base-100 px-3 py-1.5 text-xs font-semibold text-base-content shadow-2xs transition-colors hover:bg-base-200/70 disabled:cursor-not-allowed disabled:opacity-55';
+const cardAction = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-base-300/90 bg-base-100 px-3 py-1.5 text-xs font-semibold text-base-content shadow-[var(--shadow-material-raised)] transition-colors hover:bg-base-200/70 disabled:cursor-not-allowed disabled:opacity-55';
 const demoBadge = 'mr-1.5 inline-flex items-center rounded-full border border-accent/45 bg-mint-wash px-2 py-0.5 text-xs font-medium text-base-content';
 
 /**
@@ -313,7 +313,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   const setupCard = (
     <div className="flex items-start gap-2.5">
       <Xiaoshan size={32} mood="idle" />
-      <div className="min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-xs">
+      <div className="min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-[var(--shadow-material-raised)]">
         {!accepted ? (
           <>
             <p className="font-medium">用 AI 之前先確認一下：</p>
@@ -385,7 +385,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     return (
       <div key={message.id} className="flex items-start gap-2.5">
         <Xiaoshan size={32} mood={outcome.kind === 'rejected' ? 'worried' : outcome.kind === 'applied' ? 'happy' : 'idle'} />
-        <div className="min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-xs">
+        <div className="min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-[var(--shadow-material-raised)]">
           {outcome.kind === 'applied' && (
             <p className="font-medium">
               {outcome.demo && <span className={demoBadge}>示範</span>}
@@ -485,7 +485,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               <div className="relative overflow-hidden rounded-2xl border border-base-300/80 bg-base-200/55 p-3">
                 <div className="flex items-start gap-2.5">
                   <Xiaoshan size={32} mood={briefing.mood} />
-                  <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-xs">
+                  <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 shadow-[var(--shadow-material-raised)]">
                     <p className="font-bold text-base-content">嗨！幫你看了一下課表：</p>
                     <ul className="mt-1 space-y-0.5 text-base-content/85">{briefing.lines.map((line) => <li key={line}>{line}</li>)}</ul>
                   </div>
@@ -520,7 +520,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                   </div>
                   <ul className="space-y-2">
                     {DEMO_SCENARIOS.map(({ id, label, note, primary }) => (
-                      <li key={id} className="flex items-center justify-between gap-3 rounded-2xl border border-base-300/80 bg-base-100 px-3 py-2 shadow-2xs">
+                      <li key={id} className="flex items-center justify-between gap-3 rounded-2xl border border-base-300/80 bg-base-100 px-3 py-2 shadow-[var(--shadow-material-raised)]">
                         <p className="min-w-0 flex-1 text-xs leading-relaxed text-base-content/80">{note}</p>
                         <button
                           type="button"

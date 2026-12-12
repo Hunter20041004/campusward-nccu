@@ -449,12 +449,12 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
       course.code,
     ].filter(Boolean).join('・');
 
-    // 桌機：專為右側工作欄設計的 2–3 行緊湊白卡，左側色條區分必修霧藍／其他米杏／衝堂珊瑚虛線。
+    // 桌機：專為右側工作欄設計的 2–3 行緊湊卡片，左側色條區分必修霧藍／其他米杏／衝堂珊瑚虛線。
     return (
       <article
           data-course-key={key}
         data-clash={clashing ? 'true' : undefined}
-        className={`rounded-xl border border-base-300/80 border-l-4 px-3 py-1 shadow-xs ${bar} ${nested ? 'bg-white/90' : 'bg-white'}`}
+        className={`rounded-xl border border-base-300/80 border-l-4 px-3 py-1 shadow-[var(--shadow-material-raised)] ${bar} ${nested ? 'bg-base-100/90' : 'bg-base-100'}`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1">
@@ -524,7 +524,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   };
 
   return (
-    // 桌機採用專為右側工作欄設計的緊湊白卡，手機則維持核可的兩行精簡列。
+    // 桌機採用專為右側工作欄設計的緊湊卡片，手機則維持核可的兩行精簡列。
     <div className="@container flex h-full min-h-0 flex-col gap-2">
       <div className="flex flex-wrap items-center justify-center gap-3 py-0.5 @4xl:py-4">
         {onQuery && (

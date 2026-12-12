@@ -45,7 +45,7 @@ export function CandidatesPanel({ candidates, catalog, scheduledKeys, clashesOf,
               const clashing = clashes.length > 0;
               const title = course?.title ?? key;
               return (
-                <li key={key} className={`rounded-2xl border bg-base-100 p-3 shadow-2xs ${clashing ? 'border-coral-ink/40' : 'border-base-300/80'}`}>
+                <li key={key} className={`rounded-2xl border bg-base-100 p-3 shadow-[var(--shadow-material-raised)] ${clashing ? 'border-coral-ink/40' : 'border-base-300/80'}`}>
                   <article
                     data-clash={clashing ? 'true' : undefined}
                     className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-l-4 py-0.5 pl-3 ${clashing ? 'border-dashed border-coral-ink/60' : scheduled ? 'border-primary' : 'border-secondary'}`}

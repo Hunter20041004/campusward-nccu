@@ -420,7 +420,7 @@ test.describe('usage guide and quick start', () => {
   });
 });
 
-// 逐頁檢查每個選單、輸入框、按鈕都採用現代極簡白卡樣式（圓角與清爽邊框）。
+// 逐頁檢查每個選單、輸入框、按鈕都採用一致的卡片樣式（圓角與邊框）。
 test.describe('minimalist card style on every page', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop only');
 
@@ -1153,4 +1153,42 @@ test('a long undo message stays inside the timetable at tablet and desktop width
     expect(pill.x).toBeGreaterThanOrEqual(left.x);
     expect(pill.x + pill.width).toBeLessThanOrEqual(left.x + left.width);
   }
+});
+
+test('matte relief keeps raised controls, inset fields and dimensional course blocks', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop material samples; shared controls are exercised by the mobile flows');
+  await page.goto('/');
+  await expect(page.getByRole('banner')).toContainText('115-1');
+  const panel = page.locator('section[aria-labelledby="timetable-title"]');
+  expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('255, 255, 255');
+  const searchField = page.getByRole('searchbox', { name: '搜課' }).locator('..');
+  expect(await searchField.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  const settings = page.getByRole('button', { name: /^系級設定/ });
+  const raisedShadow = await settings.evaluate((element) => getComputedStyle(element).boxShadow);
+  expect(raisedShadow).toContain('255, 255, 255');
+  expect(raisedShadow).not.toContain('inset');
+  await settings.hover();
+  await page.mouse.down();
+  await expect.poll(() => settings.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  await page.mouse.up();
+  await settings.click();
+  await page.getByRole('searchbox', { name: '搜課' }).fill('統計學');
+  const card = page.getByRole('article');
+  expect(await card.evaluate((element) => getComputedStyle(element).borderLeftWidth)).toBe('4px');
+  await addCourse(page, '統計學');
+  const course = page.getByRole('group', { name: '每週課表' }).getByRole('button', { name: /統計學/ });
+  expect(await course.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  await expectNoAxeViolations(page);
+});
+
+
+test('phone agenda courses retain the restored dimensional material', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone agenda only');
+  await page.goto('/');
+  await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '搜課', exact: true }).click();
+  await addCourse(page, '統計學');
+  await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表', exact: true }).click();
+  const course = page.getByRole('button', { name: /統計學.*234/ }).first();
+  expect(await course.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  await expectNoAxeViolations(page);
 });

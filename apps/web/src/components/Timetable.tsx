@@ -488,7 +488,7 @@ export function Timetable(props: TimetableProps) {
                           type="button"
                           data-agenda="class"
                           onClick={() => setSelected(agendaItem.courseKey)}
-                          className={`flex min-h-14 w-full items-center gap-3 rounded-xl py-2 pr-3 pl-3 text-left ${isConflict ? 'course-conflict' : 'border-l-4 border-primary bg-base-100 shadow-[0_1px_2px_rgb(0_0_0/0.08)]'}`}
+                          className={`flex min-h-14 w-full items-center gap-3 rounded-xl py-2 pr-3 pl-3 text-left ${isConflict ? 'course-conflict' : 'border-l-4 border-primary bg-base-100 shadow-[var(--shadow-material-course)]'}`}
                         >
                           <span className="tabular w-11 shrink-0 text-xs leading-snug text-base-content/75"><span className="block">{formatClock(agendaItem.start)}</span><span className="block">{formatClock(agendaItem.end)}</span></span>
                           <span className="min-w-0 flex-1">

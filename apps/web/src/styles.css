@@ -4,19 +4,19 @@
   themes: false;
 }
 
-/* 現代極簡白卡視覺系統：保留霧藍＋米杏配色與小山造型，改以純白卡片、細邊框與克制陰影分層。
+/* 霧面柔浮雕：保留新版版面，恢復凸起按鈕、凹陷輸入與有厚度的課塊；大面板陰影比原版收斂。
    所有文字與互動元件對比以 WCAG 2.2 AA（>= 4.5:1）為準。 */
 @plugin "daisyui/theme" {
   name: "campusward";
   default: true;
   color-scheme: light;
-  --color-base-100: oklch(1 0 0);
-  --color-base-200: oklch(0.968 0.004 260);
-  --color-base-300: oklch(0.90 0.006 260);
+  --color-base-100: oklch(0.955 0 0);
+  --color-base-200: oklch(0.935 0 0);
+  --color-base-300: oklch(0.86 0 0);
   --color-base-content: oklch(0.26 0.01 260);
-  --color-primary: oklch(0.50 0.095 263);
-  --color-primary-content: oklch(1 0 0);
-  --color-secondary: oklch(0.92 0.024 77);
+  --color-primary: oklch(0.626 0.072 263);
+  --color-primary-content: oklch(0.18 0.035 263);
+  --color-secondary: oklch(0.822 0.025 77);
   --color-secondary-content: oklch(0.28 0.035 70);
   --color-accent: oklch(0.79 0.085 185);
   --color-accent-content: oklch(0.24 0.05 185);
@@ -46,7 +46,7 @@
   --color-coral-ink: oklch(0.50 0.15 22);
   --color-mist-ink: oklch(0.45 0.08 263);
   --color-mint-wash: oklch(0.945 0.022 185);
-  --color-apricot: oklch(0.92 0.024 77);
+  --color-apricot: oklch(0.822 0.025 77);
 }
 
 @layer base {
@@ -79,38 +79,38 @@
   }
 }
 
-/* 清爽白卡分層：主卡片純白微影、內嵌區極淡冷灰細框、浮起元件輕盈細緻。 */
+/* 霧面表面以同系淺灰與柔和高光建立凸凹層次，不改變排版尺寸。 */
 @utility relief {
   background: var(--color-base-100);
-  border: 1px solid oklch(0.91 0.006 260);
+  border: 1px solid rgb(255 255 255 / 0.55);
   border-radius: 1rem;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 28px -12px rgb(15 23 42 / 0.07);
+  box-shadow: var(--shadow-material-surface);
 }
 
 @utility well {
-  background: oklch(0.976 0.004 260);
-  border: 1px solid oklch(0.918 0.006 260);
+  background: var(--color-base-100);
+  border: 1px solid rgb(31 40 58 / 0.06);
   border-radius: 1rem;
-  box-shadow: none;
+  box-shadow: var(--shadow-material-inset);
 }
 
 @utility raised {
   background: var(--color-base-100);
-  border: 1px solid oklch(0.91 0.006 260);
-  box-shadow: 0 1px 3px rgb(15 23 42 / 0.06);
+  border: 1px solid rgb(255 255 255 / 0.55);
+  box-shadow: var(--shadow-material-raised);
 }
 
 @utility crater {
   background: var(--color-base-100);
   border: 1px solid oklch(0.86 0.008 260);
-  box-shadow: none;
+  box-shadow: var(--shadow-material-inset);
 }
 
 @utility tab-selected {
   background: oklch(0.945 0.024 263);
   border-color: oklch(0.78 0.05 263);
   color: var(--color-mist-ink);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  box-shadow: inset 2px 3px 6px rgb(31 40 58 / 0.1), inset -2px -2px 5px rgb(255 255 255 / 0.8);
 }
 
 /* 薄荷屬性膠囊：清爽扁平微邊框，深青灰字在淺薄荷底上對比 > 4.5:1。 */
@@ -128,35 +128,39 @@
   white-space: nowrap;
 }
 
-/* 課表方塊：清爽柔和底色＋細邊框＋左側 3.5px 實心色條（必修霧藍、選修／通識暖杏、衝堂珊瑚紅），對比 ≥4.5:1。 */
+/* 課塊保留新版色條，以輕內陰影恢復霧藍、米杏與衝堂的立體感。 */
 @utility course-mist {
-  background: oklch(0.935 0.032 263);
+  background: oklch(0.84 0.04 263);
   color: oklch(0.24 0.045 263);
-  border: 1px solid oklch(0.84 0.048 263);
+  border: 1px solid oklch(0.74 0.05 263);
   border-left: 3.5px solid oklch(0.50 0.095 263);
-  box-shadow: none;
+  box-shadow: var(--shadow-material-course);
 }
 
 @utility course-apricot {
-  background: oklch(0.958 0.022 77);
+  background: oklch(0.89 0.028 77);
   color: oklch(0.28 0.035 70);
-  border: 1px solid oklch(0.87 0.038 77);
+  border: 1px solid oklch(0.80 0.038 77);
   border-left: 3.5px solid oklch(0.66 0.08 72);
-  box-shadow: none;
+  box-shadow: var(--shadow-material-course);
 }
 
 @utility course-conflict {
-  background: oklch(0.955 0.032 22);
+  background: oklch(0.92 0.04 22);
   color: oklch(0.36 0.14 22);
   border: 1px solid oklch(0.82 0.085 22);
   border-left: 3.5px solid oklch(0.55 0.16 22);
-  box-shadow: none;
+  box-shadow: var(--shadow-material-course);
 }
 
 /* 元件覆寫放在所有樣式層之外（daisyUI 的元件樣式在 utilities 層，放在 components 層會被蓋掉）。
    停用 DaisyUI 5 在 :root 注入的 data:image/svg+xml 雜訊紋理，避免 .checkbox 觸發 img-src 'self' blob: CSP 違規。 */
 :root {
   --fx-noise: none;
+  --shadow-material-surface: -6px -6px 14px rgb(255 255 255 / 0.75), 6px 8px 18px rgb(31 40 58 / 0.12);
+  --shadow-material-raised: -3px -3px 9px rgb(255 255 255 / 0.85), 3px 4px 8px rgb(31 40 58 / 0.12);
+  --shadow-material-inset: inset 3px 4px 8px rgb(31 40 58 / 0.14), inset -3px -3px 7px rgb(255 255 255 / 0.85);
+  --shadow-material-course: inset 1px 1px 2px rgb(255 255 255 / 0.7), inset -2px -2px 4px rgb(31 40 58 / 0.14), 0 2px 4px rgb(31 40 58 / 0.06);
 }
 
 .btn {
@@ -185,17 +189,17 @@
 .btn-primary {
   background: var(--color-primary);
   border-color: oklch(0.46 0.095 263);
-  color: #ffffff;
+  color: var(--color-primary-content);
 }
 .btn-primary:not(:disabled):hover {
-  background: oklch(0.44 0.10 263);
+  background: oklch(0.65 0.075 263);
   border-color: oklch(0.41 0.10 263);
 }
-.btn:not(.tab-selected):not(.btn-ghost):not(:disabled) {
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+.btn:not(.tab-selected):not(.btn-ghost):not(:disabled):not(:active) {
+  box-shadow: var(--shadow-material-raised);
 }
 .btn:not(.btn-ghost):active {
-  box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.08);
+  box-shadow: var(--shadow-material-inset);
 }
 .btn-ghost {
   background: transparent;
@@ -217,13 +221,13 @@
   box-shadow: none;
   opacity: 0.55;
 }
-/* 輸入框、選單、多行輸入：純白底＋細邊框＋柔和霧藍焦點光環。 */
+/* 輸入框、選單與多行輸入保留淡邊框，使用凹陷陰影，焦點仍有清楚外框。 */
 .input,
 .select,
 .textarea {
   background-color: var(--color-base-100);
   border: 1px solid oklch(0.86 0.008 260);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.03);
+  box-shadow: var(--shadow-material-inset);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input,
@@ -242,8 +246,8 @@
 .select:focus,
 .textarea:focus {
   border-color: var(--color-mist-ink);
-  box-shadow: 0 0 0 3px oklch(0.50 0.095 263 / 0.16);
-  outline: 2px solid transparent;
+  box-shadow: var(--shadow-material-inset);
+  outline: 2px solid var(--color-mist-ink);
   outline-offset: 2px;
 }
 .checkbox,
@@ -256,7 +260,7 @@
 .radio:checked {
   background-color: var(--color-primary);
   border-color: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-primary-content);
 }
 .modal-box {
   background: var(--color-base-100);
@@ -291,4 +295,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet-up:not([hidden]) { animation: none; }
+}
+
+/* 淺灰材質上的提示字仍保有足夠對比，不靠降低透明度做層級。 */
+.input input::placeholder,
+.input::placeholder,
+.textarea::placeholder {
+  color: oklch(0.45 0.015 263);
+  opacity: 1;
 }
