@@ -384,12 +384,12 @@ export function Timetable(props: TimetableProps) {
               style={{ gridTemplateColumns: `2.5rem repeat(${days.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${periods.length}, minmax(2.45rem, auto))` }}
             >
               {days.map((day, index) => (
-                <div key={day} data-day-header className="py-0.5 text-center text-xs font-semibold text-base-content/75" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
+                <div key={day} data-day-header className="py-0.5 text-center text-xs font-medium" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
               ))}
               {periods.map((code, index) => {
                 const period = NCCU_PERIODS[indexOf(code)]!;
                 return (
-                  <div key={code} data-period={code} className="flex flex-col items-center justify-center border-t border-base-300/70 text-xs" style={{ gridColumnStart: 1, gridRowStart: index + 2 }}>
+                  <div key={code} data-period={code} className="flex flex-col items-center justify-center border-t border-base-300 text-xs" style={{ gridColumnStart: 1, gridRowStart: index + 2 }}>
                     <span className="font-semibold leading-tight">{code}</span>
                     <span className="tabular text-[0.625rem] leading-tight text-base-content/70">{formatClock(period.start)}</span>
                   </div>
@@ -404,12 +404,12 @@ export function Timetable(props: TimetableProps) {
                     tabIndex={-1}
                     aria-label={`找${DAY_LABELS[day]} ${code} 節的課`}
                     title={`找${DAY_LABELS[day]} ${code} 節的課`}
-                    className="cursor-pointer border-t border-base-300/70 bg-base-100/80 transition-colors duration-150 hover:bg-mint-wash/70"
+                    className="cursor-pointer border-t border-base-300 bg-base-200/40 transition-colors duration-150 hover:bg-mint-wash"
                     style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }}
                     onClick={() => props.onFindSlot?.(day, code)}
                   />
                 ) : (
-                  <div key={`${code}-${day}`} aria-hidden="true" className="border-t border-base-300/70 bg-base-100/80" style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }} />
+                  <div key={`${code}-${day}`} aria-hidden="true" className="border-t border-base-300 bg-base-200/40" style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }} />
                 )
               )))}
               {blocks.map((block) => {
@@ -488,7 +488,7 @@ export function Timetable(props: TimetableProps) {
                           type="button"
                           data-agenda="class"
                           onClick={() => setSelected(agendaItem.courseKey)}
-                          className={`flex min-h-14 w-full items-center gap-3 rounded-xl py-2 pr-3 pl-3 text-left ${isConflict ? 'course-conflict' : 'border-l-4 border-primary bg-base-100 shadow-[var(--shadow-material-course)]'}`}
+                          className={`flex min-h-14 w-full items-center gap-3 rounded-xl py-2 pr-3 pl-3 text-left ${isConflict ? 'course-conflict' : 'border-l-4 border-primary bg-base-100 shadow-[0_1px_2px_rgb(0_0_0/0.08)]'}`}
                         >
                           <span className="tabular w-11 shrink-0 text-xs leading-snug text-base-content/75"><span className="block">{formatClock(agendaItem.start)}</span><span className="block">{formatClock(agendaItem.end)}</span></span>
                           <span className="min-w-0 flex-1">

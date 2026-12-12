@@ -34,7 +34,7 @@ const formatDays = (days: number) => (Number.isInteger(days) ? String(days) : da
 
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2.5 rounded-2xl border border-base-300/80 bg-base-200/55 p-4">
+    <section className="well space-y-2 rounded-2xl p-4">
       <h3 className="text-base font-bold text-mist-ink">{title}</h3>
       {note && <p className="text-xs text-base-content/75">{note}</p>}
       {children}
@@ -86,15 +86,15 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
 
       {impacts.length > 0 && (
         <Section title="修課資格" note="依官方修課限制產生。你的回答只用來判斷能不能直接加入，實際以系所審核為準。">
-          <ul className="space-y-2.5">
+          <ul className="space-y-2">
             {impacts.map((impact) => (
               <li key={impact.id}>
-                <div role="radiogroup" aria-label={impact.label} className="rounded-2xl border border-base-300/80 bg-base-100 p-3.5 text-sm shadow-2xs">
-                  <p className="font-semibold text-base-content">{impact.label}</p>
-                  <p className="mt-0.5 text-xs text-base-content/75">{impact.summary}：{impact.affectedCourses.map(({ title }) => title).join('、')}</p>
+                <div role="radiogroup" aria-label={impact.label} className="raised rounded-2xl p-3 text-sm">
+                  <p className="font-medium">{impact.label}</p>
+                  <p className="text-xs text-base-content/75">{impact.summary}：{impact.affectedCourses.map(({ title }) => title).join('、')}</p>
                   <div className="mt-2 flex flex-wrap gap-x-4">
                     {([['accepted', '我符合'], ['rejected', '我不符合'], ['unknown', '還不確定']] as const).map(([state, label]) => (
-                      <label key={state} className="flex min-h-11 cursor-pointer items-center gap-2">
+                      <label key={state} className="flex min-h-11 items-center gap-2">
                         <input type="radio" className="radio radio-sm" name={impact.id} checked={impact.state === state} onChange={() => setCondition(impact.id, state)} />
                         {label}
                       </label>
@@ -118,11 +118,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
                 aria-pressed={pressed}
                 aria-label={`${DAY_LABELS[day]}空下來`}
                 onClick={() => onPreferences({ freeDays: pressed ? preferences.freeDays.filter((value) => value !== day) : [...preferences.freeDays, day].sort() })}
-                className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-2xl border px-3 text-sm transition-colors ${
-                  pressed
-                    ? 'border-primary/50 bg-primary/12 font-semibold text-mist-ink'
-                    : 'border-base-300/90 bg-base-100 font-medium text-base-content hover:border-primary/40 hover:bg-base-200/50'
-                }`}
+                className={`btn btn-sm min-h-11 min-w-11 px-3 ${pressed ? 'tab-selected text-mist-ink' : ''}`}
               >
                 {DAY_LABELS[day]!.slice(1)}
               </button>
@@ -133,11 +129,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
           type="button"
           aria-pressed={Boolean(preferences.noEarly)}
           onClick={() => onPreferences({ noEarly: !preferences.noEarly })}
-          className={`inline-flex min-h-11 cursor-pointer items-center rounded-2xl border px-3.5 text-sm transition-colors ${
-            preferences.noEarly
-              ? 'border-primary/50 bg-primary/12 font-semibold text-mist-ink'
-              : 'border-base-300/90 bg-base-100 font-medium text-base-content hover:border-primary/40 hover:bg-base-200/50'
-          }`}
+          className={`btn btn-sm min-h-11 px-3 ${preferences.noEarly ? 'tab-selected text-mist-ink' : ''}`}
         >
           不要早八（A、B、1 節）
         </button>
@@ -149,7 +141,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
             max={5}
             step={0.5}
             inputMode="decimal"
-            className="input input-sm min-h-11 w-20 bg-base-100"
+            className="input input-sm min-h-11 w-20"
             value={targetDraft}
             aria-invalid={targetError ? 'true' : undefined}
             aria-describedby={targetError ? 'internship-error' : undefined}
@@ -157,7 +149,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
           />
         </label>
         {targetError && <p id="internship-error" className="text-sm text-coral-ink">{targetError}</p>}
-        <p role="status" aria-label="實習空檔" className="rounded-2xl border border-base-300/70 bg-base-100 px-3 py-2 text-sm">
+        <p role="status" aria-label="實習空檔" className="text-sm">
           可實習 <strong className="tabular">{formatDays(internship.confirmedDays || internship.availableDays)}</strong> 天
           {internship.tentative && `（有課時間未定，${formatDays(internship.pendingDays)} 天待確認）`}
           ，{internship.meetsTarget ? '達到' : '未達'}每週 {formatDays(preferences.internship.targetDays)} 天的目標

@@ -51,7 +51,7 @@ export function FloatingOrb({ open, onClose, docked, children }: {
           ? 'relief flex-col overflow-hidden outline-none md:sticky md:top-16 md:h-[calc(100dvh-4.5rem)] [&:not([hidden])]:flex'
           : 'relief sheet-up fixed inset-x-0 top-20 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex-col overflow-hidden rounded-b-none outline-none [&:not([hidden])]:flex'}
       >
-        <div className={`flex items-center gap-2 px-4 ${isDocked ? 'border-b border-base-300/70 py-2' : 'pt-3'}`}>
+        <div className={`flex items-center gap-2 px-4 ${isDocked ? 'py-2' : 'pt-3'}`}>
           <h2 className="flex flex-1 items-center gap-2 text-base font-bold text-mist-ink md:text-lg">
             <Xiaoshan size={isDocked ? 30 : 40} role="panel" seed={1} />小山
           </h2>

@@ -274,7 +274,7 @@
     "typographyMeta": {
       "title": {
         "displayName": "面板標題",
-        "purpose": "以字重與位置建立層級，不加裝飾豎線。"
+        "purpose": "以字重、位置與標題後的霧藍短豎線建立層級。"
       },
       "body": {
         "displayName": "內文",
@@ -288,23 +288,23 @@
     "shadows": [
       {
         "name": "surface",
-        "value": "-6px -6px 14px rgb(255 255 255 / 0.75), 6px 8px 18px rgb(31 40 58 / 0.12)",
-        "purpose": "主工作區霧面浮雕"
+        "value": "-10px -11px 16px 1px rgb(252 252 252 / 0.7), 9px 14px 24px -10px rgb(0 0 0 / 0.25)",
+        "purpose": "主工作區柔浮雕（首次上線版數值）"
       },
       {
         "name": "raised",
-        "value": "-3px -3px 9px rgb(255 255 255 / 0.85), 3px 4px 8px rgb(31 40 58 / 0.12)",
+        "value": "-5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08)",
         "purpose": "按鈕與小型凸起表面"
       },
       {
         "name": "inset",
-        "value": "inset 3px 4px 8px rgb(31 40 58 / 0.14), inset -3px -3px 7px rgb(255 255 255 / 0.85)",
+        "value": "inset 3.4px 4.5px 9px -2.3px rgb(0 0 0 / 0.26), inset -8px -6.8px 8px -6.8px rgb(255 255 255), -5.7px -5.7px 17px rgb(255 255 255)",
         "purpose": "輸入框與內嵌區凹陷"
       },
       {
         "name": "course",
-        "value": "inset 1px 1px 2px rgb(255 255 255 / 0.7), inset -2px -2px 4px rgb(31 40 58 / 0.14), 0 2px 4px rgb(31 40 58 / 0.06)",
-        "purpose": "課程塊輕內陰影"
+        "value": "inset -2px -2px 6.9px rgb(0 0 0 / 0.25), inset 4px 4px 3.5px rgb(165 182 213), inset 12px 12px 11.7px -2px rgb(142 163 204)",
+        "purpose": "課程塊實心底內陰影（霧藍版，米杏與衝堂另有對應色）"
       }
     ],
     "motion": [
@@ -337,7 +337,7 @@
       "refersTo": "button-default",
       "description": "系級設定",
       "html": "<button type=\"button\" class=\"ds-button-default\">系級設定</button>",
-      "css": ".ds-button-default{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;min-height:44px;padding:0 12px;border:1px solid oklch(0.88 0.008 260);border-radius:9999px;font-size:14px;font-weight:600;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;background:var(--color-base-100,oklch(0.955 0 0));color:var(--color-base-content,oklch(0.26 0.01 260));box-shadow:-3px -3px 9px rgb(255 255 255 / 0.85), 3px 4px 8px rgb(31 40 58 / 0.12);}.ds-button-default:hover{background:oklch(0.972 0.005 260);border-color:oklch(0.82 0.012 260);}.ds-button-default:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}.ds-button-default:active{box-shadow:inset 3px 4px 8px rgb(31 40 58 / 0.14), inset -3px -3px 7px rgb(255 255 255 / 0.85);}"
+      "css": ".ds-button-default{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;min-height:44px;padding:0 12px;border:1px solid transparent;border-radius:9999px;font-size:14px;font-weight:700;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;background:var(--color-base-100,oklch(0.955 0 0));color:var(--color-base-content,oklch(0.297 0 0));box-shadow:-5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);}.ds-button-default:hover{background:oklch(0.972 0.005 260);border-color:oklch(0.82 0.012 260);}.ds-button-default:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}.ds-button-default:active{box-shadow:inset 2px 3px 6px -1px rgb(0 0 0 / 0.22), inset -3px -3px 6px -2px rgb(255 255 255);}"
     },
     {
       "name": "主要按鈕",
@@ -345,7 +345,7 @@
       "refersTo": "button-primary",
       "description": "加入課表",
       "html": "<button type=\"button\" class=\"ds-button-primary\">加入課表</button>",
-      "css": ".ds-button-primary{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;min-height:44px;padding:0 12px;border:1px solid oklch(0.88 0.008 260);border-radius:9999px;font-size:14px;font-weight:600;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;background:var(--color-primary,oklch(0.626 0.072 263));color:oklch(0.18 0.035 263);box-shadow:-3px -3px 9px rgb(255 255 255 / 0.85), 3px 4px 8px rgb(31 40 58 / 0.12);border-color:oklch(0.46 0.095 263);}.ds-button-primary:hover{background:oklch(0.65 0.075 263);border-color:oklch(0.41 0.10 263);}.ds-button-primary:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}.ds-button-primary:active{box-shadow:inset 3px 4px 8px rgb(31 40 58 / 0.14), inset -3px -3px 7px rgb(255 255 255 / 0.85);}"
+      "css": ".ds-button-primary{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;min-height:44px;padding:0 12px;border:1px solid transparent;border-radius:9999px;font-size:14px;font-weight:700;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;background:var(--color-primary,oklch(0.626 0.072 263));color:oklch(0.18 0.035 263);box-shadow:-5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);border-color:oklch(0.46 0.095 263);}.ds-button-primary:hover{background:oklch(0.65 0.075 263);border-color:oklch(0.41 0.10 263);}.ds-button-primary:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}.ds-button-primary:active{box-shadow:inset 2px 3px 6px -1px rgb(0 0 0 / 0.22), inset -3px -3px 6px -2px rgb(255 255 255);}"
     },
     {
       "name": "輕按鈕",
@@ -353,15 +353,15 @@
       "refersTo": "button-ghost",
       "description": "幫我排滿",
       "html": "<button type=\"button\" class=\"ds-button-ghost\">幫我排滿</button>",
-      "css": ".ds-button-ghost{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;min-height:44px;padding:0 12px;border:1px solid oklch(0.88 0.008 260);border-radius:9999px;font-size:14px;font-weight:600;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;background:transparent;color:var(--color-base-content,oklch(0.26 0.01 260));border-color:transparent;box-shadow:none;}.ds-button-ghost:hover{background:oklch(0.26 0.01 260 / 0.05);}.ds-button-ghost:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}"
+      "css": ".ds-button-ghost{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;min-height:44px;padding:0 12px;border:1px solid transparent;border-radius:9999px;font-size:14px;font-weight:700;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;background:transparent;color:var(--color-base-content,oklch(0.297 0 0));border-color:transparent;box-shadow:none;}.ds-button-ghost:hover{background:oklch(0.26 0.01 260 / 0.05);}.ds-button-ghost:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}"
     },
     {
       "name": "搜課輸入框",
       "kind": "input",
       "refersTo": "input",
-      "description": "霧面凹陷膠囊，焦點加霧藍外框",
+      "description": "淺灰凹陷膠囊，焦點加霧藍外框",
       "html": "<label class=\"ds-search\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m16 16 4 4\"/></svg><input aria-label=\"搜課\" placeholder=\"課名、教師或課號\"></label>",
-      "css": ".ds-search{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;height:48px;display:flex;align-items:center;gap:8px;padding:0 1rem;border-radius:9999px;border:1px solid oklch(0.86 0.008 260);background:var(--color-base-100,oklch(0.955 0 0));color:var(--color-base-content,oklch(0.26 0.01 260));box-shadow:inset 3px 4px 8px rgb(31 40 58 / 0.14), inset -3px -3px 7px rgb(255 255 255 / 0.85);transition:border-color 140ms ease,box-shadow 140ms ease;}.ds-search:focus-within{border-color:var(--color-mist-ink,oklch(0.45 0.08 263));box-shadow:inset 3px 4px 8px rgb(31 40 58 / 0.14), inset -3px -3px 7px rgb(255 255 255 / 0.85);outline:2px solid oklch(0.45 0.08 263);outline-offset:2px;}.ds-search input{min-width:0;flex:1;background:transparent;border:0;outline:0;font:inherit;color:inherit;}"
+      "css": ".ds-search{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;height:48px;display:flex;align-items:center;gap:8px;padding:0 1rem;border-radius:9999px;border:1px solid oklch(0.86 0.008 260);background:var(--color-base-100,oklch(0.955 0 0));color:var(--color-base-content,oklch(0.297 0 0));box-shadow:inset 3.4px 4.5px 9px -2.3px rgb(0 0 0 / 0.26), inset -8px -6.8px 8px -6.8px rgb(255 255 255), -5.7px -5.7px 17px rgb(255 255 255);transition:border-color 140ms ease,box-shadow 140ms ease;}.ds-search:focus-within{border-color:var(--color-mist-ink,oklch(0.45 0.08 263));box-shadow:inset 3.4px 4.5px 9px -2.3px rgb(0 0 0 / 0.26), inset -8px -6.8px 8px -6.8px rgb(255 255 255), -5.7px -5.7px 17px rgb(255 255 255);outline:2px solid oklch(0.45 0.08 263);outline-offset:2px;}.ds-search input{min-width:0;flex:1;background:transparent;border:0;outline:0;font:inherit;color:inherit;}"
     },
     {
       "name": "屬性標籤",
@@ -369,15 +369,15 @@
       "refersTo": "chip",
       "description": "靜態薄荷標籤，呈現課程屬性",
       "html": "<span class=\"ds-chip\">英語授課</span>",
-      "css": ".ds-chip{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;display:inline-flex;align-items:center;border-radius:9999px;background:var(--color-mint-wash,oklch(0.945 0.022 185));border:1px solid oklch(0.87 0.032 185);color:oklch(0.32 0.04 185);font-size:0.75rem;line-height:1.25rem;padding:0 0.5rem;white-space:nowrap;}"
+      "css": ".ds-chip{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;display:inline-flex;align-items:center;border-radius:9999px;background:var(--color-mint-wash,rgb(90 191 184 / 0.25));color:oklch(0.42 0 0);box-shadow:1px 1px 4px rgb(0 0 0 / 0.25);font-size:0.75rem;line-height:1.25rem;padding:0 0.5rem;white-space:nowrap;}"
     },
     {
       "name": "工作卡片",
       "kind": "card",
       "refersTo": "card",
-      "description": "霧面淺灰與柔和凸起陰影的主要工作區",
+      "description": "淺灰凸起陰影的主要工作區",
       "html": "<section class=\"ds-card\"><h2>模擬課表</h2><p>課表是主角，工具往課表送。</p></section>",
-      "css": ".ds-card{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;background:var(--color-base-100,oklch(0.955 0 0));color:var(--color-base-content,oklch(0.26 0.01 260));border:1px solid rgb(255 255 255 / 0.55);border-radius:1rem;box-shadow:-6px -6px 14px rgb(255 255 255 / 0.75), 6px 8px 18px rgb(31 40 58 / 0.12);padding:14px;}.ds-card h2{font-size:16px;font-weight:700;color:var(--color-mist-ink,oklch(0.45 0.08 263));margin:0 0 8px;}.ds-card p{font-size:14px;margin:0;}"
+      "css": ".ds-card{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;background:var(--color-base-100,oklch(0.955 0 0));color:var(--color-base-content,oklch(0.297 0 0));border-radius:1rem;box-shadow:-10px -11px 16px 1px rgb(252 252 252 / 0.7), 9px 14px 24px -10px rgb(0 0 0 / 0.25);padding:14px;}.ds-card h2{font-size:16px;font-weight:700;color:var(--color-mist-ink,oklch(0.45 0.08 263));margin:0 0 8px;}.ds-card p{font-size:14px;margin:0;}"
     },
     {
       "name": "工具列選取鈕",
@@ -385,33 +385,33 @@
       "refersTo": "tool-selected",
       "description": "圖示與中文標籤並存的桌機工具入口",
       "html": "<nav aria-label=\"工具\"><button class=\"ds-tool\" aria-pressed=\"true\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><span>搜尋</span></button></nav>",
-      "css": ".ds-tool{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;width:64px;padding:6px 4px;border:1px solid oklch(0.78 0.05 263);border-radius:1rem;background:oklch(0.945 0.024 263);color:var(--color-mist-ink,oklch(0.45 0.08 263));box-shadow:inset 2px 3px 6px rgb(31 40 58 / 0.1),inset -2px -2px 5px rgb(255 255 255 / 0.8);cursor:pointer;}.ds-tool span{font-size:11px;font-weight:500;line-height:1;}.ds-tool:hover{background:oklch(0.925 0.03 263);}.ds-tool:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}"
+      "css": ".ds-tool{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;width:64px;padding:6px 4px;border:1px solid transparent;border-radius:1rem;background:var(--color-base-100,oklch(0.955 0 0));color:var(--color-mist-ink,oklch(0.45 0.08 263));box-shadow:inset -3px -4px 19px rgb(255 255 255),inset 1px 1px 21px rgb(0 0 0 / 0.06),-6px -6px 9.5px -7px rgb(255 255 255),3px 3px 7.5px -4px rgb(0 0 0 / 0.25);cursor:pointer;}.ds-tool span{font-size:11px;font-weight:500;line-height:1;}.ds-tool:hover{background:oklch(0.925 0.03 263);}.ds-tool:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;}"
     },
     {
       "name": "課表課塊",
       "kind": "custom",
       "description": "課名與節次／狀態標記，實際高度由所在課表格線的節次跨度決定",
       "html": "<button class=\"ds-course\">資料結構<span>234 節</span></button>",
-      "css": ".ds-course{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;padding:4px 6px;text-align:left;border:1px solid oklch(0.74 0.05 263);border-left:3.5px solid oklch(0.50 0.095 263);border-radius:8px;background:oklch(0.84 0.04 263);color:oklch(0.24 0.045 263);cursor:pointer;font-size:12px;font-weight:500;}.ds-course span{display:block;font-weight:400;}.ds-course:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;} .ds-course{box-shadow:inset 1px 1px 2px rgb(255 255 255 / 0.7), inset -2px -2px 4px rgb(31 40 58 / 0.14), 0 2px 4px rgb(31 40 58 / 0.06);}"
+      "css": ".ds-course{font-family: Outfit, \"Noto Sans TC\", ui-sans-serif, system-ui, sans-serif;padding:4px 6px;text-align:left;border:0;border-radius:8px;background:oklch(0.626 0.072 263);color:oklch(0.16 0.035 263);cursor:pointer;font-size:12px;font-weight:500;}.ds-course span{display:block;font-weight:400;}.ds-course:focus-visible{outline:2px solid var(--color-mist-ink,oklch(0.45 0.08 263));outline-offset:2px;} .ds-course{box-shadow:inset -2px -2px 6.9px rgb(0 0 0 / 0.25), inset 4px 4px 3.5px rgb(165 182 213), inset 12px 12px 11.7px -2px rgb(142 163 204);}"
     }
   ],
   "narrative": {
     "northStar": "給政大學生的排課筆記本",
-    "overview": "安靜、清楚、可信，學生反覆搜課、試排、比較時，先看得懂目前課表、問題與下一步；品牌留在霧藍、米杏、小山與政大節次裡，表面採霧面柔浮雕與克制陰影，讓內容保持清楚。",
+    "overview": "安靜、清楚、可信，學生反覆搜課、試排、比較時，先看得懂目前課表、問題與下一步；品牌留在霧藍、米杏、小山與政大節次裡，表面採首次上線版的柔浮雕，面板與按鈕凸起、輸入框凹陷，課塊是有內陰影的實心色塊。",
     "keyCharacteristics": [
       "課表持續可見，右欄切換工具與小山工作區",
-      "霧面淺灰與凸凹層次，課塊以淡底、深字與左色條辨識",
+      "淺灰柔浮雕，課塊是整塊霧藍／米杏、深字與內陰影",
       "手機保留底部分頁與常駐小山，完整操作不依賴桌機"
     ],
     "rules": [],
     "dos": [
-      "Do：沿用 CSS 的實際色值、霧面柔浮雕與克制陰影",
+      "Do：沿用 CSS 的實際色值與首次上線版的柔浮雕陰影",
       "Do：衝堂同時用文字與珊瑚提示，操作保留明確焦點與至少 44px 觸控目標",
       "Do：桌機小山留在右欄，復原條對齊左欄；手機面板開啟時讓開操作區"
     ],
     "donts": [
-      "Don’t：把霧面材質改成扁平白卡，或加回原版過重的大面板與果凍陰影",
-      "Don’t：加回標題豎線、桌機可拖曳浮球或強制首次導覽",
+      "Don’t：把材質改成扁平白卡、細邊微影，或擅自減輕原版陰影",
+      "Don’t：加回桌機可拖曳浮球或強制首次導覽",
       "Don’t：把手機搜課改成同名課折疊，或移除右側工具列的中文標籤",
       "Don’t：暗示政大官方合作或授權，或從外部 CDN 載入字型"
     ]

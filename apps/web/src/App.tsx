@@ -527,13 +527,13 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             {phone ? (
               <h2 id="timetable-title" className="sr-only">模擬課表</h2>
             ) : (
-              <div className="border-b border-base-300/70 px-3.5 py-0">
+              <div className="px-3.5 py-0">
                 <PlanBar
                   {...planBarProps}
                   compact
                   lead={(
                     <h2 id="timetable-title" className="flex shrink-0 items-center gap-1.5 pr-1 text-base font-bold text-mist-ink">
-                      <CalendarDays className="size-4.5" aria-hidden="true" />模擬課表
+                      <CalendarDays className="size-4.5" aria-hidden="true" />模擬課表<span aria-hidden="true" className="h-4.5 w-0.5 rounded bg-mist-ink/50" />
                     </h2>
                   )}
                 />
@@ -726,8 +726,8 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             hidden={!phone && aiOpen}
             className={`relief flex-col max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none md:sticky md:top-16 md:h-[calc(100dvh-4.5rem)] ${!phone && aiOpen ? 'hidden' : mobileOnly(mobileView !== 'timetable')}`}
           >
-            <h2 id="tool-title" className={`flex items-center gap-2 px-4 pt-3 pb-2 text-lg font-bold text-mist-ink md:border-b md:border-base-300/70 md:py-2.5 md:text-base ${tool === 'search' ? 'max-md:sr-only' : ''}`}>
-              {current.icon}{current.label}
+            <h2 id="tool-title" className={`flex items-center gap-2 px-4 pt-3 pb-2 text-lg font-bold text-mist-ink md:py-2.5 md:text-base ${tool === 'search' ? 'max-md:sr-only' : ''}`}>
+              {current.icon}{current.label}<span aria-hidden="true" className="h-5 w-0.5 rounded bg-mist-ink/50 md:h-4.5" />
             </h2>
             {/* 手機是整頁在捲（不在這個框裡捲），週條才黏得住頂端；桌機面板固定高度、在框裡捲。 */}
             <div className="min-h-0 flex-1 overflow-x-clip p-4 max-md:px-3 max-md:py-3 md:overflow-y-auto">

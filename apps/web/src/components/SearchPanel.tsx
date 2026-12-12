@@ -377,7 +377,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           data-course-key={key}
           data-row="compact"
           data-clash={clashing ? 'true' : undefined}
-          className={`bg-white px-4 py-1 ${nested ? 'rounded-xl border border-base-300/70' : ''}`}
+          className={`bg-base-100 px-4 py-1 ${nested ? 'rounded-xl border border-base-300' : ''}`}
         >
           <div className="flex items-center gap-2">
             <button
@@ -454,7 +454,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
       <article
           data-course-key={key}
         data-clash={clashing ? 'true' : undefined}
-        className={`rounded-xl border border-base-300/80 border-l-4 px-3 py-1 shadow-[var(--shadow-material-raised)] ${bar} ${nested ? 'bg-base-100/90' : 'bg-base-100'}`}
+        className={`my-1.5 border-l-4 py-0.5 pr-1 pl-3 ${bar}`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1">
@@ -507,7 +507,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         </p>
         <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs leading-snug">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-          {requirement && <span className="shrink-0 rounded-full bg-base-200 px-2 text-base-content/80">{requirement}</span>}
+          {requirement && <span className="shrink-0 whitespace-nowrap text-base-content/75">{requirement}</span>}
           {passed && <span className="chip shrink-0" title={`你已通過「${passed}」`}>已修過</span>}
           {courseTags(course).map((tag) => <span key={tag} className="chip shrink-0">{tag}</span>)}
           {clashing ? (
@@ -755,7 +755,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             <ul
               ref={listRef}
               aria-label="搜尋結果"
-              className={`relative min-h-0 flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300/70 px-0' : 'space-y-1 px-2 py-1.5'}`}
+              className={`relative min-h-0 flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300 px-0' : 'divide-y divide-base-300 px-2'}`}
               onScroll={(event) => { if (event.currentTarget.scrollTop > 16) fold(false); }}
             >
               {shown.map(({ primary, others, groupKey }) => {

@@ -420,11 +420,11 @@ test.describe('usage guide and quick start', () => {
   });
 });
 
-// 逐頁檢查每個選單、輸入框、按鈕都採用一致的卡片樣式（圓角與邊框）。
-test.describe('minimalist card style on every page', () => {
+// 2026-11-01：外觀改版曾只改到第一頁（使用者發現）。逐頁檢查每個選單、輸入框、按鈕真的是柔浮雕樣式（2026-12-13 外觀回原版後恢復）。
+test.describe('soft relief on every page', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop only');
 
-  test('every select, input and button on every tool page uses consistent rounded bordered styling', async ({ page }) => {
+  test('every select, input and button on every tool page uses the soft-relief style', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('banner')).toContainText('115-1');
     // 候選清單與複製預覽要有內容，才檢查得到裡面的按鈕。
@@ -442,10 +442,10 @@ test.describe('minimalist card style on every page', () => {
         const fieldStyle = getComputedStyle(field);
         const isButton = element.classList.contains('btn');
         const rounded = parseFloat((isButton ? style : fieldStyle).borderTopLeftRadius) >= 16;
-        const bordered = isButton
-          ? element.classList.contains('btn-ghost') || parseFloat(style.borderTopWidth) >= 1
-          : parseFloat(fieldStyle.borderTopWidth) >= 1;
-        return rounded && bordered ? [] : [`${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 16)} radius=${(isButton ? style : fieldStyle).borderTopLeftRadius} border=${(isButton ? style : fieldStyle).borderTopWidth}`];
+        const shadowed = isButton
+          ? element.classList.contains('btn-ghost') || (element as HTMLButtonElement).disabled || style.boxShadow !== 'none'
+          : fieldStyle.boxShadow.includes('inset');
+        return rounded && shadowed ? [] : [`${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 16)} radius=${(isButton ? style : fieldStyle).borderTopLeftRadius} shadow=${(isButton ? style : fieldStyle).boxShadow}`];
       }));
     expect(await offenders(), '小山').toEqual([]);
     for (const name of ['課程搜尋', '候選', '條件', '匯出與資料', '畢業缺口']) {
@@ -1155,17 +1155,17 @@ test('a long undo message stays inside the timetable at tablet and desktop width
   }
 });
 
-test('matte relief keeps raised controls, inset fields and dimensional course blocks', async ({ page, isMobile }) => {
+test('the new layout keeps the original soft-relief look: raised panels and controls, inset fields, solid course blocks', async ({ page, isMobile }) => {
   test.skip(isMobile, 'desktop material samples; shared controls are exercised by the mobile flows');
   await page.goto('/');
   await expect(page.getByRole('banner')).toContainText('115-1');
   const panel = page.locator('section[aria-labelledby="timetable-title"]');
-  expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('255, 255, 255');
+  expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('252, 252, 252');
   const searchField = page.getByRole('searchbox', { name: '搜課' }).locator('..');
   expect(await searchField.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
   const settings = page.getByRole('button', { name: /^系級設定/ });
   const raisedShadow = await settings.evaluate((element) => getComputedStyle(element).boxShadow);
-  expect(raisedShadow).toContain('255, 255, 255');
+  expect(raisedShadow).toContain('252, 252, 252');
   expect(raisedShadow).not.toContain('inset');
   await settings.hover();
   await page.mouse.down();
@@ -1177,18 +1177,22 @@ test('matte relief keeps raised controls, inset fields and dimensional course bl
   expect(await card.evaluate((element) => getComputedStyle(element).borderLeftWidth)).toBe('4px');
   await addCourse(page, '統計學');
   const course = page.getByRole('group', { name: '每週課表' }).getByRole('button', { name: /統計學/ });
-  expect(await course.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  const block = await course.evaluate((element) => { const style = getComputedStyle(element); return { shadow: style.boxShadow, left: style.borderLeftWidth }; });
+  expect(block.shadow).toContain('inset');
+  expect(block.left).not.toBe('3.5px');
   await expectNoAxeViolations(page);
 });
 
 
-test('phone agenda courses retain the restored dimensional material', async ({ page, isMobile }) => {
+test('phone agenda courses keep the original left bar and light shadow', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'phone agenda only');
   await page.goto('/');
   await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '搜課', exact: true }).click();
   await addCourse(page, '統計學');
   await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表', exact: true }).click();
   const course = page.getByRole('button', { name: /統計學.*234/ }).first();
-  expect(await course.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  const agenda = await course.evaluate((element) => { const style = getComputedStyle(element); return { shadow: style.boxShadow, left: style.borderLeftWidth }; });
+  expect(agenda.shadow).toContain('rgba(0, 0, 0, 0.08)');
+  expect(agenda.left).toBe('4px');
   await expectNoAxeViolations(page);
 });
