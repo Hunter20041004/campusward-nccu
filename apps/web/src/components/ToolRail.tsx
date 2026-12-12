@@ -96,23 +96,25 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
           const active = !aiOpen && tool === id;
           const badge = id === 'candidates' && candidateCount > 0 ? candidateCount : 0;
           return (
-            <li key={id}>
+            <li key={id} className="relative">
               <button
                 type="button"
                 aria-pressed={active}
                 aria-label={label}
                 title={label}
+                aria-describedby={badge ? "candidate-count" : undefined}
                 onClick={() => onTool(id)}
                 className={`btn relative flex min-h-14 w-16 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1.5 ${active ? 'tab-selected text-mist-ink' : 'text-base-content/75'}`}
               >
                 {icon}
                 <span className="text-[11px] leading-none font-medium">{shortLabel}</span>
+              </button>
                 {badge > 0 && (
-                  <span aria-hidden="true" className="tabular absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-bold text-primary-content">
+                  <span aria-hidden="true" className="tabular pointer-events-none absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-bold text-primary-content">
                     {badge > 99 ? '99+' : badge}
                   </span>
                 )}
-              </button>
+                {badge > 0 && <span id="candidate-count" className="sr-only">{candidateCount} 門候選課</span>}
             </li>
           );
         })}

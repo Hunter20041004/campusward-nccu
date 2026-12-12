@@ -194,7 +194,7 @@ export function GraduationPanel({ courses, record, onRecord, candidateKeys, sche
           <div className="border-t border-base-300/70 pt-3">
             <button
               type="button"
-              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-primary/35 bg-primary/10 px-4 py-2.5 text-sm font-semibold text-mist-ink transition-colors hover:border-primary/60 hover:bg-primary/15"
+              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-4 py-2.5 text-sm font-semibold text-mist-ink transition-colors hover:border-primary/60 hover:bg-primary/15"
               onClick={() => onRecord(SAMPLE_GRADUATION_RECORD)}
             >
               <Sparkles className="size-4 shrink-0" aria-hidden="true" />
@@ -211,7 +211,7 @@ export function GraduationPanel({ courses, record, onRecord, candidateKeys, sche
             {isSample && <span className="chip">示範資料</span>}
           </h3>
           {isSample && (
-            <p className="rounded-xl border border-primary/25 bg-base-100 px-3 py-2 text-xs text-mist-ink">
+            <p className="rounded-2xl border border-primary/25 bg-base-100 px-3 py-2 text-xs text-mist-ink">
               目前載入的是純合成範例畢業審查（不含任何真實個資），體驗完可按上方「清除修課資料」移除。
             </p>
           )}
@@ -236,7 +236,7 @@ export function GraduationPanel({ courses, record, onRecord, candidateKeys, sche
           )}
           {noGaps && <p>學校審查未列出缺口。</p>}
           {onAddGapCourses && fillAll.length > 0 && (
-            <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-xl px-3.5" onClick={() => onAddGapCourses(fillAll, `已補缺口：排入 ${fillAll.length} 門`)}>
+            <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-2xl px-3.5" onClick={() => onAddGapCourses(fillAll, `已補缺口：排入 ${fillAll.length} 門`)}>
               <ListChecks className="size-4" aria-hidden="true" />全部補上（{fillAll.length} 門）
             </button>
           )}

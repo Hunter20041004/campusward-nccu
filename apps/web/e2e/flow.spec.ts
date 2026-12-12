@@ -378,6 +378,34 @@ test.describe('usage guide and quick start', () => {
     expect(gridBox.y).toBeLessThanOrEqual(210);
     expect(gridBox.y + gridBox.height).toBeLessThanOrEqual(800);
 
+    // 逐節確認沒有被祖先捲動區裁切，不能只量整張方格外框。
+    const clippedPeriods = await page.locator('[data-period]').evaluateAll((rows) => rows.flatMap((row) => {
+      const box = row.getBoundingClientRect();
+      let top = 0, bottom = window.innerHeight;
+      for (let parent = row.parentElement; parent; parent = parent.parentElement) {
+        if (/auto|scroll|hidden|clip/.test(getComputedStyle(parent).overflowY)) {
+          const clip = parent.getBoundingClientRect();
+          top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom);
+        }
+      }
+      return box.top >= top && box.bottom <= bottom ? [] : [row.getAttribute('data-period')];
+    }));
+    expect(await page.locator('[data-period]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-period')))).toEqual(['1', '2', '3', '4', 'C', 'D', '5', '6', '7', '8']);
+    expect(clippedPeriods).toEqual([]);
+    await start.getByRole('button', { name: '設系級排必修' }).click();
+    const classInput = page.getByRole('combobox', { name: '系級' });
+    await expect(classInput).toBeFocused();
+    const className = await page.locator('#class-options option').first().getAttribute('value');
+    await classInput.fill(className!);
+    await page.getByRole('button', { name: /^系級設定/ }).click();
+    await expect(classInput).toBeHidden();
+    const lastPeriod = await page.locator('[data-period="8"]').boundingBox();
+    expect(lastPeriod!.y + lastPeriod!.height).toBeLessThanOrEqual(800);
+    await start.getByRole('button', { name: '問小山・玩示範' }).click();
+    await expect(page.getByRole('region', { name: '小山', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '關閉小山' }).click();
+    await start.getByRole('button', { name: '直接搜課' }).click();
+    await expect(page.getByRole('searchbox', { name: '搜課' })).toBeFocused();
     await expectNoAxeViolations(page);
     await page.getByRole('button', { name: '使用導覽' }).click();
     const guide = page.getByRole('dialog');
@@ -514,6 +542,7 @@ test.describe('candidates and copy preview', () => {
     await page.getByRole('searchbox', { name: '搜課' }).fill('民法概要');
     await heartCourse(page, '民法概要');
     if (isMobile) await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表' }).click();
+    if (!isMobile) await page.getByRole('button', { name: /^系級設定/ }).click();
     await page.getByRole('radiogroup', { name: '年級' }).getByRole('radio', { name: '大二' }).click();
     await openTools(page);
     await page.getByRole('button', { name: '幫我排滿' }).click();
@@ -547,6 +576,7 @@ test.describe('candidates and copy preview', () => {
     await expect(page.getByRole('banner')).toContainText('115-1');
     if (isMobile) await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表' }).click();
     await expect(page.getByText(/設定年級後可檢查/)).toHaveCount(0);
+    if (!isMobile) await page.getByRole('button', { name: /^系級設定/ }).click();
     await page.getByRole('radiogroup', { name: '年級' }).getByRole('radio', { name: '大二' }).click();
     // 手機：範圍寫在課表上方那一行摘要裡；桌機：方案列的學分旁邊。
     if (isMobile) await expect(page.getByRole('button', { name: /^排課工具/ })).toContainText('0 學分（12–25）');
@@ -1087,4 +1117,40 @@ test.describe('phone week strip, folding filters, marking results, plan differen
     await expectNoAxeViolations(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
+});
+
+
+test('desktop grouped sections keep their open details and keyboard position after adding', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop grouping only');
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: '搜課' }).fill('民法概要');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByRole('button', { name: /民法概要.*看詳細資料/ }).click();
+  const add = page.getByRole('button', { name: '加入課表：民法概要' });
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: '移出課表：民法概要' })).toBeFocused();
+  await expect(page.getByRole('region', { name: '民法概要 詳細資料' })).toBeVisible();
+  await expect(page.getByRole('article')).toContainText('詹範例');
+  await page.getByRole('button', { name: '還有 1 個班別' }).click();
+  await expect(page.getByRole('article')).toHaveCount(2);
+  await expect(page.getByRole('article').nth(1)).toContainText('吳範例');
+  await expectNoAxeViolations(page);
+});
+
+test('a long undo message stays inside the timetable at tablet and desktop widths', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop columns only');
+  for (const width of [800, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await addCourse(page, '統計學');
+    await addCourse(page, '會計學');
+    const left = (await page.locator('section[aria-labelledby="timetable-title"]').boundingBox())!;
+    const toast = page.getByRole('status', { name: '最近的修改' });
+    const pill = (await toast.locator(':scope > div').boundingBox())!;
+    expect(pill.x).toBeGreaterThanOrEqual(left.x);
+    expect(pill.x + pill.width).toBeLessThanOrEqual(left.x + left.width);
+  }
 });

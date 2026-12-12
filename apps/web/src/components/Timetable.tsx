@@ -256,7 +256,7 @@ function EmptyHint({ onStartSearch, onFocusClass, onOpenAi, canFindSlot, phone =
     <div
       role="group"
       aria-label="快速開始"
-      className="well flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl px-2.5 py-1 text-xs max-md:mx-3 max-md:mt-2 max-md:mb-1"
+      className="well flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl px-2.5 py-0 text-xs max-md:mx-3 max-md:mt-2 max-md:mb-1"
     >
       <p className="font-semibold text-base-content/80">
         {phone

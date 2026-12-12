@@ -11,7 +11,7 @@ import {
 import { ChevronDown, ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, Search, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { CourseDetails } from './CourseDetails.tsx';
-import { CourseTags, courseTags } from './CourseTags.tsx';
+import { courseTags } from './CourseTags.tsx';
 import { usePhone } from '../hooks/usePhone.ts';
 import { DAY_LABELS, DAYPARTS, formatCredits } from './labels.ts';
 
@@ -161,6 +161,12 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   const [expanded, setExpanded] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const phone = usePhone();
+  const actionFocus = useRef<{ key: string; scheduled: boolean } | null>(null);
+  const changeSchedule = (course: Course, scheduled: boolean) => {
+    actionFocus.current = { key: toScheduleCourse(course).key, scheduled: !scheduled };
+    if (scheduled) onRemove(course);
+    else { onAdd(course); fold(false); }
+  };
 
   // 條件裡改了學制就跟著換預設。
   useEffect(() => setDegree(defaultDegree ?? ''), [defaultDegree]);
@@ -304,12 +310,28 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   }, [clashesOf, courses, dayparts, degree, department, emi, excluded, filtering, freeDays, generalEducation, grade, hasPreferences, ignorePreferences, noEarly, priorityCategories, query, showClashes, stretch, weekdays]);
   const isCodeQuery = CODE_QUERY.test(query.trim());
   const groups = useMemo(() => {
-    const avoid = (course: Course) => scheduledKeys.has(toScheduleCourse(course).key) || Boolean(clashesOf?.(course).length);
-    const options = { fold: !isCodeQuery, avoid };
+    // 保留代表班：加課後仍可在原位置看詳情、移出或復原，不把正在操作的班收走。
+    const avoid = (course: Course) => Boolean(clashesOf?.(course).length);
+    const options = { fold: !phone && !isCodeQuery, avoid };
     const fitGroups = groupCoursesByTitle(fits, options).map((group) => ({ ...group, groupKey: `fit:${group.primary.title}` }));
     const clashGroups = groupCoursesByTitle(clashing, options).map((group) => ({ ...group, groupKey: `clash:${group.primary.title}` }));
     return showClashes || allClash ? [...fitGroups, ...clashGroups] : fitGroups;
-  }, [allClash, clashesOf, clashing, fits, isCodeQuery, scheduledKeys, showClashes]);
+  }, [allClash, clashesOf, clashing, fits, isCodeQuery, phone, showClashes]);
+  // 加課可能把同班從「衝堂」搬到「可排」，或讓別班變衝堂；把焦點留在同一門課的新動作上。
+  useLayoutEffect(() => {
+    const pending = actionFocus.current;
+    if (!pending || scheduledKeys.has(pending.key) !== pending.scheduled) return;
+    const group = groups.find(({ primary, others }) => [primary, ...others].some((course) => toScheduleCourse(course).key === pending.key));
+    if (!group) { actionFocus.current = null; return; }
+    if (toScheduleCourse(group.primary).key !== pending.key && !expandedGroups.has(group.groupKey)) {
+      setExpandedGroups(new Set([...expandedGroups, group.groupKey]));
+      return;
+    }
+    const article = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-course-key]') ?? [])].find((element) => element.dataset.courseKey === pending.key);
+    article?.querySelector<HTMLElement>('[data-schedule-action]')?.focus({ preventScroll: true });
+    actionFocus.current = null;
+  }, [groups, scheduledKeys, expandedGroups]);
+  const titleCount = new Set(results.map((course) => course.title)).size;
   const pages = Math.max(1, Math.ceil(groups.length / pageSize));
   const current = Math.min(page, pages - 1);
   const shown = groups.slice(current * pageSize, (current + 1) * pageSize);
@@ -334,7 +356,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     return next;
   });
 
-  const renderCourseCard = (course: Course, nested = false) => {
+  const renderCourseCard = (course: Course, nested = false, groupControl?: React.ReactNode) => {
     const key = toScheduleCourse(course).key;
     const scheduled = scheduledKeys.has(key);
     const candidate = candidateKeys.has(key);
@@ -352,9 +374,10 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     if (phone) {
       return (
         <article
+          data-course-key={key}
           data-row="compact"
           data-clash={clashing ? 'true' : undefined}
-          className={`bg-white px-4 py-1.5 ${nested ? 'rounded-xl border border-base-300/70' : ''}`}
+          className={`bg-white px-4 py-1 ${nested ? 'rounded-xl border border-base-300/70' : ''}`}
         >
           <div className="flex items-center gap-2">
             <button
@@ -376,15 +399,15 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
             </button>
             {scheduled ? (
-              <button type="button" className="btn btn-circle size-11 min-h-11 shrink-0" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
+              <button type="button" className="btn btn-circle size-11 min-h-11 shrink-0" data-schedule-action aria-label={`移出課表：${course.title}`} onClick={() => changeSchedule(course, true)}>
                 <Minus className="size-5" aria-hidden="true" />
               </button>
             ) : (
               <button
                 type="button"
                 className={`btn btn-circle size-11 min-h-11 shrink-0 ${clashing ? '' : 'btn-primary'}`}
-                aria-label={`加入課表：${course.title}`}
-                onClick={() => { onAdd(course); fold(false); }}
+                data-schedule-action aria-label={`加入課表：${course.title}`}
+                onClick={() => changeSchedule(course, false)}
               >
                 <Plus className="size-5" aria-hidden="true" />
               </button>
@@ -429,26 +452,25 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     // 桌機：專為右側工作欄設計的 2–3 行緊湊白卡，左側色條區分必修霧藍／其他米杏／衝堂珊瑚虛線。
     return (
       <article
+          data-course-key={key}
         data-clash={clashing ? 'true' : undefined}
-        className={`rounded-xl border border-base-300/80 border-l-4 px-3 py-1.5 shadow-xs ${bar} ${nested ? 'bg-white/90' : 'bg-white'}`}
+        className={`rounded-xl border border-base-300/80 border-l-4 px-3 py-1 shadow-xs ${bar} ${nested ? 'bg-white/90' : 'bg-white'}`}
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+          <div className="flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1">
             <button
               type="button"
               aria-expanded={open}
               aria-controls={detailsId}
               onClick={() => setExpanded(open ? null : key)}
-              className="flex min-h-11 min-w-0 items-center text-left"
+              className="flex min-h-11 min-w-0 flex-1 items-center text-left"
             >
-              <h3 title={course.title} className={`break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
+              <h3 title={course.title} className={`line-clamp-2 break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
               <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
             </button>
-            {requirement && <span className="rounded-full bg-base-200 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-base-content/80">{requirement}</span>}
-            {passed && <span className="chip shadow-none" title={`你已通過「${passed}」`}>已修過</span>}
-            <CourseTags course={course} />
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {groupControl}
             {!scheduled && (
               <button
                 type="button"
@@ -462,7 +484,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               </button>
             )}
             {scheduled ? (
-              <button type="button" className="btn btn-sm min-h-11 gap-1 px-3" aria-label={`移出課表：${course.title}`} onClick={() => onRemove(course)}>
+              <button type="button" className="btn btn-sm min-h-11 gap-1 px-3" data-schedule-action aria-label={`移出課表：${course.title}`} onClick={() => changeSchedule(course, true)}>
                 <Minus className="size-4" aria-hidden="true" />
                 移出
               </button>
@@ -470,9 +492,9 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               <button
                 type="button"
                 className={`btn btn-sm min-h-11 gap-1 px-3 ${clashing ? '' : 'btn-primary'}`}
-                aria-label={`加入課表：${course.title}`}
+                data-schedule-action aria-label={`加入課表：${course.title}`}
                 title={clashing ? `會與${quoteTitles(clashes)}衝堂` : undefined}
-                onClick={() => { onAdd(course); fold(false); }}
+                onClick={() => changeSchedule(course, false)}
               >
                 <Plus className="size-4" aria-hidden="true" />
                 加入
@@ -483,22 +505,20 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         <p data-testid="card-summary" title={summary} className="tabular mt-0.5 truncate text-xs leading-snug text-base-content/75">
           {summary}
         </p>
-        {(offering || clashing) && (
-          <div className="mt-0.5 space-y-0.5">
-            {offering && (
-              <p title={offering} className="line-clamp-1 text-xs leading-snug text-base-content/75">
-                {offering}
-              </p>
-            )}
-            {clashing && (
-              <p className="flex items-center gap-1 text-xs font-bold leading-snug text-coral-ink">
-                <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>與{quoteTitles(clashes)}衝堂</span>
-              </p>
-            )}
+        <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs leading-snug">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+          {requirement && <span className="shrink-0 rounded-full bg-base-200 px-2 text-base-content/80">{requirement}</span>}
+          {passed && <span className="chip shrink-0" title={`你已通過「${passed}」`}>已修過</span>}
+          {courseTags(course).map((tag) => <span key={tag} className="chip shrink-0">{tag}</span>)}
+          {clashing ? (
+            <p title={`與${quoteTitles(clashes)}衝堂`} className="flex min-w-0 items-center gap-1 font-bold text-coral-ink">
+              <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">與{quoteTitles(clashes)}衝堂</span>
+            </p>
+          ) : null}
+          {offering && <p title={offering} className="line-clamp-1 min-w-0 truncate text-base-content/75">{offering}</p>}
           </div>
-        )}
-        {open && <CourseDetails course={course} id={detailsId} />}
+        </div>
+        {open && <CourseDetails course={course} id={detailsId} withBasics />}
       </article>
     );
   };
@@ -693,7 +713,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         );
       })()}
 
-      <div className={`well flex min-h-48 flex-1 flex-col overflow-hidden rounded-2xl max-md:-mx-3 max-md:rounded-none max-md:bg-transparent max-md:shadow-none ${results.length > 0 ? 'md:min-h-[21rem]' : ''}`}>
+      <div className={`well flex min-h-48 flex-1 flex-col overflow-hidden rounded-2xl max-md:-mx-3 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none ${results.length > 0 ? 'md:min-h-[21rem]' : ''}`}>
         {!filtering ? (
           <p className="p-4 text-sm text-base-content/80">打課名、老師、課號或系所，例如「經濟系」。</p>
         ) : (
@@ -701,7 +721,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             {phone && (results.length > 0 || clashCount > 0) && (
               // 手機：一行細的計數（對照圖）；會衝堂的課用上面的「不衝堂」標籤開關，這裡只講有幾門。
               <p data-testid="result-count" className="tabular px-4 py-1 text-xs text-base-content/75">
-                {results.length} 門{groups.length < results.length && `（${groups.length} 種課名）`}{clashCount > 0 && !showClashes && <>・另有 <span className="font-bold text-coral-ink">{clashCount}</span> 門會衝堂</>}
+                {results.length} 門{!phone && titleCount < results.length && `（${titleCount} 種課名）`}{clashCount > 0 && !showClashes && <>・另有 <span className="font-bold text-coral-ink">{clashCount}</span> 門會衝堂</>}
               </p>
             )}
             {(hiddenCount > 0 || (!phone && clashCount > 0) || (ignorePreferences && hasPreferences)) && (
@@ -735,7 +755,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             <ul
               ref={listRef}
               aria-label="搜尋結果"
-              className={`relative min-h-0 flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300/70 px-0' : 'space-y-1.5 px-2 py-1.5'}`}
+              className={`relative min-h-0 flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300/70 px-0' : 'space-y-1 px-2 py-1.5'}`}
               onScroll={(event) => { if (event.currentTarget.scrollTop > 16) fold(false); }}
             >
               {shown.map(({ primary, others, groupKey }) => {
@@ -743,20 +763,21 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
                 const groupOpen = expandedGroups.has(groupKey);
                 const othersId = `group-others-${primaryKey.replace(':', '-')}`;
                 return (
-                  <li key={primaryKey}>
-                    {renderCourseCard(primary)}
-                    {others.length > 0 && (
-                      <div className={phone ? 'bg-base-200/40 px-4 pb-1.5' : 'mt-1'}>
+                  <li key={phone || isCodeQuery ? primaryKey : groupKey}>
+                    {renderCourseCard(primary, false, others.length > 0 ? (
                         <button
                           type="button"
                           aria-expanded={groupOpen}
                           aria-controls={groupOpen ? othersId : undefined}
                           onClick={() => toggleGroup(groupKey)}
-                          className={`btn btn-ghost btn-sm min-h-11 gap-1 px-3 text-xs font-bold text-mist-ink ${phone ? '' : 'ml-1'}`}
+                          className="btn btn-ghost btn-sm min-h-11 shrink-0 gap-1 px-1 text-xs font-bold text-mist-ink"
                         >
                           <ChevronDown className={`size-4 transition-transform ${groupOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
                           {groupOpen ? `收起其餘 ${others.length} 班` : `還有 ${others.length} 個班別`}
                         </button>
+                    ) : undefined)}
+                    {others.length > 0 && (
+                      <div>
                         {groupOpen && (
                           <ul
                             id={othersId}
@@ -805,7 +826,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             <p className="min-w-0 flex-1 text-xs leading-relaxed text-base-content/80">本工具僅供排課使用，課程疑義請洽教務處或開課單位，選課結果以學校系統為準。</p>
             {!phone && results.length > 0 && groups.length <= PAGE_SIZES[0]! && (
               <span className="tabular shrink-0 text-xs">
-                {results.length} 門{groups.length < results.length ? `（${groups.length} 種課名）` : '課'}
+                {results.length} 門{titleCount < results.length ? `（${titleCount} 種課名）` : '課'}
               </span>
             )}
           </div>

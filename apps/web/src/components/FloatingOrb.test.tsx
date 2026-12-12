@@ -63,7 +63,8 @@ describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
     expect(buttons[0]).toHaveTextContent('小山');
     expect(buttons[1]).toHaveTextContent('搜尋');
     expect(buttons[2]).toHaveTextContent('候選');
-    expect(buttons[2]).toHaveTextContent('3');
+    expect(buttons[2]!.parentElement).toHaveTextContent('3');
+    expect(buttons[2]).toHaveAccessibleDescription('3 門候選課');
     expect(buttons[3]).toHaveTextContent('條件');
     expect(buttons[4]).toHaveTextContent('匯出');
     expect(buttons[5]).toHaveTextContent('畢業');

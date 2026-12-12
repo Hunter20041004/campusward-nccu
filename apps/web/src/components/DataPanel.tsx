@@ -179,7 +179,7 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
 
       {preview && (
         <section aria-label="匯入預覽" className="space-y-2 rounded-2xl border border-base-300/80 bg-base-200/55 p-3.5 text-sm">
-          <div className="rounded-xl border border-base-300/80 bg-base-100 p-3 shadow-2xs">
+          <div className="rounded-2xl border border-base-300/80 bg-base-100 p-3 shadow-2xs">
             <p className="font-medium text-base-content">
               檔案含 {preview.summary.terms.length} 個學期、{preview.summary.scheduled} 門排入的課、{preview.summary.manualCourses} 門手動課程
               {preview.summary.skippedCourses > 0 && `；${preview.summary.skippedCourses} 門舊資料無法對應，會略過`}。
@@ -187,8 +187,8 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
             <p className="mt-1 text-xs leading-relaxed text-base-content/75">會取代這台裝置上的課表與設定。匯入前會保留目前的資料，之後可以按「還原匯入前的資料」回到現在的狀態。</p>
           </div>
           <div className="flex gap-2">
-            <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-xl px-3.5" onClick={() => { onReplace(preview.data); setPreview(null); setMessage('已匯入，原本的資料已備份。'); }}>確認匯入</button>
-            <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-xl" onClick={() => setPreview(null)}>取消</button>
+            <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-2xl px-3.5" onClick={() => { onReplace(preview.data); setPreview(null); setMessage('已匯入，原本的資料已備份。'); }}>確認匯入</button>
+            <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-2xl" onClick={() => setPreview(null)}>取消</button>
           </div>
         </section>
       )}
@@ -197,8 +197,8 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
         <div role="group" aria-label="確認清除" className="space-y-2 rounded-2xl border border-coral-ink/45 bg-base-100 p-3.5 text-sm shadow-xs">
           <p className="leading-relaxed text-base-content">會刪除這台裝置上的所有課表、備案、設定、保留的備份與 Gemini 金鑰，無法復原。建議先匯出資料。</p>
           <div className="flex gap-2">
-            <button type="button" className="btn btn-danger btn-sm min-h-11 rounded-xl" onClick={() => { onClear(); setConfirmClear(false); setMessage('已清除本機資料。'); }}>確認清除</button>
-            <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-xl" onClick={() => setConfirmClear(false)}>取消</button>
+            <button type="button" className="btn btn-danger btn-sm min-h-11 rounded-2xl" onClick={() => { onClear(); setConfirmClear(false); setMessage('已清除本機資料。'); }}>確認清除</button>
+            <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-2xl" onClick={() => setConfirmClear(false)}>取消</button>
           </div>
         </div>
       )}

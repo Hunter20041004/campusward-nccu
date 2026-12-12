@@ -461,7 +461,12 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   const startMode = planner.entries.length === 0;
   const focusClass = () => {
     if (phone && !startMode) setPhoneToolsOpen(true);
-    setTimeout(() => classInputRef.current?.focus(), 0);
+    setTimeout(() => {
+      const input = classInputRef.current;
+      const trigger = input?.closest('[data-class-settings]')?.querySelector<HTMLButtonElement>('button');
+      if (trigger?.getAttribute('aria-expanded') === 'false') trigger.click();
+      setTimeout(() => input?.focus(), 0);
+    }, 0);
   };
   const hasCopyableCourses = planner.entries.some(({ course }) => course.code);
   const identityLabel = planner.profile.className
@@ -502,7 +507,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
     {/* 手機底部有分頁列和小山按鈕（離底 80–144px）：留足空白，列表最後的「加入」與「複製課號」不會被蓋住。 */}
     <div className="min-h-dvh pb-44 md:pb-4">
       <Header termLabel={ready ? data.label : data.status === 'loading' ? '載入中' : '—'} {...(fetchedAt ? { fetchedAt } : {})} onGuide={() => setGuideOpen(true)} />
-      <main data-mobile-view={mobileView} className="mx-auto max-w-[1600px] md:px-6 md:pt-2">
+      <main data-mobile-view={mobileView} className="mx-auto max-w-[1600px] md:px-6 md:pt-1">
         {data.status === 'error' && (
           <p role="alert" className="well mb-3 rounded-2xl px-4 py-3 text-sm text-coral-ink max-md:mx-3 max-md:mt-2">
             課程資料暫時載入不了，請檢查網路後重新整理。已排的課表仍保存在這台裝置。
@@ -522,7 +527,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             {phone ? (
               <h2 id="timetable-title" className="sr-only">模擬課表</h2>
             ) : (
-              <div className="border-b border-base-300/70 px-3.5 py-1.5">
+              <div className="border-b border-base-300/70 px-3.5 py-0">
                 <PlanBar
                   {...planBarProps}
                   compact
@@ -534,7 +539,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 />
               </div>
             )}
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 py-2 max-md:space-y-0 max-md:p-0">
+            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-1 max-md:space-y-0 max-md:p-0">
               {phone && phoneToolsOpen && <div data-sheet-backdrop="" aria-hidden="true" className="fixed inset-0 z-[25] bg-neutral/30 md:hidden" onClick={() => setPhoneToolsOpen(false)} />}
               <div
                 id="planning-tools"
@@ -542,7 +547,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                   ? `space-y-3 ${phoneToolsOpen
                     ? 'sheet-up fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 max-h-[calc(100dvh-9.5rem)] overflow-y-auto rounded-t-3xl bg-base-100 px-4 pb-8 shadow-[0_-8px_30px_rgb(0_0_0/0.18)]'
                     : startMode ? 'px-3 pt-3 [&>*:not([data-start-card])]:hidden' : 'hidden'}`
-                  : 'flex flex-wrap items-center gap-1.5'}
+                  : 'relative flex flex-wrap items-center gap-1.5'}
               >
               {phone && phoneToolsOpen && (
                 <div className="sticky top-0 z-10 -mx-4 flex items-center gap-2 bg-base-100 px-4 pt-3 pb-1 md:hidden">

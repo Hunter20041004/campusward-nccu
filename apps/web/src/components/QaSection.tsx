@@ -107,7 +107,7 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
           <span className="sr-only">想問課程的什麼</span>
           <input value={question} maxLength={500} onChange={(event) => setQuestion(event.target.value)} placeholder="例如：哪些課期末是交報告？" />
         </label>
-        <button type="submit" className="btn btn-primary btn-sm min-h-11 rounded-xl px-3.5" disabled={busy || !question.trim()}>
+        <button type="submit" className="btn btn-primary btn-sm min-h-11 rounded-2xl px-3.5" disabled={busy || !question.trim()}>
           {busy ? '查詢中…' : '查課綱'}
         </button>
       </form>

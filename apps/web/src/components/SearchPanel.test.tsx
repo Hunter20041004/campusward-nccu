@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { rowToCourse, type Course } from '@campusward/engine';
+import { rowToCourse, toScheduleCourse, type Course } from '@campusward/engine';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
 import { groupCoursesByTitle, SearchPanel } from './SearchPanel.tsx';
@@ -550,7 +550,7 @@ describe('search results on a phone', () => {
 
 // 2026-12-08 點 3a：桌機搜課卡收成 2–3 行（右欄 440px 也不再退化成 6 行直堆）。
 describe('compact desktop card', () => {
-  test('puts the title, tags and both action buttons on the first line, and one summary line below', () => {
+  test('keeps title and actions together, then time and tags in two compact rows', () => {
     setup('英文');
     const card = screen.getByRole('article');
     const heading = within(card).getByRole('heading');
@@ -558,8 +558,8 @@ describe('compact desktop card', () => {
     const top = heading.closest('div.flex')!.parentElement!;
     expect(top).toContainElement(within(card).getByRole('button', { name: '加入候選：英文（一）' }));
     expect(top).toContainElement(within(card).getByRole('button', { name: '加入課表：英文（一）' }));
-    expect(top).toHaveTextContent('外文通識');
-    expect(top).toHaveTextContent('英語授課');
+    expect(card).toHaveTextContent('外文通識');
+    expect(card).toHaveTextContent('英語授課');
     expect(within(card).getByRole('button', { name: '加入課表：英文（一）' })).toHaveClass('min-h-11', 'btn-primary');
     expect(within(card).getByRole('button', { name: '加入候選：英文（一）' })).toHaveClass('min-h-11', 'min-w-11');
     expect(card.innerHTML).not.toMatch(/grid-cols/);
@@ -679,16 +679,50 @@ describe('grouping sections of the same course', () => {
     expect(screen.getAllByRole('article')).toHaveLength(6);
   });
 
-  test('on a phone the toggle is there too, and the count keeps the 門 prefix and mentions the titles', async () => {
+  test('on a phone every section remains directly available without desktop grouping', async () => {
     const { phoneScreen } = await import('../test/phoneScreen.ts');
     const restore = phoneScreen();
     try {
       setup('國文', { courses: sections });
-      expect(screen.getByRole('button', { name: '還有 2 個班別' })).toHaveClass('min-h-11');
-      expect(screen.getByTestId('result-count')).toHaveTextContent(/^3 門（1 種課名）/);
-    } finally {
-      restore();
-    }
+      expect(screen.queryByRole('button', { name: /個班別/ })).toBeNull();
+      expect(screen.getAllByRole('article')).toHaveLength(3);
+      expect(screen.getAllByRole('button', { name: '加入課表：國文－古典詩選讀' })).toHaveLength(3);
+      expect(screen.getByTestId('result-count')).toHaveTextContent(/^3 門$/);
+    } finally { restore(); }
+  });
+
+  test('adding the representative keeps that section visible, its details open and the action focused', async () => {
+    const user = userEvent.setup();
+    const props = { courses: sections, query: '國文', scheduledKeys: new Set<string>(), candidateKeys: new Set<string>(), onAdd: vi.fn(), onRemove: vi.fn(), onCandidate: vi.fn() };
+    const view = render(<SearchPanel {...props} />);
+    await user.click(screen.getByRole('button', { name: /國文－古典詩選讀.*看詳細資料/ }));
+    const add = screen.getByRole('button', { name: '加入課表：國文－古典詩選讀' });
+    add.focus();
+    await user.keyboard('{Enter}');
+    view.rerender(<SearchPanel {...props} scheduledKeys={new Set([toScheduleCourse(sections[0]!).key])} />);
+    expect(screen.getByRole('article')).toHaveTextContent('甲老師');
+    expect(screen.getByRole('region', { name: '國文－古典詩選讀 詳細資料' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '移出課表：國文－古典詩選讀' })).toHaveFocus();
+  });
+
+  test('adding a clashing section keeps focus and details when it moves to the fit group', async () => {
+    const user = userEvent.setup();
+    const props = { courses: sections, query: '國文', scheduledKeys: new Set<string>(), candidateKeys: new Set<string>(), onAdd: vi.fn(), onRemove: vi.fn(), onCandidate: vi.fn(), clashesOf: () => ['已排課'] };
+    const view = render(<SearchPanel {...props} />);
+    await user.click(screen.getByRole('button', { name: /國文－古典詩選讀.*看詳細資料/ }));
+    screen.getByRole('button', { name: '加入課表：國文－古典詩選讀' }).focus();
+    await user.keyboard('{Enter}');
+    view.rerender(<SearchPanel {...props} scheduledKeys={new Set([toScheduleCourse(sections[0]!).key])} clashesOf={(course) => course === sections[0] ? [] : ['已排課']} />);
+    expect(screen.getByRole('button', { name: '移出課表：國文－古典詩選讀' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: '國文－古典詩選讀 詳細資料' })).toBeVisible();
+  });
+
+  test('the details expose the complete course number and time even when the compact summary truncates', async () => {
+    setup('國文', { courses: sections });
+    await userEvent.setup().click(screen.getByRole('button', { name: /國文－古典詩選讀.*看詳細資料/ }));
+    const details = screen.getByRole('region', { name: '國文－古典詩選讀 詳細資料' });
+    expect(details).toHaveTextContent('課號900401001');
+    expect(details).toHaveTextContent('時間週一 34（10:10–12:00）');
   });
 
   test('clashing courses are grouped on their own, after the ones that fit', async () => {
@@ -698,5 +732,6 @@ describe('grouping sections of the same course', () => {
     await user.click(screen.getByRole('button', { name: '另有 1 門會衝堂（展開）' }));
     expect(screen.getAllByRole('article')).toHaveLength(2);
     expect(screen.getAllByRole('article')[1]).toHaveAttribute('data-clash', 'true');
+    expect(screen.getByText('3 門（1 種課名）')).toBeInTheDocument();
   });
 });

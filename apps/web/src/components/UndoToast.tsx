@@ -22,12 +22,12 @@ export function UndoToast({ label, changeId = null, onUndo, onExpire, action, er
       role="status"
       aria-label="最近的修改"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 md:bottom-5 md:left-6 md:right-auto md:w-[calc(50%-3rem)] md:justify-center md:px-0 lg:left-[max(1.5rem,calc((100vw-1600px)/2+1.5rem))] lg:w-[calc((min(100vw,1600px)-9.5rem)*0.6)]"
+      className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 md:bottom-5 md:left-6 md:right-auto md:w-[calc((100vw-9.5rem)/2)] md:justify-center md:px-0 lg:left-[max(1.5rem,calc((100vw-1600px)/2+1.5rem))] lg:w-[calc((min(100vw,1600px)-10.5rem)*1.55/2.55)]"
     >
       {error && (
-        <div role="alert" className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-neutral py-2 pl-4 pr-2 text-sm text-neutral-content shadow-lg">
+        <div role="alert" className="pointer-events-auto flex max-w-full items-center gap-2 rounded-2xl bg-neutral py-2 pl-4 pr-2 text-sm text-neutral-content shadow-lg">
           <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
+          <span className="min-w-0 break-words">{error}</span>
           <button type="button" onClick={onDismissError} className="btn btn-ghost btn-sm min-h-11 gap-1 text-neutral-content hover:bg-neutral-content/20">
             <X className="size-4" aria-hidden="true" />
             知道了
@@ -36,7 +36,7 @@ export function UndoToast({ label, changeId = null, onUndo, onExpire, action, er
       )}
       {label && !error && (
         // 有換班按鈕時字比較多：窄螢幕讓說明自己一行，按鈕排在下面，不擠成一直條。
-        <div className={`pointer-events-auto flex items-center bg-neutral py-2 pl-5 pr-2 text-sm text-neutral-content shadow-lg ${action ? 'flex-wrap gap-x-3 gap-y-0.5 rounded-2xl' : 'gap-3 rounded-full'}`}>
+        <div className={`pointer-events-auto flex max-w-full items-center bg-neutral py-2 pl-5 pr-2 text-sm text-neutral-content shadow-lg ${action ? 'flex-wrap gap-x-3 gap-y-0.5 rounded-2xl' : 'flex-wrap gap-3 rounded-2xl'}`}>
           <span className={action ? 'min-w-0 basis-full py-1 sm:basis-auto' : ''}>{label}</span>
           {action && (
             <button type="button" aria-label={actionAriaLabel} onClick={action.onClick} className="btn btn-ghost btn-sm min-h-11 gap-1 text-neutral-content underline underline-offset-4 hover:bg-neutral-content/20">

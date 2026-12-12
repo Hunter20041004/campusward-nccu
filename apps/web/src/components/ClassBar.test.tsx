@@ -273,3 +273,14 @@ describe('ClassBar', () => {
     expect(document.activeElement).toBe(screen.getByText(/本學期必修 4 門都在課表上/).closest('p'));
   });
 });
+
+test('desktop class settings stay behind a compact summary and remain available when opened', async () => {
+  setup({ className: '資訊二', level: 'undergrad', year: 2 }, { compact: true });
+  expect(screen.queryByRole('combobox', { name: '系級' })).toBeNull();
+  const summary = screen.getByRole('button', { name: '系級設定：資訊二' });
+  await userEvent.setup().click(summary);
+  expect(screen.getByRole('combobox', { name: '系級' })).toHaveValue('資訊二');
+  expect(screen.getByRole('region', { name: '資訊二 本學期必修' })).toHaveTextContent('本學期必修');
+  await userEvent.setup().click(summary);
+  expect(screen.queryByRole('combobox', { name: '系級' })).toBeNull();
+});

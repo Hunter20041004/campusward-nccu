@@ -67,7 +67,7 @@ const DEMO_SCENARIOS = [
   { id: 'clash', label: '試試衝堂攔截', note: '模擬 AI 誤排衝堂課，看確定性規則當場擋下', primary: false },
   { id: 'batch', label: '試試一次補 2 門', note: '一次排入兩門不衝堂課，體驗多門修改與復原', primary: false },
 ] as const;
-const cardAction = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-base-300/90 bg-base-100 px-3 py-1.5 text-xs font-semibold text-base-content shadow-2xs transition-colors hover:bg-base-200/70 disabled:cursor-not-allowed disabled:opacity-55';
+const cardAction = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-base-300/90 bg-base-100 px-3 py-1.5 text-xs font-semibold text-base-content shadow-2xs transition-colors hover:bg-base-200/70 disabled:cursor-not-allowed disabled:opacity-55';
 const demoBadge = 'mr-1.5 inline-flex items-center rounded-full border border-accent/45 bg-mint-wash px-2 py-0.5 text-xs font-medium text-base-content';
 
 /**
@@ -364,7 +364,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               這個分頁記住金鑰（關掉分頁就清除）
             </label>
             {keyError && <p role="alert" className="text-coral-ink">{keyError}</p>}
-            <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-xl px-3.5" onClick={saveKey}>使用這把金鑰</button>
+            <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-2xl px-3.5" onClick={saveKey}>使用這把金鑰</button>
             <p className="text-xs text-base-content/75">金鑰只留在這個分頁，重新整理要再貼一次。其他說明見<a className="link" href="/privacy#gemini">隱私說明</a>。</p>
           </div>
         )}
@@ -381,7 +381,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       );
     }
     const { outcome } = message;
-    if (outcome.kind === 'failed') return <p key={message.id} role="alert" className="rounded-xl border border-coral-ink/35 bg-base-100 px-3 py-2 text-xs text-coral-ink">{outcome.message}</p>;
+    if (outcome.kind === 'failed') return <p key={message.id} role="alert" className="rounded-2xl border border-coral-ink/35 bg-base-100 px-3 py-2 text-xs text-coral-ink">{outcome.message}</p>;
     return (
       <div key={message.id} className="flex items-start gap-2.5">
         <Xiaoshan size={32} mood={outcome.kind === 'rejected' ? 'worried' : outcome.kind === 'applied' ? 'happy' : 'idle'} />
@@ -419,7 +419,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               <button
                 {...(message === latestConfirm ? { ref: confirmButton } : {})}
                 type="button"
-                className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-xl px-3.5"
+                className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-2xl px-3.5"
                 onClick={() => {
                   // 先標成已處理，按鈕就不能再按第二次（不然會多刪備案、蓋掉復原點）。
                   setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, resolved: true } : item)));
@@ -463,7 +463,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               type="button"
               aria-pressed={mode === id}
               disabled={busy}
-              className={`inline-flex min-h-11 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+              className={`inline-flex min-h-11 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-2.5 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
                 mode === id
                   ? 'border border-base-300/80 bg-base-100 font-semibold text-mist-ink shadow-xs'
                   : 'border border-transparent font-medium text-base-content/75 hover:bg-base-100/60 hover:text-base-content'
@@ -492,7 +492,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                 </div>
                 {clashFix && (
                   <div className="mt-2.5 pl-10">
-                    <button type="button" className="btn btn-primary btn-sm h-auto min-h-11 gap-1.5 whitespace-normal rounded-xl py-1.5 text-left text-xs" aria-label={clashFix.description} onClick={clashFix.onClick}>
+                    <button type="button" className="btn btn-primary btn-sm h-auto min-h-11 gap-1.5 whitespace-normal rounded-2xl py-1.5 text-left text-xs" aria-label={clashFix.description} onClick={clashFix.onClick}>
                       <ArrowLeftRight className="size-4 shrink-0" aria-hidden="true" />{clashFix.description}
                     </button>
                   </div>
@@ -520,13 +520,13 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                   </div>
                   <ul className="space-y-2">
                     {DEMO_SCENARIOS.map(({ id, label, note, primary }) => (
-                      <li key={id} className="flex items-center justify-between gap-3 rounded-xl border border-base-300/80 bg-base-100 px-3 py-2 shadow-2xs">
+                      <li key={id} className="flex items-center justify-between gap-3 rounded-2xl border border-base-300/80 bg-base-100 px-3 py-2 shadow-2xs">
                         <p className="min-w-0 flex-1 text-xs leading-relaxed text-base-content/80">{note}</p>
                         <button
                           type="button"
                           className={primary
-                            ? 'btn btn-primary btn-sm min-h-11 shrink-0 rounded-xl px-3.5 text-xs font-semibold'
-                            : 'inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-base-300/90 bg-base-100 px-3 text-xs font-semibold text-mist-ink transition-colors hover:border-primary/50 hover:bg-base-200/50 disabled:cursor-not-allowed disabled:opacity-55'}
+                            ? 'btn btn-primary btn-sm min-h-11 shrink-0 rounded-2xl px-3.5 text-xs font-semibold'
+                            : 'inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-base-300/90 bg-base-100 px-3 text-xs font-semibold text-mist-ink transition-colors hover:border-primary/50 hover:bg-base-200/50 disabled:cursor-not-allowed disabled:opacity-55'}
                           onClick={demoHandlers[id]}
                           disabled={!ready || busy}
                         >
@@ -537,7 +537,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                   </ul>
                 </div>
               ) : (
-                <div role="group" aria-label="免金鑰示範" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-base-300/70 bg-base-200/50 px-2.5 py-1.5">
+                <div role="group" aria-label="免金鑰示範" className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-base-300/70 bg-base-200/50 px-2.5 py-1.5">
                   <span className="mr-1 text-xs font-medium text-base-content/75">其他示範：</span>
                   {DEMO_SCENARIOS.map(({ id, label }) => (
                     <button
@@ -581,7 +581,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
             <span className="sr-only">想怎麼排</span>
             <textarea
               ref={composer}
-              className="min-h-11 w-full resize-none bg-transparent px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/55 focus:outline-none"
+              className="textarea min-h-11 w-full resize-none px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/55 focus:outline-none"
               rows={2}
               value={request}
               maxLength={1000}
@@ -593,7 +593,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               }}
             />
           </label>
-          <button type="submit" className="btn btn-primary btn-sm min-h-11 shrink-0 gap-1.5 rounded-xl px-3.5" disabled={!ready || busy || !request.trim() || (setupOpen && !aiReady)}>
+          <button type="submit" className="btn btn-primary btn-sm min-h-11 shrink-0 gap-1.5 rounded-2xl px-3.5" disabled={!ready || busy || !request.trim() || (setupOpen && !aiReady)}>
             <Send className="size-4" aria-hidden="true" />{busy ? 'AI 處理中…' : '送出'}
           </button>
         </form>

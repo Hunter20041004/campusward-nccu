@@ -1,14 +1,14 @@
 import { CircleHelp } from 'lucide-react';
-import { OrbMark } from './OrbMark.tsx';
+import { Xiaoshan } from '../buddy/Xiaoshan.tsx';
 
 export function Header({ termLabel, fetchedAt, onGuide }: { termLabel: string; fetchedAt?: string; onGuide: () => void }) {
   const updatedDate = fetchedAt ? fetchedAt.slice(0, 10) : '';
   return (
     <header className="sticky top-0 z-20 border-b border-base-300/80 bg-base-100/95 backdrop-blur-sm">
-      {/* 手機一行 48px；桌機精簡為 56px（md:h-14），把首屏垂直空間還給課表。 */}
-      <div className="mx-auto flex h-12 max-w-[1600px] items-center gap-2 px-3 md:h-14 md:gap-3 md:px-6">
+      {/* 手機一行 48px；桌機同樣 48px，把首屏垂直空間還給課表。 */}
+      <div className="mx-auto flex h-12 max-w-[1600px] items-center gap-2 px-3 md:h-12 md:gap-3 md:px-6">
         <a href="/" className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-field text-base font-bold tracking-tight text-mist-ink md:gap-2 md:text-lg">
-          <OrbMark />
+          <Xiaoshan size={32} />
           <span>Campusward<span className="max-md:hidden"> 排課</span></span>
         </a>
         <span

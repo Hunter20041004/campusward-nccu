@@ -13,7 +13,7 @@ import {
   type IdentityProfile,
   type ScheduleEntry,
 } from '@campusward/engine';
-import { BookCheck, GraduationCap, Plus, Search, TriangleAlert } from 'lucide-react';
+import { BookCheck, ChevronDown, GraduationCap, Plus, Search, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { DAY_LABELS } from './labels.ts';
 
@@ -31,7 +31,7 @@ export interface ClassBarProps {
   /** 排不進去的必修：搜這門課讓學生自己挑班。 */
   onSearch: (text: string) => void;
   inputRef?: RefObject<HTMLInputElement | null>;
-  /** 桌機單行工具列精簡模式：輸入框＋年級與其他工具排在同一列，有必修清單或提醒時再展開。 */
+  /** 桌機系級設定收成按鈕，打開才顯示輸入框、年級與必修清單。 */
   compact?: boolean;
 }
 
@@ -55,7 +55,37 @@ const without = (profile: IdentityProfile, ...fields: (keyof IdentityProfile)[])
  * 課表上方的系級（2026-11-01 易用性審查第 1 名，使用者核可）：選一次系級，就列出本班本學期必修、自動挑不衝堂的班一鍵排入；
  * 年級也決定學分上下限。只依官方開課班級與修別，不從課名猜，畫面寫明「以系上公告為準」。
  */
-export function ClassBar({ courses, profile, onProfile, entries, preferences, suggested, onAddCourses, onSearch, inputRef, compact = false }: ClassBarProps) {
+export function ClassBar(props: ClassBarProps) {
+  const shell = useRef<HTMLDivElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (!props.compact) return;
+    const outside = (event: PointerEvent) => {
+      if (shell.current && !shell.current.contains(event.target as Node)) setSettingsOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [props.compact]);
+  if (!props.compact) return <ClassBarContent {...props} />;
+  return (
+    <div ref={shell} data-class-settings className="contents" onKeyDown={(event) => {
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing && shell.current) {
+        setSettingsOpen(false);
+        shell.current.querySelector<HTMLElement>('button')?.focus();
+      }
+    }}>
+      <button type="button" aria-expanded={settingsOpen} aria-controls="class-settings-panel" onClick={() => setSettingsOpen(!settingsOpen)} aria-label={`系級設定：${props.profile.className ?? '我的系級'}`} className="btn btn-sm min-h-11 list-none gap-1.5 px-3 text-xs [&::-webkit-details-marker]:hidden">
+        <GraduationCap className="size-4 text-mist-ink" aria-hidden="true" />
+        {props.profile.className ?? '我的系級'}<ChevronDown className="size-3.5" aria-hidden="true" />
+      </button>
+      <div id="class-settings-panel" hidden={!settingsOpen} className="relief absolute inset-x-0 top-full z-30 mt-1 max-h-[calc(100dvh-12rem)] overflow-auto p-2">
+        <ClassBarContent {...props} compact={false} />
+      </div>
+    </div>
+  );
+}
+
+function ClassBarContent({ courses, profile, onProfile, entries, preferences, suggested, onAddCourses, onSearch, inputRef, compact = false }: ClassBarProps) {
   const options = useMemo(() => classOptions(courses), [courses]);
   const [draft, setDraft] = useState(profile.className ?? '');
   useEffect(() => setDraft(profile.className ?? ''), [profile.className]);

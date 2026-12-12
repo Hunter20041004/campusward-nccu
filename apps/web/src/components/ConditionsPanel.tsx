@@ -118,7 +118,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
                 aria-pressed={pressed}
                 aria-label={`${DAY_LABELS[day]}空下來`}
                 onClick={() => onPreferences({ freeDays: pressed ? preferences.freeDays.filter((value) => value !== day) : [...preferences.freeDays, day].sort() })}
-                className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border px-3 text-sm transition-colors ${
+                className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-2xl border px-3 text-sm transition-colors ${
                   pressed
                     ? 'border-primary/50 bg-primary/12 font-semibold text-mist-ink'
                     : 'border-base-300/90 bg-base-100 font-medium text-base-content hover:border-primary/40 hover:bg-base-200/50'
@@ -133,7 +133,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
           type="button"
           aria-pressed={Boolean(preferences.noEarly)}
           onClick={() => onPreferences({ noEarly: !preferences.noEarly })}
-          className={`inline-flex min-h-11 cursor-pointer items-center rounded-xl border px-3.5 text-sm transition-colors ${
+          className={`inline-flex min-h-11 cursor-pointer items-center rounded-2xl border px-3.5 text-sm transition-colors ${
             preferences.noEarly
               ? 'border-primary/50 bg-primary/12 font-semibold text-mist-ink'
               : 'border-base-300/90 bg-base-100 font-medium text-base-content hover:border-primary/40 hover:bg-base-200/50'
@@ -157,7 +157,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
           />
         </label>
         {targetError && <p id="internship-error" className="text-sm text-coral-ink">{targetError}</p>}
-        <p role="status" aria-label="實習空檔" className="rounded-xl border border-base-300/70 bg-base-100 px-3 py-2 text-sm">
+        <p role="status" aria-label="實習空檔" className="rounded-2xl border border-base-300/70 bg-base-100 px-3 py-2 text-sm">
           可實習 <strong className="tabular">{formatDays(internship.confirmedDays || internship.availableDays)}</strong> 天
           {internship.tentative && `（有課時間未定，${formatDays(internship.pendingDays)} 天待確認）`}
           ，{internship.meetsTarget ? '達到' : '未達'}每週 {formatDays(preferences.internship.targetDays)} 天的目標

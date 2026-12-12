@@ -6,6 +6,10 @@ import { createBuddyHub } from './buddy/hub.ts';
 
 /** 各工具都保持掛載、只隱藏沒選的；取目前看得到的那一個。 */
 const shown = <T extends HTMLElement>(elements: T[]) => elements.find((element) => !element.closest('[hidden]'))!;
+async function openClassSettings(user: ReturnType<typeof userEvent.setup>) {
+  const trigger = screen.queryByRole('button', { name: /^系級設定/ });
+  if (trigger?.getAttribute('aria-expanded') === 'false') await user.click(trigger);
+}
 import { fakeCatalog } from './test/fakeCatalog.ts';
 import { officialRow } from '../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
 import { memoryStorage } from './test/memoryStorage.ts';
@@ -440,6 +444,7 @@ describe('planner fixes', () => {
     await screen.findByText('115-1');
     expect(shown(screen.getAllByText(/共/))).toHaveTextContent(/^共 0 學分$/);
     expect(screen.queryByText(/設定年級後可檢查/)).toBeNull();
+    await openClassSettings(user);
     await user.click(within(screen.getByRole('radiogroup', { name: '年級' })).getByRole('radio', { name: '大二' }));
     expect(shown(screen.getAllByText(/共/))).toHaveTextContent('共 0 學分（12–25）');
   });
@@ -648,6 +653,8 @@ describe('class and preferences set once', () => {
     await screen.findByText('115-1');
     await user.click(within(screen.getByRole('navigation', { name: '工具' })).getByRole('button', { name: '條件' }));
     await user.click(screen.getByRole('button', { name: '週三空下來' }));
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     const region = screen.getByRole('region', { name: '資訊二 本學期必修' });
     expect(region).toHaveTextContent('本學期必修 3 門');
@@ -698,6 +705,8 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     await user.click(screen.getByRole('button', { name: '幫我排滿' }));
     await user.click(screen.getByRole('radio', { name: '15' }));
@@ -718,6 +727,8 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     await user.click(screen.getByRole('button', { name: '幫我排滿' }));
     await user.click(screen.getByRole('radio', { name: '15' }));
@@ -757,6 +768,8 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     expect(screen.getByRole('region', { name: '資訊二 本學期必修' })).toBeInTheDocument();
     const toast = await importWithClass(user, '資科碩一');
@@ -769,6 +782,8 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     const toast = await importWithClass(user, '經濟二');
     expect(toast).toHaveTextContent('已依全人系統資料設定身分：學士班二年級・沒有加修');
@@ -783,6 +798,7 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     await screen.findByText('115-1');
     const toast = await importWithClass(user, '資訊二乙');
     expect(toast).toHaveTextContent('已依全人系統資料設定身分：資訊二・學士班二年級・沒有加修');
+    await openClassSettings(user);
     expect(screen.getByRole('region', { name: '資訊二 本學期必修' })).toBeInTheDocument();
   });
 
@@ -797,6 +813,7 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     // 復原後年級也回到沒設定：學分旁不再有範圍。
     expect(shown(screen.getAllByText(/共/))).toHaveTextContent(/^共 0 學分$/);
     // 復原以後，系級列仍然可以一鍵用匯出檔的系級。
+    await openClassSettings(user);
     expect(screen.getByRole('button', { name: '用這個系級' })).toBeInTheDocument();
   });
 
@@ -804,6 +821,8 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     await user.click(within(screen.getByRole('region', { name: '資訊二 本學期必修' })).getByRole('button', { name: '全部排入' }));
     await user.click(screen.getByRole('button', { name: '另存為新備案' }));
@@ -933,6 +952,8 @@ describe('changes that are not applied are never silent', () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={await seeded(ownPlans(25))} guide={false} />);
     await screen.findByText('115-1');
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     await user.click(screen.getByRole('button', { name: '幫我排滿' }));
     await user.click(screen.getByRole('radio', { name: '15' }));
@@ -1062,6 +1083,8 @@ describe('credits under the minimum, and copying course codes from the timetable
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    const settings = screen.queryByRole('button', { name: /^系級設定/ });
+    if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     await user.type(screen.getByRole('searchbox', { name: '搜課' }), '統計學');
     await user.click(await screen.findByRole('button', { name: '加入課表：統計學' }));
@@ -1201,21 +1224,25 @@ describe('demo safety and graduation sample isolation', () => {
     ];
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    await user.click(screen.getByRole('button', { name: /^系級設定/ }));
     const classInput = screen.getByRole('combobox', { name: '系級' });
     await user.type(classInput, '資訊二');
     await user.tab();
     expect(classInput).toHaveValue('資訊二');
+    await openClassSettings(user);
     expect(screen.getByRole('radio', { name: '大二' })).toBeChecked();
 
     await user.click(within(screen.getByRole('navigation', { name: '工具' })).getByRole('button', { name: '畢業缺口' }));
     await user.click(screen.getByRole('button', { name: '載入範例畢業審查（示範資料）' }));
     expect(screen.getByText('示範資料')).toBeInTheDocument();
     expect(classInput).toHaveValue('資訊二');
+    await openClassSettings(user);
     expect(screen.getByRole('radio', { name: '大二' })).toBeChecked();
     expect(screen.getByRole('status', { name: '最近的修改' })).not.toHaveTextContent('已依全人系統資料設定身分');
 
     await user.click(screen.getByRole('button', { name: '清除修課資料' }));
     expect(classInput).toHaveValue('資訊二');
+    await openClassSettings(user);
     expect(screen.getByRole('radio', { name: '大二' })).toBeChecked();
   });
 
@@ -1231,6 +1258,7 @@ describe('demo safety and graduation sample isolation', () => {
     ];
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
+    await openClassSettings(user);
     await user.click(screen.getByRole('radio', { name: '大二' }));
     const search = screen.getByRole('searchbox', { name: '搜課' });
     for (const [code, name] of [['900001001', '主課甲'], ['900001002', '主課乙'], ['900001003', '主課丙'], ['900001004', '主課丁']] as const) {

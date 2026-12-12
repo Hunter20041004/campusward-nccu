@@ -84,7 +84,7 @@ export function StudentRecordCard({ record, onRecord, courses, profile, onProfil
       {error && <p role="alert" className="text-coral-ink">{error}</p>}
       {message && <p role="status">{message}</p>}
       {record && (
-        <p className="rounded-xl border border-base-300/70 bg-base-100 px-3 py-2 text-xs text-base-content/85">
+        <p className="rounded-2xl border border-base-300/70 bg-base-100 px-3 py-2 text-xs text-base-content/85">
           {[record.enrollment.major, record.enrollment.className].filter(Boolean).join(' · ')}
           {` · 已通過 ${passed} 門`}
           {record.audit.checkedAt && ` · 學校審查資料日期 ${record.audit.checkedAt}`}

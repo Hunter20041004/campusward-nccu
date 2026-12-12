@@ -98,7 +98,7 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
           {plans.map((option) => (
             <label
               key={option.id}
-              className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-mist-ink ${
+              className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-2xl border px-3 text-xs transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-mist-ink ${
                 option.id === planId
                   ? 'border-primary/50 bg-base-100 font-semibold text-mist-ink shadow-2xs'
                   : 'border-base-300/90 bg-base-100/70 font-medium text-base-content hover:bg-base-100'
@@ -121,13 +121,13 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
           </ul>
           <p className="text-xs text-base-content/75">可以先回課表調整。</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-xl" onClick={onBack}>回課表處理</button>
-            <button type="button" className="btn btn-sm min-h-11 rounded-xl" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>仍要複製</button>
+            <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-2xl" onClick={onBack}>回課表處理</button>
+            <button type="button" className="btn btn-sm min-h-11 rounded-2xl" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>仍要複製</button>
           </div>
         </div>
       )}
       {underMinimum && limits && (
-        <p role="note" className="rounded-xl border border-base-300/80 bg-base-100 px-3 py-2 text-sm">
+        <p role="note" className="rounded-2xl border border-base-300/80 bg-base-100 px-3 py-2 text-sm">
           目前 {credits} 學分，還不到下限 {limits.minimum}。確定要少修的話，要在期限內上網申請「超減修習學分數」。
           {minimumSource && <span className="ml-2 text-xs text-base-content/75">出處：{minimumSource}</span>}
         </p>
@@ -162,9 +162,9 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-xl" onClick={onClose}>取消</button>
+        <button type="button" className="btn btn-ghost btn-sm min-h-11 rounded-2xl" onClick={onClose}>取消</button>
         {warnings.length === 0 && !(chosen.length === 0 && allNoManualNeeded) && (
-          <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-xl px-3.5" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>
+          <button type="button" className="btn btn-primary btn-sm min-h-11 rounded-2xl px-3.5" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>
             複製 {chosen.length} 個課號
           </button>
         )}

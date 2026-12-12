@@ -28,7 +28,7 @@ export function CandidatesPanel({ candidates, catalog, scheduledKeys, clashesOf,
             <Heart className="size-5" aria-hidden="true" />還沒有候選課
           </p>
           <p className="leading-relaxed text-base-content/80">在課程搜尋的結果按 ♡，可以先把想修的課收藏到這裡，之後再決定要不要排進課表。</p>
-          <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-xl px-3.5" onClick={onStartSearch}>
+          <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5 rounded-2xl px-3.5" onClick={onStartSearch}>
             <Search className="size-4" aria-hidden="true" />去搜課
           </button>
         </div>
@@ -76,7 +76,7 @@ export function CandidatesPanel({ candidates, catalog, scheduledKeys, clashesOf,
                       ) : course && (
                         <button
                           type="button"
-                          className={`btn btn-sm min-h-11 gap-1 rounded-xl ${clashing ? '' : 'btn-primary'}`}
+                          className={`btn btn-sm min-h-11 gap-1 rounded-2xl ${clashing ? '' : 'btn-primary'}`}
                           aria-label={`加入課表：${title}`}
                           title={clashing ? `會與${quoteTitles(clashes)}衝堂` : undefined}
                           onClick={() => onAdd(key)}
@@ -84,7 +84,7 @@ export function CandidatesPanel({ candidates, catalog, scheduledKeys, clashesOf,
                           <Plus className="size-4" aria-hidden="true" />加入課表
                         </button>
                       )}
-                      <button type="button" className="btn btn-sm min-h-11 gap-1 rounded-xl" aria-label={scheduled ? `從候選與目前課表移除：${title}` : `移除候選：${title}`} onClick={() => onRemove(key)}>
+                      <button type="button" className="btn btn-sm min-h-11 gap-1 rounded-2xl" aria-label={scheduled ? `從候選與目前課表移除：${title}` : `移除候選：${title}`} onClick={() => onRemove(key)}>
                         <Trash2 className="size-4" aria-hidden="true" />移除
                       </button>
                     </span>
