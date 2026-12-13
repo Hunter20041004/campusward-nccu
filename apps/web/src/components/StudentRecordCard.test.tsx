@@ -26,12 +26,13 @@ test('shows a 3-step guide for downloading exportStudentData.json before a recor
 });
 
 // 2026-12-13 #15b：條件和畢業缺口都放這張卡；說明只在畢業缺口完整寫一次，另一處換成一行指引。
+// 審查 f3-c：那一行仍要說匯入是為了什麼、不含分數；完整步驟只留在畢業缺口。
 test('with a pointer, swaps the intro and steps for one line that opens the full guide', async () => {
   const onShowHelp = vi.fn();
   render(<StudentRecordCard record={null} onRecord={vi.fn()} courses={[]} profile={{}} onProfile={vi.fn()} onShowHelp={onShowHelp} />);
   expect(screen.queryByRole('list', { name: '取得全人系統檔案步驟' })).toBeNull();
-  expect(screen.queryByText(/自動標出修過的課/)).toBeNull();
-  expect(screen.getByText(/只留在這台裝置、不送 AI/)).toBeInTheDocument();
+  const pointer = screen.getByText(/自動標出修過的課和畢業還缺什麼/);
+  expect(pointer).toHaveTextContent('只留在這台裝置、不含分數、不送 AI');
   expect(screen.getByLabelText('上傳全人系統匯出檔')).toBeInTheDocument();
   await userEvent.setup().click(screen.getByRole('button', { name: '怎麼取得檔案？看「畢業缺口」' }));
   expect(onShowHelp).toHaveBeenCalledTimes(1);

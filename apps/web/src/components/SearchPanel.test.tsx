@@ -341,6 +341,39 @@ describe('finding the right section', () => {
     expect(titles()).toEqual(['個體經濟學']);
   });
 
+  // 審查 f3-b：偏好開著時，收起的已選條件和「多條件搜尋」的數字也要看得到，不然手機上看不出有偏好在藏課。
+  test('active preferences count as chosen conditions and fold into removable chips', async () => {
+    const user = userEvent.setup();
+    const onPreferences = vi.fn();
+    panel('經濟', { preferences: { freeDays: [2], noEarly: true }, onPreferences });
+    expect(screen.getByRole('button', { name: /多條件搜尋/ })).toHaveTextContent('2');
+    await openFilters(user);
+    fireEvent.scroll(screen.getByRole('list', { name: '搜尋結果' }), { target: { scrollTop: 120 } });
+    const row = screen.getByRole('group', { name: '已選條件' });
+    await user.click(within(row).getByRole('button', { name: '週二空下來，取消條件' }));
+    expect(onPreferences).toHaveBeenLastCalledWith({ freeDays: [] });
+    await user.click(within(screen.getByRole('group', { name: '已選條件' })).getByRole('button', { name: '不要早八，取消條件' }));
+    expect(onPreferences).toHaveBeenLastCalledWith({ noEarly: false });
+  });
+
+  test('多條件搜尋 says which periods 不要早八 skips, like 條件 does', async () => {
+    const user = userEvent.setup();
+    panel('經濟', { preferences: { freeDays: [] }, onPreferences: vi.fn() });
+    await openFilters(user);
+    expect(within(screen.getByRole('group', { name: '偏好' })).getByRole('button', { name: /不要早八/ })).toHaveTextContent('A、B、1 節');
+  });
+
+  // 審查 f3-d：手機上系所選單只有 13rem 寬，長的全名會被切掉；選好後把全名放在 title，收起的小標籤也寫全名。
+  test('the department menu keeps the chosen full name readable', async () => {
+    const user = userEvent.setup();
+    panel();
+    await openFilters(user);
+    const menu = screen.getByRole('combobox', { name: '開課系所' });
+    expect(menu).not.toHaveAttribute('title');
+    await user.selectOptions(menu, '經濟學系');
+    expect(menu).toHaveAttribute('title', '經濟學系');
+  });
+
   test('without a way to save preferences the search shows no preference toggles', async () => {
     const user = userEvent.setup();
     panel('經濟');
@@ -651,9 +684,19 @@ describe('search results on a phone', () => {
       expect(screen.queryByRole('group', { name: '星期' })).toBeNull();
       expect(screen.getByRole('group', { name: '已選條件' })).toBeInTheDocument();
       expect(scrollBy).toHaveBeenCalled();
+      // 審查 f3-a：按鈕跟著條件區藏起來，焦點不能掉到 body；移到結果清單，鍵盤和報讀從結果接著走。
+      expect(screen.getByRole('list', { name: '搜尋結果' })).toHaveFocus();
     } finally {
       window.scrollBy = original;
     }
+  });
+
+  test('on a phone a saved preference shows in the folded chips once the filters were used', async () => {
+    await phone('統計', { preferences: { freeDays: [], noEarly: true }, onPreferences: vi.fn() });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    expect(within(screen.getByRole('group', { name: '已選條件' })).getByRole('button', { name: '不要早八，取消條件' })).toBeInTheDocument();
   });
 
   test('看 N 門結果 waits until there is something to show', async () => {

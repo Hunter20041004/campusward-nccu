@@ -60,7 +60,7 @@ export function StudentRecordCard({ record, onRecord, courses, profile, onProfil
       )}
       {onShowHelp && !record && (
         <p className="flex flex-wrap items-center gap-x-1 text-xs text-base-content/75">
-          只留在這台裝置、不送 AI。
+          匯入後自動標出修過的課和畢業還缺什麼，只留在這台裝置、不含分數、不送 AI。
           <button type="button" className="btn btn-ghost btn-xs min-h-11 px-2 text-mist-ink underline" onClick={onShowHelp}>怎麼取得檔案？看「畢業缺口」</button>
         </p>
       )}
