@@ -44,7 +44,7 @@ import { ConfirmDialog } from './components/ConfirmDialog.tsx';
 import { DataPanel } from './components/DataPanel.tsx';
 import { GraduationPanel } from './components/GraduationPanel.tsx';
 import { isSampleGraduationRecord } from './data/sampleGraduation.ts';
-import { PlanBar } from './components/PlanBar.tsx';
+import { PlanBar, PlanDiffLine } from './components/PlanBar.tsx';
 import { RulesPanel } from './components/RulesPanel.tsx';
 import { SearchPanel, type SearchSlot } from './components/SearchPanel.tsx';
 import { ToolRail, TOOLS, type Tool } from './components/ToolRail.tsx';
@@ -302,7 +302,14 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   // 手機上小山的對話貼到底列：開著時提示條會壓在輸入框上，所以先不跳（回覆卡上有「復原」），關掉對話再出現。
   const phone = usePhone();
   const [cardOpen, setCardOpen] = useState(false);
-  const setCardOpenFor = useCallback((key: string | null) => setCardOpen(key !== null), []);
+  // 桌機的課程面板放在右欄（易用性審查 #7）：點課、換班時課表不動。小山開著時右欄被它佔住，先收起來讓面板出來（對話內容保留）。
+  const [detailsHost, setDetailsHost] = useState<HTMLDivElement | null>(null);
+  // 桌機的「幫我排滿」也打開在右欄（易用性審查 #15c）：課表 1–8 節不被擠出畫面。
+  const [fillHost, setFillHost] = useState<HTMLDivElement | null>(null);
+  const onCourseSelect = useCallback((key: string | null) => {
+    setCardOpen(key !== null);
+    if (key !== null && !phone) setAiOpen(false);
+  }, [phone]);
   const [menuOpen, setMenuOpen] = useState(false);
   // 手機課表（2026-11-18 改版，使用者看過對照圖核可）：課表貼齊螢幕、一直在第一屏。系級・方案・學分是一行摘要，
   // 點了從下面滑出「排課工具」面板（系級、方案、幫我排滿、標記選課結果）。課表還是空的時候，最上面先放系級這一張卡。
@@ -617,6 +624,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                   limits={limits}
                   catalog={planner.catalog}
                   onApply={applyFill}
+                  {...(phone ? {} : { panelHost: fillHost, onOpenChange: (open: boolean) => { if (open) setAiOpen(false); } })}
                 />
               )}
               {ready && (
@@ -670,10 +678,11 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                       {identityLabel === '未設系級' ? (
                         <span className="flex items-center gap-1 text-[1.0625rem] leading-tight font-bold"><span>排課工具</span><ChevronDown className="size-4 shrink-0 text-base-content/60" aria-hidden="true" /></span>
                       ) : (
-                        <>
-                          <span className="sr-only">排課工具：</span>
-                          <span className="flex items-center gap-1 text-[1.0625rem] leading-tight font-bold">{identityLabel}<ChevronDown className="size-4 shrink-0 text-base-content/60" aria-hidden="true" /></span>
-                        </>
+                        // 名稱先念看得到的系級，再講這一行的用途（易用性審查 #25）；系級太長就截斷，不把右邊的「行程／方格」擠成兩行（#6b）。
+                        <span className="flex min-w-0 items-center gap-1 text-[1.0625rem] leading-tight font-bold">
+                          <span className="truncate">{identityLabel}</span><span className="sr-only">，排課工具：</span>
+                          <ChevronDown className="size-4 shrink-0 text-base-content/60" aria-hidden="true" />
+                        </span>
                       )}
                       <span className="block truncate text-xs text-base-content/75">
                         {planner.activePlan.name}・<span className={limits && planner.credits > limits.maximum ? 'font-bold text-coral-ink' : ''}>{planner.credits} 學分</span>{limits ? `（${limits.minimum}–${limits.maximum}）` : ''}{limits && planner.credits > limits.maximum ? <span className="sr-only">，超過上限</span> : null}{planner.entries.length > 0 ? `・${planner.entries.length} 門課` : ''}
@@ -702,8 +711,11 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 courseOf={(key) => courseByKey.get(key)}
                 otherSections={otherSections}
                 onSwap={swapSection}
-                onSelect={setCardOpenFor}
+                onSelect={onCourseSelect}
                 focus={cardFocus}
+                detailsHost={detailsHost}
+                // 手機看備案時，標題下面一行講和主方案差在哪（易用性審查 #10；桌機在方案列下面已經有比較框）。
+                {...(phone && mainPlanId && planner.planner.activePlanId !== mainPlanId ? { note: <PlanDiffLine plans={planner.planner.plans} activePlanId={planner.planner.activePlanId} catalog={planner.catalog} /> } : {})}
               />
               {phone && hasCopyableCourses && (
                 <div className="mt-2 px-3">
@@ -735,6 +747,9 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             </h2>
             {/* 手機是整頁在捲（不在這個框裡捲），週條才黏得住頂端；桌機面板固定高度、在框裡捲。 */}
             <div className="min-h-0 flex-1 overflow-x-clip p-4 max-md:px-3 max-md:py-3 md:overflow-y-auto">
+              {/* 桌機：課表上點開的課程面板、幫我排滿放這裡，在課表旁邊。 */}
+              {!phone && <div ref={setDetailsHost} data-course-details="" />}
+              {!phone && <div ref={setFillHost} data-fill-planner="" />}
               {/* 每個工具都保持掛載、只隱藏沒選的：切換不會丟掉搜尋條件、AI 結果與輸入到一半的文字。 */}
               <div hidden={tool !== 'search'} className="flex h-full flex-col">
               {/* 手機：搜課頁頂端的迷你週條，加了課馬上看得到那個時段亮起來（易用性審查第 8 名）。 */}

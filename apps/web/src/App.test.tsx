@@ -241,7 +241,7 @@ describe('searching and adding', () => {
     await screen.findByText('115-1');
     await user.type(screen.getByRole('searchbox', { name: '搜課' }), '900001001');
     await user.click(await screen.findByRole('button', { name: '加入課表：統計學' }));
-    await user.click(within(screen.getByRole('group', { name: '每週課表' })).getByRole('button', { name: /統計學/ }));
+    await user.click(within(screen.getByRole('grid', { name: '每週課表' })).getByRole('button', { name: /統計學/ }));
     await user.click(screen.getByRole('button', { name: /^換這班：林合成/ }));
     expect(screen.getByRole('group', { name: '統計學 的操作' })).toHaveTextContent('林合成');
     expect(document.activeElement).toHaveTextContent('統計學');
@@ -521,11 +521,31 @@ describe('timetable course panel and the conflict nudge', () => {
     expect(screen.getByRole('button', { name: nudgeText })).toBeInTheDocument();
   });
 
+  // 易用性審查 #7：桌機點課後面板放在右欄（課表旁邊），課表不會被捲走；換班時看得到課表上的課換了位置。
+  test('on a computer the course panel opens in the right column beside the timetable, and 小山 steps aside for it', async () => {
+    const user = userEvent.setup();
+    render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
+    await addClash(user);
+    const timetable = screen.getByRole('region', { name: /模擬課表/ });
+    const tools = screen.getByRole('region', { name: /課程搜尋/ });
+    await user.click(screen.getByRole('button', { name: '小山' }));
+    expect(screen.getByRole('region', { name: '小山' })).toBeInTheDocument();
+    await user.click(within(screen.getByRole('grid', { name: '每週課表' })).getByRole('button', { name: /民法概要.*衝堂/ }));
+    const panel = screen.getByRole('group', { name: '民法概要 的操作' });
+    expect(tools).toContainElement(panel);
+    expect(timetable).not.toContainElement(panel);
+    expect(screen.queryByRole('region', { name: '小山' })).toBeNull();
+    // 換班後面板留在右欄、換成新那一班；課表上看得到它換到週一。
+    await user.click(within(panel).getByRole('button', { name: /^換這班：吳合成/ }));
+    expect(tools).toContainElement(screen.getByRole('group', { name: '民法概要 的操作' }));
+    expect(within(screen.getByRole('grid', { name: '每週課表' })).getByRole('button', { name: /民法概要/ })).toHaveAccessibleName(expect.stringContaining('週一'));
+  });
+
   test('a course card shows its details and swaps to another section in one undoable change, without an automatic backup', async () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await addClash(user);
-    const grid = screen.getByRole('group', { name: '每週課表' });
+    const grid = screen.getByRole('grid', { name: '每週課表' });
     await user.click(within(grid).getByRole('button', { name: /民法概要.*衝堂/ }));
     const panel = screen.getByRole('group', { name: '民法概要 的操作' });
     expect(panel).toHaveTextContent('詹合成');
@@ -566,7 +586,7 @@ describe('timetable course panel and the conflict nudge', () => {
     expect(toast).toHaveTextContent('已加入「民法概要」，與「臺灣政治」衝堂');
     await user.click(within(toast).getByRole('button', { name: '把「民法概要」換到週一 D56 那班' }));
     expect(toast).toHaveTextContent('已把「民法概要」換成吳合成 週一 D56 那一班');
-    expect(within(screen.getByRole('group', { name: '每週課表' })).queryByRole('button', { name: /衝堂/ })).toBeNull();
+    expect(within(screen.getByRole('grid', { name: '每週課表' })).queryByRole('button', { name: /衝堂/ })).toBeNull();
   });
 
   test('the add toast with multiple clash-free sections keeps its visible label inside aria-label', async () => {
@@ -612,7 +632,7 @@ describe('timetable course panel and the conflict nudge', () => {
     await addClash(user);
     await waitOutToast();
     expect(screen.getByRole('button', { name: nudgeText })).toBeInTheDocument();
-    await user.click(within(screen.getByRole('group', { name: '每週課表' })).getByRole('button', { name: /臺灣政治/ }));
+    await user.click(within(screen.getByRole('grid', { name: '每週課表' })).getByRole('button', { name: /臺灣政治/ }));
     expect(screen.queryByRole('button', { name: nudgeText })).toBeNull();
     await user.click(screen.getByRole('button', { name: '關閉操作' }));
     // 被蓋過一次就收成小紅點，不再彈回來擋畫面（手機每次換頁都會開「更多」）；報讀器仍念得到。
@@ -649,7 +669,7 @@ describe('timetable course panel and the conflict nudge', () => {
     first.unmount();
     const second = render(<App catalog={fakeCatalog({}, rows)} storage={storage} guide={false} />);
     await screen.findByText('115-1');
-    await screen.findByRole('group', { name: '每週課表' });
+    await screen.findByRole('grid', { name: '每週課表' });
     expect(screen.queryByRole('button', { name: nudgeText })).toBeNull();
     // 衝堂組合變了（多一門和臺灣政治衝堂的課）就再提醒。
     await search(user, '000603021');
@@ -696,6 +716,9 @@ describe('class and preferences set once', () => {
     // 只是加課（沒有拿掉任何課）：靠「復原」就好，不另存一份空的自動備案。
     expect(within(screen.getByRole('group', { name: '方案' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['主方案', '備案']);
     expect(shown(screen.getAllByText(/共/))).toHaveTextContent('共 9 學分（12–25）');
+    // 易用性審查 #5：桌機排進去後系級面板自己收起來，不蓋住剛排進去的課（提示條的「復原」還在）；再打開看得到都在課表上。
+    expect(screen.getByRole('button', { name: /^系級設定/ })).toHaveAttribute('aria-expanded', 'false');
+    await openClassSettings(user);
     expect(screen.getByRole('region', { name: '資訊二 本學期必修' })).toHaveTextContent('3 門都在課表上');
     await user.click(within(toast).getByRole('button', { name: '復原' }));
     expect(shown(screen.getAllByText(/共/))).toHaveTextContent('共 0 學分');
@@ -731,6 +754,22 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     officialRow({ subNum: '999401001', subNam: '合成專題', subGde: '合成四乙', subKind: '選修', subTime: '四EF' }),
   ];
   const planNames = () => within(screen.getByRole('group', { name: '方案' })).getAllByRole('button').map((button) => button.textContent);
+
+  // 易用性審查 #15c：桌機的幫我排滿放在右欄，課表 1–8 節留在左邊看得到；小山開著時先讓位。
+  test('on a computer 幫我排滿 opens in the right column, beside the timetable', async () => {
+    const user = userEvent.setup();
+    render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
+    await screen.findByText('115-1');
+    const timetable = screen.getByRole('region', { name: /模擬課表/ });
+    const tools = screen.getByRole('region', { name: /課程搜尋/ });
+    await user.click(screen.getByRole('button', { name: '小山' }));
+    await user.click(screen.getByRole('button', { name: '幫我排滿' }));
+    const fill = screen.getByRole('region', { name: '幫我排滿' });
+    expect(tools).toContainElement(fill);
+    expect(timetable).not.toContainElement(fill);
+    expect(screen.queryByRole('region', { name: '小山' })).toBeNull();
+    expect(within(timetable).getByRole('button', { name: '幫我排滿' })).toHaveAttribute('aria-expanded', 'true');
+  });
 
   test('幫我排滿: one click, one target, one plan; the other plans become backups, all in one undoable change', async () => {
     const user = userEvent.setup();
@@ -937,7 +976,7 @@ describe('phone week strip, agenda free stretches, marking results, plan differe
     await user.click(screen.getByRole('button', { name: '確定：選上 1 門、沒選上 1 門' }));
     const toast = screen.getByRole('status', { name: '最近的修改' });
     expect(toast).toHaveTextContent('已標記選上 1 門，沒選上的 1 門移出課表（留在候選）');
-    const grid = screen.getByRole('group', { name: '每週課表' });
+    const grid = screen.getByRole('grid', { name: '每週課表' });
     expect(within(grid).getByRole('button', { name: /臺灣政治/ })).toHaveTextContent('已選上');
     expect(within(grid).getByRole('button', { name: /臺灣政治/ })).toHaveAccessibleName(expect.stringContaining('已鎖定'));
     expect(within(grid).queryByRole('button', { name: /民法概要/ })).toBeNull();
@@ -1262,6 +1301,48 @@ describe('on a phone, the undo toast stays out of the way of the open assistant'
     const summary = screen.getByRole('button', { name: /^排課工具/ });
     expect(summary).not.toHaveTextContent('未設系級');
     expect(within(summary).getByText('排課工具')).not.toHaveClass('sr-only');
+  });
+
+  // 易用性審查 #25：設了系級（或年級）後看得到的是「大二」，報讀器卻先念「排課工具：」。名稱改成先念看得到的字，再講這一行的用途。
+  // 易用性審查 #6b：標題變長時截斷，不把「行程／方格」擠成兩行。
+  test('once a year is set the summary row is named by what it shows first, and a long title is cut off rather than wrapping', async () => {
+    const { phoneScreen } = await import('./test/phoneScreen.ts');
+    restore = phoneScreen();
+    const user = userEvent.setup();
+    render(<App catalog={fakeCatalog({}, [officialRow({ subNum: '900001001', subNam: '統計學', subTime: '一234' })])} storage={memoryStorage()} guide={false} />);
+    await screen.findByText('115-1');
+    await user.click(screen.getByRole('radio', { name: '大二' }));
+    const summary = screen.getByRole('button', { name: /^大二/ });
+    expect(summary).toHaveAccessibleName(expect.stringContaining('排課工具'));
+    expect(summary).toHaveAccessibleName(expect.stringMatching(/^大二，排課工具：主方案/));
+    expect(within(summary).getByText('大二').className).toMatch(/(^| )truncate( |$)/);
+  });
+
+  // 易用性審查 #10：手機看備案時，課表標題下面直接一行講和主方案差在哪（不用打開排課工具）；回到主方案就收起來。
+  test('on a backup the timetable title is followed by one line saying what differs from the main plan', async () => {
+    const { phoneScreen } = await import('./test/phoneScreen.ts');
+    restore = phoneScreen();
+    const user = userEvent.setup();
+    const rows = [
+      officialRow({ subNum: '900001001', subNam: '統計學', subTime: '一234' }),
+      officialRow({ subNum: '900002001', subNam: '機率論', subTime: '二234' }),
+    ];
+    render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
+    await screen.findByText('115-1');
+    for (const [code, title] of [['900001001', '統計學'], ['900002001', '機率論']] as const) {
+      const box = screen.getByRole('searchbox', { name: '搜課' });
+      await user.clear(box);
+      await user.type(box, code);
+      await user.click(await screen.findByRole('button', { name: `加入課表：${title}` }));
+    }
+    const timetable = screen.getByRole('region', { name: '課表' });
+    expect(within(timetable).queryByText(/和「主方案」比/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: '另存為新備案' }));
+    await user.click(within(screen.getByRole('grid', { name: '每週課表' })).getByRole('button', { name: /機率論/ }));
+    await user.click(within(screen.getByRole('group', { name: '機率論 的操作' })).getByRole('button', { name: '移出課表' }));
+    expect(within(timetable).getByText(/和「主方案」比/)).toHaveTextContent('和「主方案」比：−少了機率論，6→3 學分');
+    await user.click(within(screen.getByRole('group', { name: '方案' })).getByRole('button', { name: '主方案' }));
+    expect(within(timetable).queryByText(/和「主方案」比/)).toBeNull();
   });
 });
 

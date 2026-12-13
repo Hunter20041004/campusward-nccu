@@ -224,17 +224,18 @@ describe('ClassBar', () => {
   });
 
   // 會更新的外層：系級與課表照真實畫面一樣跟著改。
-  function Live({ initial }: { initial: IdentityProfile }) {
+  function Live({ initial, compact = false, applies = true }: { initial: IdentityProfile; compact?: boolean; /** false：像修改被拒絕，課表沒變。 */ applies?: boolean }) {
     const [profile, setProfile] = useState(initial);
     const [entries, setEntries] = useState<ScheduleEntry[]>([]);
     return (
       <ClassBar
+        compact={compact}
         courses={courses}
         profile={profile}
         onProfile={setProfile}
         entries={entries}
         preferences={{ freeDays: [] }}
-        onAddCourses={(keys) => setEntries((previous) => [...previous, ...keys.map((key) => entry(courses.find((course) => keyOf(course.code) === key)!))])}
+        onAddCourses={(keys) => { if (applies) setEntries((previous) => [...previous, ...keys.map((key) => entry(courses.find((course) => keyOf(course.code) === key)!))]); }}
         onSearch={() => {}}
       />
     );
@@ -271,6 +272,28 @@ describe('ClassBar', () => {
     render(<Live initial={{ className: '資訊二', level: 'undergrad', year: 2 }} />);
     await user.click(screen.getByRole('button', { name: '全部排入' }));
     expect(document.activeElement).toBe(screen.getByText(/本學期必修 4 門都在課表上/).closest('p'));
+  });
+
+  // 易用性審查 #5：桌機的系級面板按「全部排入」後還開著，蓋住剛排進去的 1–2 節。排進去就收起來，焦點回到系級鈕。
+  test('on a computer the class panel closes once 全部排入 has gone in, and focus returns to the class button', async () => {
+    const user = userEvent.setup();
+    render(<Live compact initial={{ className: '資訊二', level: 'undergrad', year: 2 }} />);
+    const trigger = screen.getByRole('button', { name: '系級設定：資訊二' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: '全部排入' }));
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('combobox', { name: '系級' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  test('if 全部排入 did not go in, the class panel stays open', async () => {
+    const user = userEvent.setup();
+    render(<Live compact applies={false} initial={{ className: '資訊二', level: 'undergrad', year: 2 }} />);
+    const trigger = screen.getByRole('button', { name: '系級設定：資訊二' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: '全部排入' }));
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '全部排入' })).toBeInTheDocument();
   });
 });
 

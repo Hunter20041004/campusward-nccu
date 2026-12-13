@@ -31,9 +31,9 @@ const context: FillContext = {
 };
 
 // onApply 回報這次有沒有真的套用（方案滿了會被拒絕、自動備案滿了學生可能按取消）。
-function setup(outcome: ChangeOutcome = { status: 'applied' }) {
+function setup(outcome: ChangeOutcome = { status: 'applied' }, extra: Partial<FillPlannerProps> = {}) {
   const onApply = vi.fn<FillPlannerProps['onApply']>(() => Promise.resolve(outcome));
-  render(<FillPlanner context={context} className={parseClassName('資訊二')} candidateKeys={[]} credits={0} limits={{ minimum: 12, maximum: 25 }} catalog={catalog} onApply={onApply} />);
+  render(<FillPlanner context={context} className={parseClassName('資訊二')} candidateKeys={[]} credits={0} limits={{ minimum: 12, maximum: 25 }} catalog={catalog} onApply={onApply} {...extra} />);
   return { onApply };
 }
 
@@ -132,6 +132,38 @@ describe('FillPlanner', () => {
     await user.click(screen.getByRole('button', { name: '用這份：方案 A・照優先順序' }));
     expect(screen.getByRole('button', { name: '幫我排滿' })).toHaveFocus();
   });
+});
+
+// 易用性審查 #15c：桌機打開幫我排滿後整塊接在課表上方，把 7、8 節擠出畫面。給了旁邊的位置就放過去（右欄），課表 1–8 節不動；
+// 「幫我排滿」鈕留在原處，標示已打開，再按一次收起。
+test('on a computer it opens beside the timetable, and its button stays to show it is open and to close it', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const { onApply } = setup({ status: 'applied' }, { panelHost: host, onOpenChange });
+    const trigger = screen.getByRole('button', { name: '幫我排滿' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(host).toContainElement(screen.getByRole('region', { name: '幫我排滿' }));
+    expect(trigger).toHaveAttribute('aria-controls', screen.getByRole('region', { name: '幫我排滿' }).id);
+    expect(screen.getByRole('heading', { name: '幫我排滿' })).toHaveFocus();
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    await user.click(trigger);
+    expect(screen.queryByRole('region', { name: '幫我排滿' })).toBeNull();
+    expect(trigger).toHaveFocus();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    await user.click(trigger);
+    await user.click(screen.getByRole('radio', { name: '18' }));
+    await user.click(screen.getByRole('button', { name: '用這份：方案 A・照優先順序' }));
+    expect(onApply).toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: '幫我排滿' })).toBeNull();
+    expect(trigger).toHaveFocus();
+  } finally {
+    host.remove();
+  }
 });
 
 // 2026-11-18 UI/UX 審查：排法的細節收進「怎麼排的？」，平常只講一句；收合時不放常駐長說明字。

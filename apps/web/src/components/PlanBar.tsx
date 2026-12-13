@@ -24,12 +24,45 @@ function creditRangeNote(credits: number, { minimum, maximum }: { minimum: numbe
 
 const MAX_TITLES = 3;
 
+/** 課名列表，太長就寫「等 N 門」（桌機比較框與手機一行摘要共用）。 */
+function titleList(keys: readonly string[], catalog: ReadonlyMap<string, ScheduleCourse>) {
+  const names = keys.slice(0, MAX_TITLES).map((key) => catalog.get(key)?.title ?? key).join('、');
+  return keys.length > MAX_TITLES ? `${names} 等 ${keys.length} 門` : names;
+}
+
+/** 主方案：第一個自己的方案。 */
+const mainPlanOf = (plans: readonly Plan[]) => plans.find(({ auto }) => !auto) ?? plans[0];
+
+/**
+ * 手機（易用性審查 #10）：看備案時在課表標題下面用一行講和主方案差在哪，不用打開排課工具面板；正在看主方案就不顯示。
+ * 和桌機的比較框用同一套 comparePlans：「+」是只在目前這份的課，「−」是只在主方案的課，學分寫「主方案 → 目前這份」。
+ */
+export function PlanDiffLine({ plans, activePlanId, catalog }: Pick<PlanBarProps, 'plans' | 'activePlanId' | 'catalog'>) {
+  const main = mainPlanOf(plans);
+  const active = plans.find(({ id }) => id === activePlanId);
+  if (!main || !active || main.id === active.id) return null;
+  const { onlyInFirst, onlyInSecond, firstCredits, secondCredits } = comparePlans(main, active, catalog);
+  const same = onlyInFirst.length === 0 && onlyInSecond.length === 0;
+  return (
+    <p data-plan-diff="" className="truncate text-xs text-base-content/80">
+      和「{main.name}」比：
+      {same ? '課都一樣' : (
+        <>
+          {onlyInSecond.length > 0 && <><span aria-hidden="true" className="font-bold text-mist-ink">+</span><span className="sr-only">多了</span>{titleList(onlyInSecond, catalog)}，</>}
+          {onlyInFirst.length > 0 && <><span aria-hidden="true" className="font-bold text-coral-ink">−</span><span className="sr-only">少了</span>{titleList(onlyInFirst, catalog)}，</>}
+          <span className="tabular">{firstCredits}→{secondCredits} 學分</span>
+        </>
+      )}
+    </p>
+  );
+}
+
 /**
  * 自動比較的對象（2026-11-01 易用性審查第 11 名）：看備案時和主方案（第一個自己的方案）比；
  * 正在看主方案時和上一個看過的方案比，沒看過就和最新的一份自己的備案比。
  */
 function autoCompareId(plans: readonly Plan[], activePlanId: string, previous: string | null): string {
-  const main = plans.find(({ auto }) => !auto) ?? plans[0];
+  const main = mainPlanOf(plans);
   if (main && main.id !== activePlanId) return main.id;
   const others = plans.filter(({ id }) => id !== activePlanId);
   if (previous && others.some(({ id }) => id === previous)) return previous;
@@ -47,10 +80,7 @@ export function PlanBar({ plans, activePlanId, credits, catalog, onSwitch, onCre
   const other = plans.find(({ id }) => id === compareId && id !== activePlanId);
   // comparePlans(other, active)：「多了」是只在目前這份的課，學分寫「比較對象 → 目前這份」。
   const comparison = active && other ? comparePlans(other, active, catalog) : null;
-  const titles = (keys: string[]) => {
-    const names = keys.slice(0, MAX_TITLES).map((key) => catalog.get(key)?.title ?? key).join('、');
-    return keys.length > MAX_TITLES ? `${names} 等 ${keys.length} 門` : names;
-  };
+  const titles = (keys: string[]) => titleList(keys, catalog);
 
   // 方案多到一列放不下時：捲動那一側淡出，看得出還有方案可以左右捲（「＋ 備案」放在捲動區外，永遠看得到）。
   const scroller = useRef<HTMLDivElement>(null);

@@ -57,7 +57,16 @@ const without = (profile: IdentityProfile, ...fields: (keyof IdentityProfile)[])
  */
 export function ClassBar(props: ClassBarProps) {
   const shell = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // 易用性審查 #5：按「全部排入」時記下當下的課表；課表真的變了（修改有套用）才收起面板，不蓋住剛排進去的課，焦點回到系級鈕。
+  const closeAfterAdd = useRef<readonly ScheduleEntry[] | null>(null);
+  useEffect(() => {
+    if (!closeAfterAdd.current || closeAfterAdd.current === props.entries) return;
+    closeAfterAdd.current = null;
+    setSettingsOpen(false);
+    trigger.current?.focus();
+  }, [props.entries]);
   useEffect(() => {
     if (!props.compact) return;
     const outside = (event: PointerEvent) => {
@@ -74,18 +83,18 @@ export function ClassBar(props: ClassBarProps) {
         shell.current.querySelector<HTMLElement>('button')?.focus();
       }
     }}>
-      <button type="button" aria-expanded={settingsOpen} aria-controls="class-settings-panel" onClick={() => setSettingsOpen(!settingsOpen)} aria-label={`系級設定：${props.profile.className ?? '我的系級'}`} className="btn btn-sm min-h-11 list-none gap-1.5 px-3 text-xs [&::-webkit-details-marker]:hidden">
+      <button ref={trigger} type="button" aria-expanded={settingsOpen} aria-controls="class-settings-panel" onClick={() => { closeAfterAdd.current = null; setSettingsOpen(!settingsOpen); }} aria-label={`系級設定：${props.profile.className ?? '我的系級'}`} className="btn btn-sm min-h-11 list-none gap-1.5 px-3 text-xs [&::-webkit-details-marker]:hidden">
         <GraduationCap className="size-4 text-mist-ink" aria-hidden="true" />
         {props.profile.className ?? '我的系級'}<ChevronDown className="size-3.5" aria-hidden="true" />
       </button>
       <div id="class-settings-panel" hidden={!settingsOpen} className="relief absolute inset-x-0 top-full z-30 mt-1 max-h-[calc(100dvh-12rem)] overflow-auto p-2">
-        <ClassBarContent {...props} compact={false} />
+        <ClassBarContent {...props} compact={false} onAddAll={() => { closeAfterAdd.current = props.entries; }} />
       </div>
     </div>
   );
 }
 
-function ClassBarContent({ courses, profile, onProfile, entries, preferences, suggested, onAddCourses, onSearch, inputRef, compact = false }: ClassBarProps) {
+function ClassBarContent({ courses, profile, onProfile, entries, preferences, suggested, onAddCourses, onSearch, inputRef, compact = false, onAddAll }: ClassBarProps & { /** 按下「全部排入」（或排入勾選的）時通知外層。 */ onAddAll?: () => void }) {
   const options = useMemo(() => classOptions(courses), [courses]);
   const [draft, setDraft] = useState(profile.className ?? '');
   useEffect(() => setDraft(profile.className ?? ''), [profile.className]);
@@ -184,6 +193,7 @@ function ClassBarContent({ courses, profile, onProfile, entries, preferences, su
           preferences={preferences}
           onAddCourses={onAddCourses}
           onSearch={onSearch}
+          {...(onAddAll ? { onAddAll } : {})}
         />
       )}
     </section>
@@ -228,9 +238,10 @@ function YearChoice({ profile, onYear, onGraduate, compact = false }: { profile:
   );
 }
 
-function RequiredCourses({ className, name, courses, entries, preferences, onAddCourses, onSearch }: {
+function RequiredCourses({ className, name, courses, entries, preferences, onAddCourses, onSearch, onAddAll }: {
   className: ClassName;
   name: string;
+  onAddAll?: () => void;
 } & Pick<ClassBarProps, 'courses' | 'entries' | 'preferences' | 'onAddCourses' | 'onSearch'>) {
   const { required, maybe, noted } = useMemo(() => classRequiredCourses(courses, className), [className, courses]);
   // 上面那個數字不是全部時，在同一句講清楚還有哪些要學生自己確認。
@@ -323,6 +334,7 @@ function RequiredCourses({ className, name, courses, entries, preferences, onAdd
               disabled={chosen.length === 0}
               onClick={() => {
                 added.current = true;
+                onAddAll?.();
                 onAddCourses(chosen.map(({ key }) => key), `已排入${name}必修 ${chosen.length} 門`);
               }}
             >
