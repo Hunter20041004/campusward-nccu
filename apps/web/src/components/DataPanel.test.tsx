@@ -258,6 +258,26 @@ describe('copy preview', () => {
     expect(dialog).not.toHaveTextContent(/另 \d+ 門不用登記/);
   });
 
+  // 審查 f1-b（2026-12-13）：「另 M 門不用登記」是說給「複製 N 個課號」按鈕聽的；有警告、按鈕收起來時不單獨出現。
+  test('hides the left-out note while warnings hide the copy button', async () => {
+    const user = userEvent.setup();
+    const official = (targetGroup: string) => ({
+      semesterSpan: '單學期科目', degreeLevel: '學士班', fee: '免費', targetGroup, requirementKind: '必修', generalEducation: '',
+      language: '中文', enrollmentType: '必修灌檔', remoteMode: '', core: false, emi: false,
+    });
+    const withOfficial = (base: ScheduleEntry, targetGroup: string): ScheduleEntry => ({ ...base, course: { ...base.course, official: official(targetGroup) } });
+    setup({
+      entries: [withOfficial(entry('703007001'), '資訊二'), withOfficial(entry('703008001'), '資訊二'), entry('900002001')],
+      className: '資訊二',
+      limits: { minimum: 1, maximum: 6 },
+    });
+    await user.click(screen.getByRole('button', { name: '複製課號清單' }));
+    const dialog = screen.getByRole('region', { name: /複製課號清單/ });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('超過學分上限');
+    expect(within(dialog).queryByRole('button', { name: /^複製 \d+ 個課號$/ })).toBeNull();
+    expect(dialog).not.toHaveTextContent(/另 \d+ 門不用登記/);
+  });
+
   test('says nothing extra when no course is left out for being auto-enrolled', async () => {
     const user = userEvent.setup();
     setup();

@@ -188,52 +188,70 @@ export function checkEnrollmentRules(
   return reminders;
 }
 
-type AutoEnrolledKind = 'own' | 'other' | 'unsure';
+type AutoEnrolledKind = 'own' | 'other' | 'unsure' | 'blank';
 
 /**
  * 灌檔提醒（UX 審查 #1、#12）：和複製課號清單同一套判斷（isClassAutoEnrolled），同一種合成一則。
  * own＝系上會幫這個系級選上（已標「已灌檔」的課也算，仍要提醒衝堂要自己退選）；
  * other＝開課班級寫明別的班（每個班都有年級、也對不上學生的系級），要自己登記；
- * unsure＝還沒設系級、開課班級看不出年級（「外文中」「經濟系」），或學生沒選組而這門只開給部分組，只能說「若你是這班」。
- * 已選上的課不用再提醒登記；只有本班灌檔的才留衝堂提醒。
+ * unsure＝還沒設系級、開課班級看不出年級（「外文中」「經濟系」），或學生沒選組而這門只開給部分組，只能說「若你是這班」；
+ * blank＝標了必修灌檔卻沒寫開課班級，只能說「系上沒幫你選上的話要自己登記」。
+ * 已選上的課不用再提醒登記；已選上的必修灌檔課除非設了系級、明確是別班，否則留衝堂提醒（看不出來時提醒比較保險，審查 f1-d）。
+ * 合併時依班級分組列課名（「外文中」：大學英文（一）），不用「課名（班級）」：課名常有括號；同名同班的幾個班只列一次（審查 f1-c）。
  */
 function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: ClassName | null): { message: string; courseKeys: string[] }[] {
-  const groups: Record<AutoEnrolledKind, ScheduleCourse[]> = { own: [], other: [], unsure: [] };
+  const targetOf = (course: ScheduleCourse) => course.official?.targetGroup.trim() ?? '';
+  const registerKind = (course: ScheduleCourse): Exclude<AutoEnrolledKind, 'own'> => {
+    const targetGroup = targetOf(course);
+    if (!targetGroup) return 'blank';
+    const units = parseClassUnits(targetGroup);
+    const namesClasses = units.length > 0 && units.every(({ grade }) => grade);
+    return className && namesClasses && classUnitMatch(targetGroup, className) === null ? 'other' : 'unsure';
+  };
+  const groups: Record<AutoEnrolledKind, ScheduleCourse[]> = { own: [], other: [], unsure: [], blank: [] };
   courses.forEach(({ course, item }) => {
     const officialAuto = course.official?.enrollmentType === '必修灌檔';
-    if ((className && isClassAutoEnrolled(course, className)) || (item.status === 'registered' && officialAuto)) {
+    const kind = officialAuto ? registerKind(course) : null;
+    const clashOnly = officialAuto && (item.status === 'registered' || (item.status === 'enrolled' && kind !== 'other'));
+    if ((className && isClassAutoEnrolled(course, className)) || clashOnly) {
       groups.own.push(course);
       return;
     }
-    if (item.status !== 'planned' || !officialAuto) return;
-    const targetGroup = course.official?.targetGroup ?? '';
-    const units = parseClassUnits(targetGroup);
-    const namesClasses = units.length > 0 && units.every(({ grade }) => grade);
-    groups[className && namesClasses && classUnitMatch(targetGroup, className) === null ? 'other' : 'unsure'].push(course);
+    if (item.status === 'planned' && kind) groups[kind].push(course);
   });
-  const targetOf = (course: ScheduleCourse) => course.official?.targetGroup.trim() ?? '';
-  const withClass = (course: ScheduleCourse) => (targetOf(course) ? `${course.title}（${targetOf(course)}）` : course.title);
   const result: { message: string; courseKeys: string[] }[] = [];
-  const add = (list: ScheduleCourse[], one: (course: ScheduleCourse) => string, many: (count: number, names: string) => string, label: (course: ScheduleCourse) => string) => {
+  /** 同名同班只算一門；剩一組時用單門的說法。 */
+  const add = (list: ScheduleCourse[], one: (course: ScheduleCourse) => string, many: (unique: ScheduleCourse[]) => string) => {
     if (!list.length) return;
-    const message = list.length === 1 ? one(list[0]!) : many(list.length, list.map(label).join('、'));
-    result.push({ message, courseKeys: list.map(({ key }) => key) });
+    const seen = new Set<string>();
+    const unique = list.filter((course) => {
+      const signature = `${course.title}\u0000${targetOf(course)}`;
+      if (seen.has(signature)) return false;
+      seen.add(signature);
+      return true;
+    });
+    result.push({ message: unique.length === 1 ? one(unique[0]!) : many(unique), courseKeys: list.map(({ key }) => key) });
+  };
+  const titles = (list: ScheduleCourse[]) => list.map(({ title }) => title).join('、');
+  /** 「外文中」：大學英文（一）、英文寫作；「經濟系」：個體經濟學（依第一次出現的順序）。 */
+  const byClass = (list: ScheduleCourse[]) => {
+    const classes = new Map<string, ScheduleCourse[]>();
+    list.forEach((course) => classes.set(targetOf(course), [...(classes.get(targetOf(course)) ?? []), course]));
+    return [...classes].map(([target, members]) => `「${target}」：${titles(members)}`).join('；');
   };
   const clash = '灌檔不檢查衝堂，衝堂的話要自己退選。';
   add(groups.own,
     (course) => `${course.title} 系上會直接幫你選上（灌檔）；${clash}`,
-    (count, names) => `${count} 門課系上會直接幫你選上（灌檔）：${names}；${clash}`,
-    ({ title }) => title);
+    (unique) => `${unique.length} 門課系上會直接幫你選上（灌檔）：${titles(unique)}；${clash}`);
   add(groups.other,
     (course) => `${course.title} 是給「${targetOf(course)}」灌檔的，你不在這班，要自己登記。`,
-    (count, names) => `這 ${count} 門是給別班灌檔的，你要自己登記：${names}。`,
-    withClass);
+    (unique) => `這 ${unique.length} 門是給別班灌檔的，你要自己登記。${byClass(unique)}。`);
   const setClass = className ? '' : '設好系級就能幫你判斷。';
   add(groups.unsure,
-    (course) => (targetOf(course)
-      ? `${course.title} 是給「${targetOf(course)}」灌檔的：若你是這班，系上會直接幫你選上；不是的話要自己登記。${setClass}`
-      : `${course.title} 標示「必修灌檔」，但沒寫是哪一班：系上沒幫你選上的話要自己登記。`),
-    (count, names) => `${names}：這 ${count} 門只幫括號裡的班灌檔，若你是那班，系上會直接幫你選上；不是的話要自己登記。${setClass}`,
-    withClass);
+    (course) => `${course.title} 是給「${targetOf(course)}」灌檔的：若你是這班，系上會直接幫你選上；不是的話要自己登記。${setClass}`,
+    (unique) => `這 ${unique.length} 門只幫特定的班灌檔，若你是那班，系上會直接幫你選上；不是的話要自己登記。${byClass(unique)}。${setClass}`);
+  add(groups.blank,
+    (course) => `${course.title} 標示「必修灌檔」，但沒寫是哪一班：系上沒幫你選上的話要自己登記。`,
+    (unique) => `這 ${unique.length} 門標示「必修灌檔」，但沒寫是哪一班：${titles(unique)}。系上沒幫你選上的話要自己登記。`);
   return result;
 }

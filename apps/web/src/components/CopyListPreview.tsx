@@ -81,6 +81,8 @@ export function CopyListPreview({ plans, defaultPlanId, mainPlanId, termLabel, c
   const allAutoEnrolled = rows.length > 0 && rows.every(isAutoOrRegistered);
   const allEnrolled = rows.length > 0 && rows.every((row) => row.item.status === 'enrolled');
   const allNoManualNeeded = rows.length > 0 && rows.every((row) => isAutoOrRegistered(row) || row.item.status === 'enrolled');
+  // 「複製 N 個課號」：有警告時改由上方「仍要複製」；全都不用登記又沒勾時改說明。「另 M 門不用登記」只跟著這顆按鈕出現。
+  const showCopy = warnings.length === 0 && !(chosen.length === 0 && allNoManualNeeded);
   const toggle = (key: string) => setTicked((previous) => {
     const next = new Set(previous);
     if (next.has(key)) next.delete(key);
@@ -160,9 +162,9 @@ export function CopyListPreview({ plans, defaultPlanId, mainPlanId, termLabel, c
         </p>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {autoLeftOut > 0 && !(chosen.length === 0 && allNoManualNeeded) && <p className="mr-auto text-sm text-base-content/75">另 {autoLeftOut} 門不用登記</p>}
+        {showCopy && autoLeftOut > 0 && <p className="mr-auto text-sm text-base-content/75">另 {autoLeftOut} 門不用登記</p>}
         <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={onClose}>取消</button>
-        {warnings.length === 0 && !(chosen.length === 0 && allNoManualNeeded) && (
+        {showCopy && (
           <button type="button" className="btn btn-primary btn-sm min-h-11" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>
             複製 {chosen.length} 個課號
           </button>
