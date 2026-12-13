@@ -1,7 +1,7 @@
 // 主方案與備案：一批變更（Change[]）是一個復原單位；大改動前自動另存備案。
 
 import { DEFAULT_INTERNSHIP_SETTINGS, type InternshipSettings } from './internship.ts';
-import { addCourse, removeCourse, setAttendance, setStatus, totalCredits, type Attendance, type PlanItem, type PlanItemStatus, type ScheduleCourse } from './schedule/selection.ts';
+import { addCourse, removeCourse, setAttendance, setStatus, totalCredits, type Attendance, type PlanItem, type PlanItemResult, type PlanItemStatus, type ScheduleCourse, type Stage1Result } from './schedule/selection.ts';
 
 /** 偏好類條件：學生與 AI 都可以調整（身分與資格條件不在這裡，只能由學生本人勾選）。 */
 export interface Preferences {
@@ -39,9 +39,13 @@ export type Change =
   | { type: 'createPlan'; name: string }
   | { type: 'switchPlan'; planId: string }
   | { type: 'setPreference'; freeDays?: number[]; internship?: InternshipSettings; noEarly?: boolean }
-  // 以下只供畫面使用，AI 動作清單（ai/changeSet）不會產生。
+  // 以下只供畫面使用，AI 動作清單（ai/changeSet）不會直接產生。
   | { type: 'setLock'; key: string; locked: boolean }
-  | { type: 'setStatus'; key: string; status: PlanItemStatus };
+  | { type: 'setStatus'; key: string; status: PlanItemStatus }
+  | { type: 'reorderItems'; keys: string[] }
+  | { type: 'moveItem'; key: string; toIndex: number }
+  | { type: 'setResult'; key: string; stage: 'stage1'; result: Stage1Result | null }
+  | { type: 'setResult'; key: string; stage: 'final'; result: PlanItemResult | null };
 
 export interface ChangeDiff {
   added: string[];
@@ -162,6 +166,47 @@ function applyOne(state: PlannerState, change: Change, catalog: ReadonlyMap<stri
       return mutateActive(state, (items) => items.map((item) => (item.key === change.key ? { ...item, locked: change.locked } : item)));
     case 'setStatus':
       return mutateActive(state, (items) => setStatus(items, change.key, change.status));
+    case 'reorderItems':
+      return mutateActive(state, (items) => {
+        const byKey = new Map(items.map((item) => [item.key, item]));
+        const seen = new Set<string>();
+        const ordered: PlanItem[] = [];
+        for (const key of change.keys) {
+          const item = byKey.get(key);
+          if (item && !seen.has(key)) {
+            ordered.push(item);
+            seen.add(key);
+          }
+        }
+        for (const item of items) {
+          if (!seen.has(item.key)) ordered.push(item);
+        }
+        return ordered;
+      });
+    case 'moveItem':
+      return mutateActive(state, (items) => {
+        const from = items.findIndex((item) => item.key === change.key);
+        if (from < 0) return items;
+        const clamped = Math.max(0, Math.min(items.length - 1, change.toIndex));
+        if (from === clamped) return items;
+        const next = [...items];
+        const [moved] = next.splice(from, 1);
+        next.splice(clamped, 0, moved!);
+        return next;
+      });
+    case 'setResult':
+      return mutateActive(state, (items) => items.map((item) => {
+        if (item.key !== change.key) return item;
+        const next: PlanItem = { ...item };
+        if (change.stage === 'stage1') {
+          if (change.result === null) delete next.stage1Result;
+          else next.stage1Result = change.result;
+        } else {
+          if (change.result === null) delete next.result;
+          else next.result = change.result;
+        }
+        return next;
+      }));
     case 'setPreference':
       return {
         ...state,

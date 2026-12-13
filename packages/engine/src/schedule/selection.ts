@@ -7,6 +7,10 @@ import { formatNccuSchedule, type Meeting, type ScheduleFormatOptions } from '..
 
 export type Attendance = 'sync' | 'async';
 export type PlanItemStatus = 'planned' | 'registered' | 'enrolled';
+/** 一階結果標記（1/14 起）：選上、一階沒上（會自動刪除，二階需重新登記）。 */
+export type Stage1Result = 'got' | 'lost';
+/** 初選／加退選結果標記（1/25 起，規格第 9 節）：選上、遞補中、一階落選已刪除、不要了。 */
+export type PlanItemResult = 'got' | 'wait' | 'lost' | 'dropped';
 
 export interface ScheduleCourse {
   /** 官方課程為「學期:課號」，手動課程為 manual-N。 */
@@ -38,6 +42,10 @@ export interface PlanItem {
   locked: boolean;
   /** 加入或上次同步時，課程套用的人工更正；用來分辨「新更正」與「學生刻意改過的出席方式」。 */
   correctionId?: string;
+  /** 一階初選結果（v2 欄位；雙寫 v1 時會移除）。 */
+  stage1Result?: Stage1Result;
+  /** 1/25 初選與加退選結果（v2 欄位；雙寫 v1 時會移除）。 */
+  result?: PlanItemResult;
 }
 
 export interface ScheduleEntry {

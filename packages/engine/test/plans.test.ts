@@ -478,3 +478,30 @@ describe('the no-early preference', () => {
     expect(days.state.preferences.noEarly).toBe(true);
   });
 });
+
+describe('wishlist order and result changes', () => {
+  test('reorderItems and moveItem reorder active plan items and are undoable', () => {
+    const state = withSchedule('a', 'b', 'c');
+    const reordered = applyChanges(state, [{ type: 'reorderItems', keys: ['c', 'a', 'b'] }], catalog, { autoBackup: false });
+    if (reordered.status !== 'applied') throw new Error(reordered.status);
+    expect(keys(reordered.state)).toEqual(['c', 'a', 'b']);
+    expect(keys(reordered.undo)).toEqual(['a', 'b', 'c']);
+
+    const moved = applyChanges(reordered.state, [{ type: 'moveItem', key: 'b', toIndex: 0 }], catalog, { autoBackup: false });
+    if (moved.status !== 'applied') throw new Error(moved.status);
+    expect(keys(moved.state)).toEqual(['b', 'c', 'a']);
+  });
+
+  test('setResult updates stage1Result and final result on a course without removing it', () => {
+    const state = withSchedule('a', 'b');
+    const s1 = applyChanges(state, [{ type: 'setResult', key: 'a', stage: 'stage1', result: 'lost' }], catalog, { autoBackup: false });
+    if (s1.status !== 'applied') throw new Error(s1.status);
+    expect(active(s1.state).items[0]?.stage1Result).toBe('lost');
+    expect(keys(s1.state)).toEqual(['a', 'b']);
+
+    const fin = applyChanges(s1.state, [{ type: 'setResult', key: 'a', stage: 'final', result: 'wait' }], catalog, { autoBackup: false });
+    if (fin.status !== 'applied') throw new Error(fin.status);
+    expect(active(fin.state).items[0]?.result).toBe('wait');
+    expect(active(fin.state).items[0]?.stage1Result).toBe('lost');
+  });
+});

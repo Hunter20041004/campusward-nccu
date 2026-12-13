@@ -1,5 +1,7 @@
 // 本機儲存與匯出入：格式有版本、讀寫都經嚴格結構驗證（多餘欄位、長度、筆數、危險鍵一律拒絕），
 // 匯入前自動備份、可復原，並能讀入舊站（nccu-course-planner）的存檔與匯出檔。
+// 第二期（規格第 9 節）：升至 v2 存於 campusward:v2（含 PlanItem.stage1Result / result），
+// 並同時寫一份去掉結果欄位的嚴格 v1 到 campusward:v1 附指紋，確保退回舊版時不讀檔失敗也不遺失課表。
 // 儲存經 StorageLike 注入，引擎不直接碰瀏覽器。資料型別中沒有金鑰欄位；寫出前只挑已知欄位，夾帶的欄位不會落地。
 
 import { z } from 'zod';
@@ -10,14 +12,18 @@ import { parseUntrustedJson } from './safeJson.ts';
 import type { PlanItem, ScheduleCourse } from './schedule/selection.ts';
 
 export const STORAGE_KEY = 'campusward:v1';
+export const STORAGE_V2_KEY = 'campusward:v2';
 export const BACKUP_KEY = 'campusward:v1:backup';
+export const BACKUP_V2_KEY = 'campusward:v2:backup';
 /** 主資料讀不了時，原字串先存到這裡（只存第一次），之後的存檔不會蓋掉它。 */
 export const CORRUPT_KEY = 'campusward:v1:corrupt';
+export const CORRUPT_V2_KEY = 'campusward:v2:corrupt';
 /** 第一次匯入前的資料；連續匯入不覆蓋，還原後清空（以空字串表示沒有）。 */
 export const PRE_IMPORT_KEY = 'campusward:v1:before-import';
+export const PRE_IMPORT_V2_KEY = 'campusward:v2:before-import';
 const FORMAT = 'campusward';
 const EXPORT_FORMAT = 'campusward-export';
-const CURRENT_VERSION = 1;
+const CURRENT_VERSION = 2;
 const MAX_RAW_LENGTH = 2_000_000;
 
 export interface TermWorkspace {
@@ -55,6 +61,18 @@ export function createEmptyData(): StoredData {
   return { profile: {}, customConditions: [], terms: {} };
 }
 
+/** 純 TypeScript 雙 32-bit FNV-1a 指紋，不依賴 node:crypto，用來偵測 v1 是否被舊版修改。 */
+function computeFingerprint(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ ((c + i) & 0xffff), 0x01000193);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 // ---------- 結構 ----------
 
 const SafeId = z.string().regex(/^[A-Za-z0-9._:-]{1,120}$/);
@@ -90,7 +108,7 @@ const ManualCourseSchema = z.object({
   note: z.string().max(100).optional(),
 }).strict();
 
-const PlanItemSchema = z.object({
+const PlanItemV1Schema = z.object({
   key: CourseKey,
   attendance: z.enum(['sync', 'async']),
   status: z.enum(['planned', 'registered', 'enrolled']),
@@ -98,11 +116,9 @@ const PlanItemSchema = z.object({
   correctionId: z.string().max(100).optional(),
 }).strict();
 
-const PlanSchema = z.object({
-  id: z.string().regex(/^plan-\d{1,4}$/),
-  name: z.string().trim().min(1).max(40),
-  auto: z.boolean(),
-  items: z.array(PlanItemSchema).max(100),
+const PlanItemV2Schema = PlanItemV1Schema.extend({
+  stage1Result: z.enum(['got', 'lost']).optional(),
+  result: z.enum(['got', 'wait', 'lost', 'dropped']).optional(),
 }).strict();
 
 const InternshipSchema = z.object({
@@ -113,49 +129,64 @@ const InternshipSchema = z.object({
   fixedDays: z.record(z.string().regex(/^[1-5]$/), z.enum(['none', 'full', 'morning', 'afternoon'])),
 }).strict().refine((settings) => validateInternshipSettings(settings) === null);
 
-const PlannerSchema = z.object({
-  candidates: z.array(CourseKey).max(600),
-  plans: z.array(PlanSchema).min(1).max(30),
-  activePlanId: z.string().regex(/^plan-\d{1,4}$/),
-  preferences: z.object({
-    freeDays: z.array(z.number().int().min(1).max(7)).max(7),
-    internship: InternshipSchema,
-    noEarly: z.boolean().optional(),
-  }).strict(),
-}).strict().refine((planner) => planner.plans.some(({ id }) => id === planner.activePlanId));
+function makeDataSchema(itemSchema: typeof PlanItemV1Schema | typeof PlanItemV2Schema) {
+  const planSchema = z.object({
+    id: z.string().regex(/^plan-\d{1,4}$/),
+    name: z.string().trim().min(1).max(40),
+    auto: z.boolean(),
+    items: z.array(itemSchema).max(100),
+  }).strict();
 
-const TermSchema = z.object({
-  planner: PlannerSchema,
-  manualCourses: z.array(ManualCourseSchema).max(100),
-  deletedKeys: z.array(CourseKey).max(600),
-}).strict();
+  const plannerSchema = z.object({
+    candidates: z.array(CourseKey).max(600),
+    plans: z.array(planSchema).min(1).max(30),
+    activePlanId: z.string().regex(/^plan-\d{1,4}$/),
+    preferences: z.object({
+      freeDays: z.array(z.number().int().min(1).max(7)).max(7),
+      internship: InternshipSchema,
+      noEarly: z.boolean().optional(),
+    }).strict(),
+  }).strict().refine((planner) => planner.plans.some(({ id }) => id === planner.activePlanId));
 
-const IdList = z.array(SafeId).max(100);
-const ProfileSchema = z.object({
-  level: z.enum(['undergrad', 'graduate']).optional(),
-  year: z.number().int().min(1).max(7).optional(),
-  additionalMajor: z.enum(['none', 'minor', 'double']).optional(),
-  /** 系級，例「會計二甲」：只收中文與英文字母（地政系的「土管」、英文班別）。 */
-  className: z.string().regex(/^[\p{Script=Han}A-Za-z]{2,20}$/u).optional(),
-  programs: IdList.optional(),
-  prerequisites: IdList.optional(),
-  conditionIds: IdList.optional(),
-  rejectedConditionIds: IdList.optional(),
-}).strict();
+  const termSchema = z.object({
+    planner: plannerSchema,
+    manualCourses: z.array(ManualCourseSchema).max(100),
+    deletedKeys: z.array(CourseKey).max(600),
+  }).strict();
 
-const ConditionSchema = z.object({
-  id: SafeId,
-  label: z.string().trim().min(1).max(100),
-  category: z.string().max(40),
-  description: z.string().max(300),
-  source: z.enum(['course', 'custom']),
-}).strict();
+  const IdList = z.array(SafeId).max(100);
+  const profileSchema = z.object({
+    level: z.enum(['undergrad', 'graduate']).optional(),
+    year: z.number().int().min(1).max(7).optional(),
+    additionalMajor: z.enum(['none', 'minor', 'double']).optional(),
+    /** 系級，例「會計二甲」：只收中文與英文字母（地政系的「土管」、英文班別）。 */
+    className: z.string().regex(/^[\p{Script=Han}A-Za-z]{2,20}$/u).optional(),
+    programs: IdList.optional(),
+    prerequisites: IdList.optional(),
+    conditionIds: IdList.optional(),
+    rejectedConditionIds: IdList.optional(),
+  }).strict();
 
-const DataSchema = z.object({
-  profile: ProfileSchema,
-  customConditions: z.array(ConditionSchema).max(100),
-  terms: z.record(z.string().regex(/^\d{4}$/), TermSchema),
-}).strict();
+  const conditionSchema = z.object({
+    id: SafeId,
+    label: z.string().trim().min(1).max(100),
+    category: z.string().max(40),
+    description: z.string().max(300),
+    source: z.enum(['course', 'custom']),
+  }).strict();
+
+  return {
+    conditionSchema,
+    dataSchema: z.object({
+      profile: profileSchema,
+      customConditions: z.array(conditionSchema).max(100),
+      terms: z.record(z.string().regex(/^\d{4}$/), termSchema),
+    }).strict(),
+  };
+}
+
+const { dataSchema: DataV1Schema } = makeDataSchema(PlanItemV1Schema);
+const { conditionSchema: ConditionSchema, dataSchema: DataV2Schema } = makeDataSchema(PlanItemV2Schema);
 
 // ---------- 只挑已知欄位（防止夾帶欄位寫出） ----------
 
@@ -165,12 +196,19 @@ function pickInternship(settings: InternshipSettings): InternshipSettings {
   return { targetDays: settings.targetDays, start: settings.start, end: settings.end, mode: settings.mode, fixedDays: { ...settings.fixedDays } };
 }
 
-function pickItem(item: PlanItem): PlanItem {
-  return defined({ key: item.key, attendance: item.attendance, status: item.status, locked: item.locked, correctionId: item.correctionId });
+function pickItem(item: PlanItem, includeResults: boolean): PlanItem {
+  return defined({
+    key: item.key,
+    attendance: item.attendance,
+    status: item.status,
+    locked: item.locked,
+    correctionId: item.correctionId,
+    ...(includeResults ? { stage1Result: item.stage1Result, result: item.result } : {}),
+  });
 }
 
-function pickPlan(plan: Plan): Plan {
-  return { id: plan.id, name: plan.name, auto: plan.auto, items: plan.items.map(pickItem) };
+function pickPlan(plan: Plan, includeResults: boolean): Plan {
+  return { id: plan.id, name: plan.name, auto: plan.auto, items: plan.items.map((item) => pickItem(item, includeResults)) };
 }
 
 function pickManual(course: ScheduleCourse): ScheduleCourse {
@@ -188,7 +226,7 @@ function pickManual(course: ScheduleCourse): ScheduleCourse {
   });
 }
 
-function pickData(data: StoredData): StoredData {
+function pickData(data: StoredData, includeResults = true): StoredData {
   const profile = data.profile;
   return {
     profile: defined({
@@ -205,7 +243,7 @@ function pickData(data: StoredData): StoredData {
     terms: Object.fromEntries(Object.entries(data.terms).map(([term, workspace]) => [term, {
       planner: {
         candidates: [...workspace.planner.candidates],
-        plans: workspace.planner.plans.map(pickPlan),
+        plans: workspace.planner.plans.map((plan) => pickPlan(plan, includeResults)),
         activePlanId: workspace.planner.activePlanId,
         preferences: {
           freeDays: [...workspace.planner.preferences.freeDays],
@@ -229,33 +267,80 @@ function parseJson(raw: string): Parsed<unknown> {
   return { ok: false, code: result.code === 'PROTOTYPE_KEY' ? 'INVALID_STATE' : result.code };
 }
 
-function validateData(value: unknown): Parsed<StoredData> {
-  const result = DataSchema.safeParse(value);
+function validateData(value: unknown, version: 1 | 2): Parsed<StoredData> {
+  const schema = version === 1 ? DataV1Schema : DataV2Schema;
+  const result = schema.safeParse(value);
   return result.success ? { ok: true, value: result.data as StoredData } : { ok: false, code: 'INVALID_STATE' };
 }
 
-/** 版本遷移：每個舊版本一個純函式，把 data 升到下一版。目前只有第 1 版。 */
-const MIGRATIONS: Record<number, (data: unknown) => unknown> = {};
+interface ParsedEnvelope {
+  data: StoredData;
+  version: 1 | 2;
+  v1Fingerprint?: string;
+}
 
-function parseEnvelope(raw: string, format: string): Parsed<StoredData> {
+function parseEnvelopeDetailed(raw: string, format: string): Parsed<ParsedEnvelope> {
   const json = parseJson(raw);
   if (!json.ok) return json;
-  const envelope = json.value as { format?: unknown; version?: unknown; data?: unknown } | null;
+  const envelope = json.value as { format?: unknown; version?: unknown; data?: unknown; v1Fingerprint?: unknown } | null;
   if (!envelope || typeof envelope !== 'object' || envelope.format !== format) return { ok: false, code: 'INVALID_FORMAT' };
   if (typeof envelope.version !== 'number' || !Number.isInteger(envelope.version) || envelope.version < 1 || envelope.version > CURRENT_VERSION) {
     return { ok: false, code: 'UNSUPPORTED_VERSION' };
   }
-  let data = envelope.data;
-  for (let version = envelope.version; version < CURRENT_VERSION; version += 1) {
-    const migrate = MIGRATIONS[version];
-    if (!migrate) return { ok: false, code: 'UNSUPPORTED_VERSION' };
-    data = migrate(data);
+  const version = envelope.version as 1 | 2;
+  const validated = validateData(envelope.data, version);
+  if (!validated.ok) return validated;
+  return {
+    ok: true,
+    value: {
+      data: validated.value,
+      version,
+      ...(typeof envelope.v1Fingerprint === 'string' ? { v1Fingerprint: envelope.v1Fingerprint } : {}),
+    },
+  };
+}
+
+function parseEnvelope(raw: string, format: string): Parsed<StoredData> {
+  const detailed = parseEnvelopeDetailed(raw, format);
+  return detailed.ok ? { ok: true, value: detailed.value.data } : detailed;
+}
+
+/** v1 被舊版改過時：以 v1 的課表、順序與身分為準，再把 v2 裡還對得上的結果標記接回來。 */
+function reconcileV1WithV2Results(v1Data: StoredData, v2Data: StoredData): StoredData {
+  const mergedTerms: Record<string, TermWorkspace> = {};
+  for (const [term, v1Ws] of Object.entries(v1Data.terms)) {
+    const v2Ws = v2Data.terms[term];
+    if (!v2Ws) {
+      mergedTerms[term] = v1Ws;
+      continue;
+    }
+    const v2PlansById = new Map(v2Ws.planner.plans.map((p) => [p.id, p]));
+    // 跨方案備用對照（同課在同方案找不到時不亂套，只對同 planId 或同 term 單一主方案）
+    const plans = v1Ws.planner.plans.map((v1Plan) => {
+      const v2Plan = v2PlansById.get(v1Plan.id);
+      if (!v2Plan) return v1Plan;
+      const v2ItemsByKey = new Map(v2Plan.items.map((item) => [item.key, item]));
+      return {
+        ...v1Plan,
+        items: v1Plan.items.map((item) => {
+          const old = v2ItemsByKey.get(item.key);
+          if (!old) return item;
+          return defined({
+            ...item,
+            stage1Result: old.stage1Result,
+            result: old.result,
+          });
+        }),
+      };
+    });
+    mergedTerms[term] = { ...v1Ws, planner: { ...v1Ws.planner, plans } };
   }
-  return validateData(data);
+  return { ...v1Data, terms: mergedTerms };
 }
 
 export function serializeData(data: StoredData): string {
-  return JSON.stringify({ format: FORMAT, version: CURRENT_VERSION, data: pickData(data) });
+  const v1Json = JSON.stringify({ format: FORMAT, version: 1, data: pickData(data, false) });
+  return JSON.stringify({ format: FORMAT, version: CURRENT_VERSION, v1Fingerprint: computeFingerprint(v1Json), data: pickData(data, true) });
 }
 
 export class StorageWriteError extends Error {
@@ -265,11 +350,28 @@ export class StorageWriteError extends Error {
   }
 }
 
-/** 寫入前用讀取時同一套規則檢查；不合格就丟出 StorageWriteError，原本的資料不動。 */
+const V1_TO_V2_KEY: Readonly<Record<string, string>> = {
+  [STORAGE_KEY]: STORAGE_V2_KEY,
+  [BACKUP_KEY]: BACKUP_V2_KEY,
+  [PRE_IMPORT_KEY]: PRE_IMPORT_V2_KEY,
+};
+
+/** 寫入前用讀取時同一套規則檢查；不合格就丟出 StorageWriteError，原本的資料不動。同時雙寫 v2 與去掉結果欄位的嚴格 v1。 */
 export function saveStoredData(storage: StorageLike, data: StoredData, key = STORAGE_KEY): void {
-  const picked = pickData(data);
-  if (!DataSchema.safeParse(picked).success) throw new StorageWriteError();
-  storage.setItem(key, JSON.stringify({ format: FORMAT, version: CURRENT_VERSION, data: picked }));
+  const pickedV2 = pickData(data, true);
+  const pickedV1 = pickData(data, false);
+  if (!DataV2Schema.safeParse(pickedV2).success || !DataV1Schema.safeParse(pickedV1).success) {
+    throw new StorageWriteError();
+  }
+  const v1Json = JSON.stringify({ format: FORMAT, version: 1, data: pickedV1 });
+  const v2Json = JSON.stringify({ format: FORMAT, version: CURRENT_VERSION, v1Fingerprint: computeFingerprint(v1Json), data: pickedV2 });
+  const pairedV2Key = V1_TO_V2_KEY[key];
+  if (pairedV2Key) {
+    storage.setItem(key, v1Json);
+    storage.setItem(pairedV2Key, v2Json);
+  } else {
+    storage.setItem(key, v2Json);
+  }
 }
 
 export interface LoadResult {
@@ -277,32 +379,73 @@ export interface LoadResult {
   source: 'main' | 'backup' | 'empty';
   /** 主資料無法讀取的原因；主資料不會被清除，可提示使用者。 */
   error?: StorageErrorCode;
+  /** 偵測到舊版曾修改過 campusward:v1，已以 v1 課表為準並接回 v2 結果標記。 */
+  reconciled?: boolean;
+}
+
+function preserveCorrupt(storage: StorageLike, corruptKey: string, raw: string): void {
+  try {
+    if (!storage.getItem(corruptKey)) storage.setItem(corruptKey, raw);
+  } catch {
+    // 空間不足時無法另存；主資料本身仍未被動到。
+  }
 }
 
 export function loadStoredData(storage: StorageLike): LoadResult {
-  const main = storage.getItem(STORAGE_KEY);
-  const backup = storage.getItem(BACKUP_KEY);
-  if (main === null && backup === null) return { data: createEmptyData(), source: 'empty' };
-  const parsedMain = main === null ? null : parseEnvelope(main, FORMAT);
-  if (parsedMain?.ok) return { data: parsedMain.value, source: 'main' };
-  if (main !== null) {
-    try {
-      if (!storage.getItem(CORRUPT_KEY)) storage.setItem(CORRUPT_KEY, main);
-    } catch {
-      // 空間不足時無法另存；主資料本身仍未被動到。
-    }
+  const mainV2 = storage.getItem(STORAGE_V2_KEY);
+  const mainV1 = storage.getItem(STORAGE_KEY);
+  const backupV2 = storage.getItem(BACKUP_V2_KEY);
+  const backupV1 = storage.getItem(BACKUP_KEY);
+
+  if (mainV2 === null && mainV1 === null && backupV2 === null && backupV1 === null) {
+    return { data: createEmptyData(), source: 'empty' };
   }
-  const error = parsedMain && !parsedMain.ok ? parsedMain.code : undefined;
-  const parsedBackup = backup === null ? null : parseEnvelope(backup, FORMAT);
-  if (parsedBackup?.ok) return { data: parsedBackup.value, source: 'backup', ...(error ? { error } : {}) };
+
+  let error: StorageErrorCode | undefined;
+
+  if (mainV2 !== null) {
+    const parsedV2 = parseEnvelopeDetailed(mainV2, FORMAT);
+    if (parsedV2.ok) {
+      if (mainV1 !== null && parsedV2.value.v1Fingerprint && computeFingerprint(mainV1) !== parsedV2.value.v1Fingerprint) {
+        const parsedV1 = parseEnvelopeDetailed(mainV1, FORMAT);
+        if (parsedV1.ok) {
+          return {
+            data: reconcileV1WithV2Results(parsedV1.value.data, parsedV2.value.data),
+            source: 'main',
+            reconciled: true,
+          };
+        }
+      }
+      return { data: parsedV2.value.data, source: 'main' };
+    }
+    preserveCorrupt(storage, CORRUPT_V2_KEY, mainV2);
+    error = parsedV2.code;
+  }
+
+  if (mainV1 !== null) {
+    const parsedV1 = parseEnvelope(mainV1, FORMAT);
+    if (parsedV1.ok) return { data: parsedV1.value, source: 'main' };
+    preserveCorrupt(storage, CORRUPT_KEY, mainV1);
+    error ??= parsedV1.code;
+  }
+
+  for (const backup of [backupV2, backupV1]) {
+    if (backup === null) continue;
+    const parsedBackup = parseEnvelope(backup, FORMAT);
+    if (parsedBackup.ok) return { data: parsedBackup.value, source: 'backup', ...(error ? { error } : {}) };
+  }
+
   return { data: createEmptyData(), source: 'empty', ...(error ? { error } : {}) };
 }
 
 export function readPreImportCopy(storage: StorageLike): StoredData | null {
-  const raw = storage.getItem(PRE_IMPORT_KEY);
-  if (!raw) return null;
-  const parsed = parseEnvelope(raw, FORMAT);
-  return parsed.ok ? parsed.value : null;
+  for (const key of [PRE_IMPORT_V2_KEY, PRE_IMPORT_KEY]) {
+    const raw = storage.getItem(key);
+    if (!raw) continue;
+    const parsed = parseEnvelope(raw, FORMAT);
+    if (parsed.ok) return parsed.value;
+  }
+  return null;
 }
 
 /** 已有一份匯入前資料時不覆蓋，確保連續匯入也能回到最初的狀態。 */
@@ -313,11 +456,27 @@ export function savePreImportCopy(storage: StorageLike, data: StoredData): void 
 
 export function clearPreImportCopy(storage: StorageLike): void {
   storage.setItem(PRE_IMPORT_KEY, '');
+  storage.setItem(PRE_IMPORT_V2_KEY, '');
 }
 
-/** 另一個分頁寫入時（storage 事件）：以最後寫入為準並提示。 */
+/** 清除 v1 與 v2 所有儲存位置。 */
+export function clearAllStoredKeys(storage: StorageLike): void {
+  const empty = createEmptyData();
+  try {
+    saveStoredData(storage, empty, BACKUP_KEY);
+    storage.setItem(PRE_IMPORT_KEY, '');
+    storage.setItem(PRE_IMPORT_V2_KEY, '');
+    storage.setItem(CORRUPT_KEY, '');
+    storage.setItem(CORRUPT_V2_KEY, '');
+  } catch {
+    // 備份位置寫不進去不影響清除主資料。
+  }
+  saveStoredData(storage, empty, STORAGE_KEY);
+}
+
+/** 另一個分頁寫入時（storage 事件）：監聽 v2 與 v1，以最後寫入為準並提示。 */
 export function readExternalChange(event: { key: string | null; newValue: string | null }): { data: StoredData; notice: string } | null {
-  if (event.key !== STORAGE_KEY || event.newValue === null) return null;
+  if ((event.key !== STORAGE_V2_KEY && event.key !== STORAGE_KEY) || event.newValue === null) return null;
   const parsed = parseEnvelope(event.newValue, FORMAT);
   return parsed.ok ? { data: parsed.value, notice: '另一個分頁更新了你的課表，已載入最新版本。' } : null;
 }
@@ -325,7 +484,7 @@ export function readExternalChange(event: { key: string | null; newValue: string
 // ---------- 匯出入 ----------
 
 export function exportTransfer(data: StoredData, exportedAt: string): string {
-  return JSON.stringify({ format: EXPORT_FORMAT, version: CURRENT_VERSION, exportedAt, data: pickData(data) }, null, 2);
+  return JSON.stringify({ format: EXPORT_FORMAT, version: CURRENT_VERSION, exportedAt, data: pickData(data, true) }, null, 2);
 }
 
 export interface ImportSummary {
@@ -388,7 +547,6 @@ const SAFE_LEGACY_ID = /^[A-Za-z0-9._:-]{1,120}$/;
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isIdList = (value: unknown) => Array.isArray(value) && value.every((id) => typeof id === 'string' && SAFE_LEGACY_ID.test(id));
 
-// 移植自舊 planner-transfer 的 invalidImportedInternship / invalidTransferState。
 function invalidLegacyInternship(settings: Record<string, unknown>): boolean {
   if (typeof settings.targetDays !== 'number' || !['auto', 'fixed'].includes(settings.mode as string) || validateInternshipSettings(settings)) return true;
   if (settings.fixedDays === undefined) return false;
@@ -429,7 +587,6 @@ function legacyManualCourse(course: Record<string, unknown>, key: string): Sched
     ? { day: Number(schedule.day), start: Number(schedule.start), end: Number(schedule.end), label: String(schedule.label ?? '').slice(0, 100) }
     : null;
   const minute = (value: number) => Number.isInteger(value) && value >= 0 && value <= 1440;
-  // 時間壞掉的舊課只略過這一門，不讓整份匯入失敗。
   if (meeting && !(Number.isInteger(meeting.day) && meeting.day >= 1 && meeting.day <= 7 && minute(meeting.start) && minute(meeting.end) && meeting.start < meeting.end)) {
     return null;
   }
@@ -521,7 +678,7 @@ function convertLegacy(state: unknown, term: string): ImportPreview {
     customConditions,
     terms: { [term]: { planner, manualCourses, deletedKeys } },
   };
-  const validated = validateData(pickData(data));
+  const validated = validateData(pickData(data, true), 2);
   if (!validated.ok) return invalid('INVALID_STATE');
   return {
     valid: true,

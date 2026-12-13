@@ -92,7 +92,7 @@ describe('stored data', () => {
 describe('export', () => {
   test('exports a versioned document that previews back to the same data', () => {
     const raw = exportTransfer(sampleData(), '2026-10-28T00:00:00.000Z');
-    expect(JSON.parse(raw)).toMatchObject({ format: 'campusward-export', version: 1, exportedAt: '2026-10-28T00:00:00.000Z' });
+    expect(JSON.parse(raw)).toMatchObject({ format: 'campusward-export', version: 2, exportedAt: '2026-10-28T00:00:00.000Z' });
     const preview = previewImport(raw, createEmptyData());
     expect(preview.valid && preview.data).toEqual(sampleData());
   });
@@ -346,5 +346,89 @@ describe('class name and the no-early preference', () => {
     const data = sampleData();
     data.profile = { ...data.profile, className: '<script>' };
     expect(() => saveStoredData(storage, data)).toThrow();
+  });
+});
+
+// 第二期（規格第 9 節、裁判 §3.6）：v2 儲存結果標記並同步雙寫去掉 result 的 v1，確保退回 a2920ac 不會讀檔失敗或空白。
+describe('v2 storage with dual-write v1 compatibility', () => {
+  test('saves v2 with result/stage1Result while writing strict v1 copy without them (a2920ac readable)', async () => {
+    const mod = await import('../src/storage.ts');
+    const storage = memoryStorage();
+    const data = sampleData();
+    data.terms['1151']!.planner.plans[0]!.items[0] = {
+      key: '1151:900123001',
+      attendance: 'sync',
+      status: 'planned',
+      locked: false,
+      stage1Result: 'got',
+      result: 'wait',
+    };
+    saveStoredData(storage, data);
+
+    // v2 copy preserves result and stage1Result
+    expect(storage.values[mod.STORAGE_V2_KEY]).toBeTruthy();
+    const v2Envelope = JSON.parse(storage.values[mod.STORAGE_V2_KEY]!);
+    expect(v2Envelope.version).toBe(2);
+    expect(typeof v2Envelope.v1Fingerprint).toBe('string');
+
+    // v1 copy MUST satisfy strict a2920ac v1 format (version 1, no result/stage1Result keys!)
+    const v1Raw = storage.values[STORAGE_KEY]!;
+    const v1Envelope = JSON.parse(v1Raw);
+    expect(v1Envelope.version).toBe(1);
+    const v1Item = v1Envelope.data.terms['1151'].planner.plans[0].items[0];
+    expect(Object.keys(v1Item).sort()).toEqual(['attendance', 'key', 'locked', 'status']);
+    expect('result' in v1Item).toBe(false);
+    expect('stage1Result' in v1Item).toBe(false);
+
+    // Loading back restores result & stage1Result from v2
+    const loaded = loadStoredData(storage);
+    expect(loaded.source).toBe('main');
+    expect(loaded.data.terms['1151']!.planner.plans[0]!.items[0]!.stage1Result).toBe('got');
+    expect(loaded.data.terms['1151']!.planner.plans[0]!.items[0]!.result).toBe('wait');
+  });
+
+  test('reconciles when v1 was edited by older version (fingerprint mismatch): uses v1 order/courses and re-attaches result', async () => {
+    const storage = memoryStorage();
+    const data = sampleData();
+    data.terms['1151']!.planner.plans[0]!.items = [
+      { key: '1151:900123001', attendance: 'sync', status: 'planned', locked: false, stage1Result: 'got', result: 'got' },
+    ];
+    saveStoredData(storage, data);
+
+    // Simulate a2920ac old version adding a course directly to campusward:v1
+    const v1 = JSON.parse(storage.values[STORAGE_KEY]!);
+    v1.data.terms['1151'].planner.plans[0].items.push({
+      key: '1151:900999001', attendance: 'sync', status: 'planned', locked: false,
+    });
+    storage.values[STORAGE_KEY] = JSON.stringify(v1);
+
+    const loaded = loadStoredData(storage);
+    expect(loaded.source).toBe('main');
+    expect(loaded.reconciled).toBe(true);
+    const items = loaded.data.terms['1151']!.planner.plans[0]!.items;
+    expect(items.map((i) => i.key)).toEqual(['1151:900123001', '1151:900999001']);
+    expect(items[0]!.result).toBe('got');
+    expect(items[0]!.stage1Result).toBe('got');
+  });
+
+  test('exports v2 and previews both v1 and v2 exports; sync reads v2 events', async () => {
+    const mod = await import('../src/storage.ts');
+    const data = sampleData();
+    data.terms['1151']!.planner.plans[0]!.items[0]!.result = 'wait';
+    const rawV2 = exportTransfer(data, '2026-12-13T00:00:00.000Z');
+    expect(JSON.parse(rawV2)).toMatchObject({ format: 'campusward-export', version: 2 });
+    const parsedV2 = previewImport(rawV2, createEmptyData());
+    expect(parsedV2.valid && parsedV2.data.terms['1151']!.planner.plans[0]!.items[0]!.result).toBe('wait');
+
+    // Old v1 export still imports cleanly
+    const v1Payload = JSON.stringify({ format: 'campusward-export', version: 1, exportedAt: '2026-11-01T00:00:00.000Z', data: sampleData() });
+    const parsedV1 = previewImport(v1Payload, createEmptyData());
+    expect(parsedV1.valid).toBe(true);
+
+    // External storage event on v2 key works
+    const storage = memoryStorage();
+    saveStoredData(storage, data);
+    const ext = readExternalChange({ key: mod.STORAGE_V2_KEY, newValue: storage.values[mod.STORAGE_V2_KEY]! });
+    expect(ext?.data.terms['1151']!.planner.plans[0]!.items[0]!.result).toBe('wait');
   });
 });

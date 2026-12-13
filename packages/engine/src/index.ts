@@ -32,3 +32,4 @@ export * from './schedule/classPlan.ts';
 export * from './schedule/autofill.ts';
 export * from './calendar.ts';
 export * from './courseInsights.ts';
+export * from './wishlist.ts';
