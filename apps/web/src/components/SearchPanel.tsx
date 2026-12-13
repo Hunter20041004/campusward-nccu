@@ -2,14 +2,20 @@ import { offeringLine } from './offering.ts';
 import {
   candidateScheduleSummary,
   departmentChoices,
+  extractOfficialInsights,
+  mergeCourseInsights,
   NCCU_PERIODS,
+  parseClassName,
   parseTargetGroup,
   searchCourses,
   toScheduleCourse,
   type Course,
+  type IdentityProfile,
+  type SyllabusInsights,
 } from '@campusward/engine';
-import { ChevronDown, ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, Search, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, Search, SlidersHorizontal, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { CourseChips } from './CourseChips.tsx';
 import { CourseDetails } from './CourseDetails.tsx';
 import { courseTags } from './CourseTags.tsx';
 import { usePhone } from '../hooks/usePhone.ts';
@@ -44,6 +50,10 @@ export interface SearchSlot {
   codes?: readonly string[];
   /** 整段空檔都算（手機行程檢視的「找課」）：不要求碰到 period 那一節。 */
   anyPeriod?: boolean;
+  /** 點志願表空格時列出該節所有可登記的課（含跨多節、作為備案的課）。 */
+  touchOnly?: boolean;
+  /** 預設空堂找課範圍：未指定時為 'ge'，志願表點空格可設為 'all'。 */
+  defaultScope?: SlotScope;
   /** 不列這些課（課的 key）：例如「沒選上」的那門課和它的別班，找替補時不該又列出來。 */
   exclude?: readonly string[];
 }
@@ -93,6 +103,14 @@ export interface SearchPanelProps {
   identityDepartment?: string;
   /** 畢業缺口還缺的通識類別：排在前面。 */
   priorityCategories?: readonly string[];
+  /** 預先整理的課綱洞察（不含金鑰）：啟用「沒有考試／報告為主／不分組」與彩色分級標籤。 */
+  insightsMap?: ReadonlyMap<string, SyllabusInsights>;
+  /** 學生身分：判斷不計畢業學分與資格標籤。 */
+  profile?: IdentityProfile;
+  /** 開啟完整課程卡面板（評分引文、同課各班比較、外部連結）。 */
+  onOpenCourse?: (course: Course) => void;
+  /** 空狀態出口「讓小山幫我找」。 */
+  onAskAi?: (prompt: string) => void;
 }
 
 function Chip({ pressed, onClick, children, label, className = '' }: { pressed: boolean; onClick: () => void; children: React.ReactNode; label?: string; className?: string }) {
@@ -140,8 +158,9 @@ export function groupCoursesByTitle(
 }
 
 const CODE_QUERY = /^\d{5,9}$/;
+const NO_EXAM_SYNONYM = /不用考試|無考試|沒考試|沒有考試/;
 
-export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, onPreferences, identityDepartment, priorityCategories }: SearchPanelProps) {
+export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, onPreferences, identityDepartment, priorityCategories, insightsMap, profile, onOpenCourse, onAskAi }: SearchPanelProps) {
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [dayparts, setDayparts] = useState<string[]>([]);
   const [within, setWithin] = useState<SearchSlot | null>(null);
@@ -151,6 +170,11 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   const [grade, setGrade] = useState('');
   const [degree, setDegree] = useState<Degree>(defaultDegree ?? '');
   const [emi, setEmi] = useState(false);
+  const [noExam, setNoExam] = useState(false);
+  const [reportHeavy, setReportHeavy] = useState(false);
+  const [noGroup, setNoGroup] = useState(false);
+  const [coreOnly, setCoreOnly] = useState(false);
+  const parsedClass = useMemo(() => (profile?.className ? parseClassName(profile.className) : null), [profile?.className]);
   // 偏好藏起來的課與會衝堂的課：預設收起，學生想看再展開（只在這次搜尋有效，不改偏好）。
   const [ignorePreferences, setIgnorePreferences] = useState(false);
   const [showClashes, setShowClashes] = useState(false);
@@ -187,15 +211,20 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     if (!slot) return;
     // 從空格找課是一次新的搜尋：清掉關鍵字與其他條件，不然常會因為殘留的課號直接變成「沒有符合的課」。
     onQuery?.('');
-    setDepartment('');
+    const nextScope: SlotScope = slot.defaultScope ?? 'ge';
+    setDepartment(nextScope === 'department' ? identityDepartment ?? '' : '');
     setGrade('');
-    setGeneralEducation(ALL_GENERAL_EDUCATION);
-    setScope('ge');
+    setGeneralEducation(nextScope === 'ge' ? ALL_GENERAL_EDUCATION : '');
+    setScope(nextScope);
     setEmi(false);
+    setNoExam(false);
+    setReportHeavy(false);
+    setNoGroup(false);
+    setCoreOnly(false);
     setWeekdays([]);
     setWithin(slot);
     setDayparts([]);
-    setShowClashes(false);
+    setShowClashes(Boolean(slot.touchOnly));
     setPage(0);
     setExpandedGroups(new Set());
   }, [slot]);
@@ -250,12 +279,16 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     ...(noEarly ? [{ id: 'no-early', label: '不要早八', remove: () => changePreference({ noEarly: false }) }] : []),
   ] : [];
   const filterCount = weekdays.length + dayparts.length + (stretch ? 1 : 0)
-    + [generalEducation, department, degree, emi].filter(Boolean).length + preferenceChips.length;
+    + [generalEducation, department, degree, emi, noExam, reportHeavy, noGroup, coreOnly].filter(Boolean).length + preferenceChips.length;
   const departmentLabel = department ? `${departmentNames.get(department) ?? department}${grade ? ` ${gradeLabel(grade)}` : ''}` : '';
   const searchChosen: { id: string; label: string; remove: () => void }[] = [
     ...weekdays.map((day) => ({ id: `day-${day}`, label: DAY_LABELS[day]!, remove: () => setWeekdays(weekdays.filter((value) => value !== day)) })),
     ...DAYPARTS.filter(({ id }) => dayparts.includes(id)).map(({ id, label }) => ({ id: `part-${id}`, label, remove: () => setDayparts(dayparts.filter((value) => value !== id)) })),
     ...(generalEducation ? [{ id: 'ge', label: generalEducation === ALL_GENERAL_EDUCATION ? '所有通識' : generalEducation, remove: () => setGeneralEducation('') }] : []),
+    ...(coreOnly ? [{ id: 'core', label: '核心通識', remove: () => setCoreOnly(false) }] : []),
+    ...(noExam ? [{ id: 'no-exam', label: '沒有考試', remove: () => setNoExam(false) }] : []),
+    ...(reportHeavy ? [{ id: 'report-heavy', label: '報告為主', remove: () => setReportHeavy(false) }] : []),
+    ...(noGroup ? [{ id: 'no-group', label: '不分組', remove: () => setNoGroup(false) }] : []),
     ...(degree ? [{ id: 'degree', label: DEGREES.find(({ value }) => value === degree)!.label, remove: () => setDegree('') }] : []),
     ...(department ? [{ id: 'department', label: departmentLabel, remove: () => { setDepartment(''); setGrade(''); } }] : []),
     ...(emi ? [{ id: 'emi', label: '英語授課', remove: () => setEmi(false) }] : []),
@@ -296,20 +329,62 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     return () => window.removeEventListener('scroll', onScroll);
   });
   // 學制只是縮小範圍，單獨開著不列出全校的課。
-  const filtering = Boolean(query.trim() || weekdays.length || dayparts.length || stretch || generalEducation || department || emi);
+  const filtering = Boolean(query.trim() || weekdays.length || dayparts.length || stretch || generalEducation || department || emi || noExam || reportHeavy || noGroup || coreOnly);
   const excluded = useMemo(() => new Set(within?.exclude ?? []), [within]);
+  const insightsFor = useMemo(() => {
+    const cache = new Map<string, ReturnType<typeof mergeCourseInsights>>();
+    return (course: Course) => {
+      let cached = cache.get(course.code);
+      if (!cached) {
+        cached = mergeCourseInsights(extractOfficialInsights(course, parsedClass), insightsMap?.get(course.code));
+        cache.set(course.code, cached);
+      }
+      return cached;
+    };
+  }, [insightsMap, parsedClass]);
   const { fits, clashing, allClash, results, hiddenCount, hiddenReasons, clashCount } = useMemo(() => {
     if (!filtering) return { fits: [], clashing: [], allClash: false, results: [], hiddenCount: 0, hiddenReasons: [], clashCount: 0 };
-    const matched = searchCourses(courses, {
-      text: query,
-      matchDetails: true,
+    const trimmed = query.trim();
+    const synonymNoExam = NO_EXAM_SYNONYM.test(trimmed);
+    const cleanedQuery = synonymNoExam ? trimmed.replace(NO_EXAM_SYNONYM, '').trim() : trimmed;
+    const baseOptions = {
       weekdays,
       periods: DAYPARTS.filter(({ id }) => dayparts.includes(id)).flatMap(({ periods }) => periods),
       ...(generalEducation === ALL_GENERAL_EDUCATION ? { anyGeneralEducation: true } : generalEducation ? { generalEducation: [generalEducation] } : {}),
       ...(department ? { department, grade } : {}),
       ...(degree ? { degree } : {}),
       ...(emi ? { emi } : {}),
-      ...(stretch ? { within: { day: stretch.day, start: stretch.start, end: stretch.end, ...(stretch.period ? { period: stretch.period } : {}) } } : {}),
+      ...(stretch && !within?.touchOnly ? { within: { day: stretch.day, start: stretch.start, end: stretch.end, ...(stretch.period ? { period: stretch.period } : {}) } } : {}),
+    };
+    const structural = searchCourses(courses, baseOptions);
+    const touchMatched = stretch && within?.touchOnly
+      ? structural.filter((course) => {
+        const clicked = NCCU_PERIODS.find(({ code }) => code === within.period);
+        if (!clicked) return true;
+        return course.meetings.some((m) => m.day === within.day && m.start < clicked.end && clicked.start < m.end);
+      })
+      : structural;
+    const textMatched = cleanedQuery
+      ? (() => {
+        const direct = new Set(searchCourses(touchMatched, { text: cleanedQuery, matchDetails: true }).map((c) => c.code));
+        const lower = cleanedQuery.toLowerCase();
+        return touchMatched.filter((course) => {
+          if (direct.has(course.code)) return true;
+          if (!insightsMap) return false;
+          const ins = insightsFor(course);
+          return ins.summaryText.toLowerCase().includes(lower)
+            || ins.chips.some((chip) => chip.label.toLowerCase().includes(lower));
+        });
+      })()
+      : touchMatched;
+    const matched = textMatched.filter((course) => {
+      if (coreOnly && !course.official.core) return false;
+      if (noExam || synonymNoExam) {
+        if (insightsFor(course).hasExam !== 'none') return false;
+      }
+      if (reportHeavy && !insightsFor(course).reportHeavy) return false;
+      if (noGroup && insightsFor(course).groupWork !== 'none') return false;
+      return true;
     });
     const found = excluded.size ? matched.filter((course) => !excluded.has(toScheduleCourse(course).key)) : matched;
     const preferred = hasPreferences
@@ -340,7 +415,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
       hiddenCount: found.length - preferred.length,
       clashCount: allClash ? 0 : clashing.length,
     };
-  }, [clashesOf, courses, dayparts, degree, department, emi, excluded, filtering, freeDays, generalEducation, grade, hasPreferences, ignorePreferences, noEarly, priorityCategories, query, showClashes, stretch, weekdays]);
+  }, [clashesOf, coreOnly, courses, dayparts, degree, department, emi, excluded, filtering, freeDays, generalEducation, grade, hasPreferences, ignorePreferences, insightsFor, insightsMap, noEarly, noExam, noGroup, priorityCategories, query, reportHeavy, showClashes, stretch, weekdays, within]);
   const isCodeQuery = CODE_QUERY.test(query.trim());
   const groups = useMemo(() => {
     // 保留代表班：加課後仍可在原位置看詳情、移出或復原，不把正在操作的班收走。
@@ -448,6 +523,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               </button>
             )}
           </div>
+          {insightsMap && <CourseChips chips={insightsFor(course).chips} max={3} className="pb-1" />}
           {clashing && (
             <p className="flex items-start gap-1 pb-1 text-xs font-bold text-coral-ink">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -456,6 +532,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           )}
           {open && (
             <div className="pb-2">
+              <div className="flex flex-wrap items-center gap-2">
               {!scheduled && (
                 // 名稱由看得到的字開頭（WCAG 2.5.3）；收藏了沒有，看愛心有沒有填滿（aria-pressed）。
                 <button
@@ -469,6 +546,17 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
                   加入候選
                 </button>
               )}
+              {onOpenCourse && (
+                <button
+                  type="button"
+                  className="btn btn-sm min-h-11 px-3 text-xs text-mist-ink"
+                  aria-label={`課程卡：${course.title}`}
+                  onClick={() => onOpenCourse(course)}
+                >
+                  完整課程卡
+                </button>
+              )}
+              </div>
               <CourseDetails course={course} id={detailsId} withBasics omit={['教師', '學分']} />
             </div>
           )}
@@ -553,7 +641,28 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           ) : null}
           {offering && <p title={offering} className="line-clamp-1 min-w-0 truncate text-base-content/75">{offering}</p>}
           </div>
+          {onOpenCourse && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm min-h-11 shrink-0 px-2 text-xs text-mist-ink"
+              aria-label={`課程卡：${course.title}`}
+              onClick={() => onOpenCourse(course)}
+            >
+              詳情
+            </button>
+          )}
         </div>
+        {insightsMap && (() => {
+          const ins = insightsFor(course);
+          return (
+            <>
+              <CourseChips chips={ins.chips} max={3} className="mt-1" />
+              {ins.summaryText && (
+                <p className="mt-0.5 line-clamp-1 text-xs text-base-content/75">{ins.summaryText}</p>
+              )}
+            </>
+          );
+        })()}
         {open && <CourseDetails course={course} id={detailsId} withBasics />}
       </article>
     );
@@ -605,6 +714,30 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         )}
       </div>
 
+      {/* 志願表快速篩選（有課綱整理時直接顯示在搜尋欄下方，不用展開多條件就能篩沒有考試、核心通識與領域） */}
+      {insightsMap && !filtersOpen && (
+        <div role="group" aria-label="快捷條件" className="flex flex-wrap items-center gap-1.5">
+          <Chip pressed={noExam} onClick={() => { setNoExam(!noExam); resetPaging(); }}>沒有考試</Chip>
+          <Chip pressed={reportHeavy} onClick={() => { setReportHeavy(!reportHeavy); resetPaging(); }}>報告為主</Chip>
+          <Chip pressed={noGroup} onClick={() => { setNoGroup(!noGroup); resetPaging(); }}>不分組</Chip>
+          <Chip pressed={coreOnly} onClick={() => { setCoreOnly(!coreOnly); resetPaging(); }}>核心通識</Chip>
+          {(['人文通識', '社會通識', '自然通識'] as const).filter((cat) => categories.includes(cat)).map((cat) => (
+            <Chip
+              key={cat}
+              pressed={generalEducation === cat}
+              onClick={() => { setGeneralEducation(generalEducation === cat ? '' : cat); resetPaging(); }}
+            >
+              {cat.slice(0, 2)}
+            </Chip>
+          ))}
+        </div>
+      )}
+      {(coreOnly || Boolean(generalEducation)) && (
+        <p className="text-xs text-base-content/75">
+          核心通識提醒：人文、社會、自然三領域至少修兩門不同領域。
+        </p>
+      )}
+
       {/* 偏好只列在已選條件裡，不讓這排讓開：手機只有這裡有「不衝堂」（審查 2026-12-13）。 */}
       {phone && !filtersOpen && !(filtersUsed && searchChosen.length > 0) && (
         // 手機常用條件（核可的對照圖）：不用打字、不用點進多條件搜尋，點一下就篩。左右可以滑。
@@ -641,6 +774,14 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           </div>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="其他條件">
             <Chip pressed={emi} onClick={() => { setEmi(!emi); resetPaging(); }}>英語授課</Chip>
+            <Chip pressed={coreOnly} onClick={() => { setCoreOnly(!coreOnly); resetPaging(); }}>核心通識</Chip>
+            {insightsMap && (
+              <>
+                <Chip pressed={noExam} onClick={() => { setNoExam(!noExam); resetPaging(); }}>沒有考試</Chip>
+                <Chip pressed={reportHeavy} onClick={() => { setReportHeavy(!reportHeavy); resetPaging(); }}>報告為主</Chip>
+                <Chip pressed={noGroup} onClick={() => { setNoGroup(!noGroup); resetPaging(); }}>不分組</Chip>
+              </>
+            )}
           </div>
         </div>
         {onPreferences && (
@@ -831,9 +972,64 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               </p>
             )}
             {results.length === 0 ? (
-              <p className="p-4 text-sm text-base-content/80">
-                {hiddenCount > 0 || clashCount > 0 ? '符合的課都被偏好藏起來或會衝堂，可以用上面的按鈕看看。' : stretch ? '這段空堂沒有排得進去的課，試試「全部」或別的時段。' : '沒有符合的課。試試別的關鍵字，或放寬星期與時段。'}
-              </p>
+              onAskAi && hiddenCount === 0 && clashCount === 0 ? (
+                <div className="space-y-2 p-4 text-sm text-base-content/80">
+                  <p>
+                    {(() => {
+                      const activeLabels = [
+                        ...searchChosen.map((c) => c.label),
+                        ...(stretch ? [stretch.label] : []),
+                        ...(query.trim() ? [query.trim()] : []),
+                      ];
+                      return activeLabels.length
+                        ? `沒有同時符合${activeLabels.map((l) => `「${l}」`).join('、')}的課。`
+                        : '沒有符合的課。試試別的關鍵字，或放寬條件。';
+                    })()}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm min-h-11 text-sm"
+                      onClick={() => {
+                        onQuery?.('');
+                        setWeekdays([]);
+                        setDayparts([]);
+                        setGeneralEducation('');
+                        setDepartment('');
+                        setGrade('');
+                        setDegree('');
+                        setEmi(false);
+                        setNoExam(false);
+                        setReportHeavy(false);
+                        setNoGroup(false);
+                        setCoreOnly(false);
+                        setWithin(null);
+                        resetPaging();
+                      }}
+                    >
+                      清除條件
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm min-h-11 gap-1 text-sm"
+                      onClick={() => {
+                        const summaryText = [
+                          ...searchChosen.map((c) => c.label),
+                          ...(stretch ? [stretch.label] : []),
+                          ...(query.trim() ? [query.trim()] : []),
+                        ].join('、');
+                        onAskAi(`幫我找符合${summaryText || '目前條件'}的課`);
+                      }}
+                    >
+                      <Sparkles className="size-4 text-mist-ink" aria-hidden="true" />讓小山幫我找
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="p-4 text-sm text-base-content/80">
+                  {hiddenCount > 0 || clashCount > 0 ? '符合的課都被偏好藏起來或會衝堂，可以用上面的按鈕看看。' : stretch ? '這段空堂沒有排得進去的課，試試「全部」或別的時段。' : '沒有符合的課。試試別的關鍵字，或放寬星期與時段。'}
+                </p>
+              )
             ) : (
             <>
             <p className="sr-only" aria-live="polite">找到 {results.length} 門</p>

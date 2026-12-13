@@ -1,5 +1,27 @@
-import { safeExternalUrl, type AiApplyResult, type Change, type Course, type CourseCorrection, type PlannerState, type ScheduleCourse } from '@campusward/engine';
-import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Send, Sparkles, Trash2, Undo2 } from 'lucide-react';
+import {
+  buildSlotGroups,
+  evaluateEligibility,
+  extractOfficialInsights,
+  mergeCourseInsights,
+  occupiedMeetings,
+  parseClassName,
+  registrationStage,
+  safeExternalUrl,
+  simulateWishlist,
+  toScheduleCourse,
+  verifyAiReason,
+  type AiApplyResult,
+  type Change,
+  type Course,
+  type CourseCorrection,
+  type EnrollmentRules,
+  type IdentityProfile,
+  type PlannerState,
+  type PromptCourseInsight,
+  type ScheduleCourse,
+  type SyllabusInsights,
+} from '@campusward/engine';
+import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Plus, Send, Sparkles, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { GeminiClient } from '../ai/gemini.ts';
 import { planWithAi } from '../ai/orb.ts';
@@ -49,6 +71,30 @@ export interface AiPanelProps {
   onLocalAsk?: (ask: LocalAsk) => void;
   /** 回覆卡上正顯示「復原」的那次修改（標籤）；看不到卡片時是 null。App 用來避免底部提示條同時再放一顆復原。 */
   onCardUndo?: (label: string | null) => void;
+  /** 志願表模式：改用預覽後套用、顯示小山靜態頭像列、傳遞課綱洞察與規則。 */
+  wishlistMode?: boolean;
+  profile?: IdentityProfile;
+  insightsMap?: ReadonlyMap<string, SyllabusInsights>;
+  rules?: EnrollmentRules;
+  /** 從桌機助理區或各面板「讓小山幫我…」送進來的指令。 */
+  externalAsk?: { text: string; nonce: number; mode?: 'plan' | 'screenshot' | 'key' } | null;
+  /** 預覽中的建議課變動時通知課表畫虛線「小山建議」框。 */
+  onPreviewCourses?: (courses: readonly ScheduleCourse[], saySummary?: string | null) => void;
+  /** 思考狀態變動時通知桌機助理區顯示跳動點點。 */
+  onBusyChange?: (busy: boolean) => void;
+  /** 套用後回傳新增／變動的課 key，供課表閃框 1.6 秒與小山轉頭看那格。 */
+  onAppliedKeys?: (keys: readonly string[]) => void;
+}
+
+interface PendingPreview {
+  demo: boolean;
+  answer: string;
+  changes: Change[];
+  addedKeys: string[];
+  reasons: Record<string, string>;
+  corrections: CourseCorrection[];
+  label: string;
+  light?: boolean;
 }
 
 type Outcome =
@@ -79,7 +125,7 @@ const demoBadge = 'chip mr-1';
  * 上方一排模式（排課／問課綱／職涯／截圖），中間是對話紀錄，底部一個輸入框；
  * 年齡確認與金鑰不再擋在最上面，第一次真的要用 AI 時才在對話裡問，設定好就把剛才那句送出。
  */
-export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo }: AiPanelProps) {
+export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo, wishlistMode = false, profile = {}, insightsMap, rules, externalAsk, onPreviewCourses, onBusyChange, onAppliedKeys }: AiPanelProps) {
   const [accepted, setAccepted] = useState(false);
   const [hasKey, setHasKey] = useState(() => client.hasKey());
   const [keyError, setKeyError] = useState('');
@@ -88,6 +134,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   const [request, setRequest] = useState('');
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [pendingPreview, setPendingPreview] = useState<PendingPreview | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   const pending = useRef<string | null>(null);
   const nextId = useRef(1);
@@ -98,15 +145,25 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   const [announce, setAnnounce] = useState('');
   // 面板被重建（清除本機資料）後，還在路上的回覆一律丟掉，不能再寫進剛清空的資料。
   const alive = useRef(true);
+  const requestSeq = useRef(0);
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   const titleOf = (key: string) => catalog.get(key)?.title ?? key;
   const knownCodes = new Set(courses.map(({ code }) => code));
   const aiReady = accepted && hasKey;
   // 小山跟著請求走：送出時思考、回覆到了講一下，再依結果開心、點頭、看著確認按鈕或擔心。
   const buddy = useBuddyHub();
+  const [quiet, setQuietState] = useState(() => buddy?.quiet ?? false);
+  useEffect(() => {
+    if (!buddy) return;
+    setQuietState(buddy.quiet);
+    return buddy.subscribe(() => setQuietState(buddy.quiet));
+  }, [buddy]);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const waiting = useRef(false);
   waiting.current = busy;
@@ -152,13 +209,153 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     }
   };
 
+  const clearPreview = () => {
+    setPendingPreview(null);
+    onPreviewCourses?.([], null);
+  };
+
+  const addedKeysFrom = (changes: readonly Change[]): string[] => {
+    const existing = new Set((planner.plans.find(({ id }) => id === planner.activePlanId)?.items ?? []).map((item) => item.key));
+    const keys: string[] = [];
+    for (const change of changes) {
+      if (change.type === 'addToSchedule' && !existing.has(change.key)) keys.push(change.key);
+      else if (change.type === 'reorderItems') {
+        change.keys.forEach((key) => { if (!existing.has(key)) keys.push(key); });
+      }
+    }
+    return [...new Set(keys)];
+  };
+
+  const formatVerifiedReason = (key: string, rawReason: string): { text: string; isOpinion: boolean } => {
+    const course = courses.find((c) => toScheduleCourse(c).key === key);
+    if (!course || !rawReason) return { text: rawReason, isOpinion: false };
+    const parsedClass = profile.className ? parseClassName(profile.className) : null;
+    const merged = mergeCourseInsights(extractOfficialInsights(course, parsedClass), insightsMap?.get(course.code));
+    const check = verifyAiReason(rawReason, merged);
+    return { text: rawReason, isOpinion: check.unverifiedOpinion };
+  };
+
+  const openPreview = (next: PendingPreview) => {
+    setMode('plan');
+    setPendingPreview(next);
+    const previewCourses = next.addedKeys.flatMap((key) => {
+      const c = catalog.get(key);
+      return c ? [c] : [];
+    });
+    onPreviewCourses?.(previewCourses, '整理好了，建議已標在志願表上，你看看要不要套用。');
+    buddy?.aiResult('answered', next.answer.length);
+    setAnnounce('小山已整理好建議，請預覽後決定是否套用。');
+  };
+
+  const applyPreview = () => {
+    if (!pendingPreview) return;
+    const current = pendingPreview;
+    clearPreview();
+    const result = onApply(current.changes, current.label);
+    if (result.status === 'applied') {
+      const changedKeys = result.diff.added.length ? result.diff.added : current.addedKeys;
+      onAppliedKeys?.(changedKeys);
+    }
+    finish(result, current.answer, current.corrections, current.changes, current.label, current.demo, current.light);
+  };
+
+  const runLocalWishlistAssist = (text: string) => {
+    setMode('plan');
+    const entries = currentEntries();
+    if (/保留|不保留/.test(text)) {
+      const answer = '「不保留」不等於退選。已選上的課預設「保留」，同時段高志願會因此落選；把已選上的備案設成「不保留」、高志願設成「保留」，若高志願有缺額遞補上，系統才會自動換課；若沒補上仍保有原來的課。不要的課請自己刪除。';
+      buddy?.aiResult('answered', answer.length);
+      reply({ kind: 'answered', demo: true, answer });
+      return;
+    }
+    if (/檢查|清單/.test(text) && rules) {
+      const sim = simulateWishlist(entries, profile, rules, { termLabel });
+      const lines = sim.warnings.length
+        ? sim.warnings.map((w) => `・${w.message}`).join('\n')
+        : `目前沒有發現規則衝突；如果每門都有位子會拿到 ${sim.credits} 學分（一階 ${sim.stage1Count} 門、二階 ${sim.stage2Count} 門）。`;
+      const answer = `（固定規則檢查，免金鑰）\n${lines}`;
+      buddy?.aiResult('answered', answer.length);
+      reply({ kind: 'answered', demo: true, answer });
+      return;
+    }
+
+    // 嘗試替缺少備案的二階時段或空堂找一門真實課程（優先符合「不用考試」需求）
+    const existingKeys = new Set(entries.map((e) => e.course.key));
+    const wantsNoExam = /不用考試|沒考試|沒有考試|無考試/.test(text);
+    const parsedClass = profile.className ? parseClassName(profile.className) : null;
+    const analysis = rules ? buildSlotGroups(entries, rules, { profile, termLabel }) : null;
+    const singleton = analysis?.slotGroups.find((g) => g.stage === 2 && g.entries.length === 1);
+
+    let candidate: Course | undefined;
+    if (singleton && rules) {
+      const targetMeetings = occupiedMeetings(singleton.entries[0]!);
+      const pool = courses.filter((course) => {
+        const sc = toScheduleCourse(course);
+        if (existingKeys.has(sc.key)) return false;
+        if (registrationStage(sc, rules).stage !== 2) return false;
+        const elig = evaluateEligibility(sc.eligibility, profile, { termLabel });
+        if (elig.status === 'blocked' || elig.status === 'unavailable') return false;
+        return sc.meetings.some((m) => targetMeetings.some((tm) => m.day === tm.day && m.start < tm.end && tm.start < m.end));
+      });
+      candidate = (wantsNoExam ? pool.find((c) => insightsMap?.get(c.code)?.hasExam === 'none') : undefined) ?? pool[0];
+    }
+
+    if (!candidate) {
+      const demoPickKey = pickDemoCourse(courses, catalog, entries, demoOptions);
+      if (demoPickKey) candidate = courses.find((c) => toScheduleCourse(c).key === demoPickKey);
+    }
+
+    if (!candidate) {
+      const answer = '（示範・免金鑰）目前快照裡找不到可直接加入的建議課，可以先在「找課」調整篩選，或設定 Gemini 金鑰讓小山讀完整需求。';
+      buddy?.aiResult('answered', answer.length);
+      reply({ kind: 'answered', demo: true, answer });
+      return;
+    }
+
+    const sc = toScheduleCourse(candidate);
+    const merged = mergeCourseInsights(extractOfficialInsights(candidate, parsedClass), insightsMap?.get(candidate.code));
+    const why = merged.summaryText || merged.chips.slice(0, 3).map((c) => c.label).join('・') || '符合目前時段與條件的本學期課程。';
+    const changes: Change[] = [{ type: 'addToSchedule', key: sc.key }];
+    const answer = singleton
+      ? `（示範・免金鑰）我看了一下志願表，幫「${singleton.entries[0]!.course.title}」的同時段挑了一個備案「${candidate.title}」。接上你的 Gemini 金鑰後就能照整段需求客製化排志願。`
+      : `（示範・免金鑰）先從本學期真實課程挑了一門「${candidate.title}」給你試看預覽與套用；接上你的 Gemini 金鑰就能照完整條件排整份志願表。`;
+    openPreview({
+      demo: true,
+      answer,
+      changes,
+      addedKeys: [sc.key],
+      reasons: { [sc.key]: why },
+      corrections: [],
+      label: `示範：加入「${candidate.title}」`,
+    });
+  };
+
   const send = async (text: string) => {
     if (!text || busy) return;
+    const seq = ++requestSeq.current;
+    clearPreview();
     setBusy(true);
     setAnnounce('小山想一下…');
     buddy?.aiStart();
-    const plan = await planWithAi({ client, request: text, termLabel, planner, catalog, courses });
-    if (!alive.current) return;
+    const insightsByCode = insightsMap
+      ? new Map<string, PromptCourseInsight>(
+        [...insightsMap.entries()].map(([code, ins]) => [
+          code,
+          { chips: ins.chips.map((c) => c.label), ...(ins.summaryText ? { summary: ins.summaryText } : {}) },
+        ]),
+      )
+      : undefined;
+    const plan = await planWithAi({
+      client,
+      request: text,
+      termLabel,
+      planner,
+      catalog,
+      courses,
+      ...(wishlistMode ? { wishlistMode: true } : {}),
+      ...(insightsByCode ? { insightsByCode } : {}),
+    });
+    if (!alive.current || requestSeq.current !== seq) return;
     setBusy(false);
     if (plan.status === 'failed') {
       buddy?.aiResult('failed', 0);
@@ -172,17 +369,41 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       reply({ kind: 'answered', answer }, plan.fellBack);
       return;
     }
-    const label = 'AI 已修改課表';
+    const label = wishlistMode ? 'AI 已更新志願表' : 'AI 已修改課表';
+    if (wishlistMode) {
+      openPreview({
+        demo: false,
+        answer: plan.answer || '整理好志願表建議了，請確認以下變動：',
+        changes: plan.changes,
+        addedKeys: addedKeysFrom(plan.changes),
+        reasons: plan.reasons ?? {},
+        corrections: plan.corrections,
+        label,
+        light: plan.fellBack,
+      });
+      return;
+    }
     finish(onApply(plan.changes, label), plan.answer, plan.corrections, plan.changes, label, false, plan.fellBack);
   };
 
-  const submit = () => {
-    const text = request.trim();
-    if (!text || busy || !ready || (setupOpen && !aiReady)) return;
+  const cancelThinking = () => {
+    requestSeq.current += 1;
+    setBusy(false);
+    buddy?.aiCancel();
+    setAnnounce('已取消這次整理。');
+  };
+
+  const submitText = (rawText: string) => {
+    const text = rawText.trim();
+    if (!text || busy || !ready) return;
+    setMode('plan');
     say('you', text);
-    setRequest('');
     if (!aiReady) {
-      // 還沒設定：先記住這句，在對話裡問年齡與金鑰，設定好再自動送出（只記這一句）。
+      if (wishlistMode) {
+        runLocalWishlistAssist(text);
+        return;
+      }
+      if (setupOpen) return;
       pending.current = text;
       setSetupOpen(true);
       setAnnounce('先設定 AI，設定好會自動送出剛才那句。');
@@ -190,6 +411,30 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     }
     void send(text);
   };
+
+  const submit = () => {
+    const text = request.trim();
+    if (!text || busy || !ready || (!wishlistMode && setupOpen && !aiReady)) return;
+    setRequest('');
+    submitText(text);
+  };
+
+  // 從桌機助理區、課程卡、格子詳情、登記清單、更多選單觸發的小山入口
+  const seenExternalNonce = useRef(0);
+  useEffect(() => {
+    if (!externalAsk || externalAsk.nonce === seenExternalNonce.current) return;
+    seenExternalNonce.current = externalAsk.nonce;
+    if (externalAsk.mode === 'key') {
+      setMode('plan');
+      setSetupOpen(true);
+      return;
+    }
+    if (externalAsk.mode === 'screenshot') {
+      setMode('screenshot');
+      return;
+    }
+    if (externalAsk.text.trim()) submitText(externalAsk.text);
+  }, [externalAsk]);
 
   const saveKey = () => {
     // 金鑰直接從輸入框交給用戶端閉包，不經過 React 狀態；存好就清空輸入框。
@@ -388,7 +633,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     if (message.from === 'you') {
       return (
         <div key={message.id} className="flex justify-end">
-          <p className="well max-w-[85%] rounded-2xl rounded-br-sm px-3 py-2 whitespace-pre-wrap text-mist-ink">{message.text}</p>
+          <p className="bubble-student max-w-[85%] px-3 py-2 whitespace-pre-wrap">{message.text}</p>
         </div>
       );
     }
@@ -397,7 +642,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     return (
       <div key={message.id} className="flex items-start gap-2.5">
         <Xiaoshan size={32} mood={outcome.kind === 'rejected' ? 'worried' : outcome.kind === 'applied' ? 'happy' : 'idle'} />
-        <div className="raised min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm px-3 py-2">
+        <div className="bubble-xiaoshan min-w-0 flex-1 space-y-2 px-3 py-2">
           {outcome.kind === 'applied' && (
             <p className="font-medium">
               {outcome.demo && <span className={demoBadge}>示範</span>}
@@ -473,6 +718,30 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   const needsAi = mode === 'career' || mode === 'screenshot';
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5 text-sm">
+      {wishlistMode && (
+        <div className="flex items-center gap-2.5">
+          <span className="flex w-12 shrink-0 justify-center" aria-hidden="true">
+            <Xiaoshan size={44} mood={busy ? 'thinking' : pendingPreview ? 'happy' : 'idle'} />
+          </span>
+          <div className="min-w-0 flex-1 leading-snug">
+            <h3 tabIndex={-1} className="text-lg font-bold outline-none">小山</h3>
+            <p className="text-xs text-mist-ink">
+              {busy ? '正在整理…' : aiReady ? '已接上你的 Gemini 金鑰' : '示範模式・接上你的金鑰就能真的回答'}
+            </p>
+          </div>
+          {buddy && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm min-h-11 shrink-0 gap-1 px-2 text-xs text-base-content/75"
+              aria-pressed={quiet}
+              onClick={() => buddy.setQuiet(!quiet)}
+            >
+              {quiet ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
+              <span>{quiet ? '讓小山回來' : '讓小山安靜'}</span>
+            </button>
+          )}
+        </div>
+      )}
       {modes.length > 1 && (
         <div role="group" aria-label="小山能幫的事" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
           {modes.map(({ id, label, Icon }) => (
@@ -577,9 +846,61 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               </div>
             )}
             <div className="space-y-3">{messages.map(bubble)}</div>
+            {pendingPreview && (
+              <section aria-label="小山建議預覽" className="space-y-2">
+                <div className="bubble-xiaoshan px-3 py-2 text-sm leading-relaxed">
+                  {pendingPreview.demo && <span className={demoBadge}>示範</span>}
+                  <AnswerText text={pendingPreview.answer} knownCodes={knownCodes} />
+                </div>
+                {pendingPreview.addedKeys.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {pendingPreview.addedKeys.map((key) => {
+                      const rawWhy = pendingPreview.reasons[key] ?? '';
+                      const verified = formatVerifiedReason(key, rawWhy);
+                      return (
+                        <li key={key} className="raised grid grid-cols-[20px_minmax(0,1fr)] items-start gap-2 rounded-xl px-3 py-2 text-sm">
+                          <Plus className="mt-0.5 size-4.5 shrink-0 text-mist-ink" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <p className="font-bold">{titleOf(key)}</p>
+                            {verified.text && (
+                              <p className="mt-0.5 text-xs text-base-content/75">
+                                {verified.isOpinion && <span className="gchip gchip-note mr-1">小山的看法</span>}
+                                {verified.text}
+                              </p>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <p className="text-xs text-base-content/75">標著「小山建議」的課會放進志願表。已先過選課規則檢查，套用後可以復原。</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn btn-primary min-h-11 px-4 text-sm" onClick={applyPreview}>套用</button>
+                  <button
+                    type="button"
+                    className="btn btn-sm min-h-11 px-4 text-sm"
+                    onClick={() => {
+                      clearPreview();
+                      buddy?.aiCancel();
+                    }}
+                  >
+                    不要
+                  </button>
+                </div>
+              </section>
+            )}
             {busy && (
-              <div className="flex items-center gap-2 text-base-content/75">
-                <Xiaoshan size={32} mood="thinking" />小山想一下…
+              <div className="space-y-2">
+                <div className="bubble-xiaoshan inline-flex items-center gap-2 px-3 py-2 text-sm text-base-content/80">
+                  <Xiaoshan size={32} mood="thinking" />
+                  <span>小山想一下…</span>
+                  <span className="typing-dots" role="img" aria-label="小山正在整理"><i /><i /><i /></span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-mist-ink">
+                  <span>真的模型可能要數十秒，可以先做別的事。</span>
+                  <button type="button" className="btn btn-sm min-h-11 px-3 text-xs" onClick={cancelThinking}>取消</button>
+                </div>
               </div>
             )}
             {setupOpen && !aiReady && setupCard}

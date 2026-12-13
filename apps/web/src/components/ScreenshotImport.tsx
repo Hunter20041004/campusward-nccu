@@ -87,7 +87,8 @@ export function ScreenshotImport({ client, termLabel, planner, courses, onAddCan
   return (
     <section aria-labelledby="screenshot-heading" className="space-y-2 well px-3 py-2">
       <h3 id="screenshot-heading" className="font-semibold">截圖匯入</h3>
-      <p className="text-xs text-base-content/75">圖片會送給 Google 辨識；送出前請先裁掉姓名、學號等個資。辨識結果會對回本學期的課程資料，由你確認後才放進候選。</p>
+      <p className="text-xs font-bold text-coral-ink">選課系統首頁有學號、姓名、點數，送出前請先裁掉姓名、學號等個資。</p>
+      <p className="text-xs text-base-content/75">圖片會送給 Google 辨識，辨識結果會對回本學期的課程資料，由你確認後才放進候選或更新結果。</p>
       <label className={`${action} cursor-pointer`}>
         <ImageUp className="size-4" aria-hidden="true" />{busy ? '辨識中…' : '選擇截圖'}
         <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="選擇課表截圖" disabled={busy} onChange={(event) => void recognize(event.currentTarget)} />

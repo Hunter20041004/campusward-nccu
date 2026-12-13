@@ -8,13 +8,28 @@ import { WishlistTimetable } from './WishlistTimetable.tsx';
 
 const RULES = parseEnrollmentRules(rulesJson);
 
+const BASE_OFFICIAL: NonNullable<ScheduleCourse['official']> = {
+  semesterSpan: '單學期科目',
+  degreeLevel: '學士班',
+  fee: '免費',
+  targetGroup: '',
+  requirementKind: '群修',
+  generalEducation: '自然通識',
+  language: '中文',
+  enrollmentType: '一般',
+  remoteMode: '',
+  core: false,
+  emi: false,
+};
+
 function makeEntry(overrides: Partial<ScheduleCourse> & { key: string; title: string; code: string }, itemOverrides: Partial<ScheduleEntry['item']> = {}): ScheduleEntry {
   const course: ScheduleCourse = {
+    itemType: 'course',
     credits: 3,
-    meetings: [{ day: 4, start: 970, end: 1080 }], // Thu 78
+    meetings: [{ day: 4, start: 970, end: 1080, label: '四78' }], // Thu 78
     events: [],
-    delivery: { asyncAllowed: false },
-    eligibility: { target: {}, notes: [] },
+    delivery: { mode: 'in-person', asyncAllowed: false, defaultAttendance: 'sync' },
+    eligibility: {},
     ...overrides,
   };
   return {
@@ -36,7 +51,7 @@ describe('WishlistTimetable', () => {
     const first = makeEntry({ key: 'a', code: '090121001', title: '風土、生活與產業' });
     const backup = makeEntry({ key: 'b', code: '090106001', title: '健康與生活' });
     const auto = makeEntry(
-      { key: 'c', code: '000314071', title: '初級會計學', meetings: [{ day: 2, start: 550, end: 720 }], official: { department: '會計', requirementKind: '必修', enrollmentType: '分派', language: '中文', className: '資管一乙' } },
+      { key: 'c', code: '000314071', title: '初級會計學', meetings: [{ day: 2, start: 550, end: 720, label: '二234' }], official: { ...BASE_OFFICIAL, targetGroup: '資管一乙', requirementKind: '必修', enrollmentType: '分派', generalEducation: '' } },
       { status: 'registered' },
     );
 
@@ -68,20 +83,21 @@ describe('WishlistTimetable', () => {
       key: 'p1',
       code: '306049001',
       title: '程式設計一',
-      meetings: [{ day: 1, start: 850, end: 960 }],
+      meetings: [{ day: 1, start: 850, end: 960, label: '一56' }],
       restrictionText: '實習課時間：週一 16:10-17:00',
-      official: { department: '資管', requirementKind: '必修', enrollmentType: '一般', language: '中文' },
+      official: { ...BASE_OFFICIAL, targetGroup: '資管一', requirementKind: '必修', generalEducation: '' },
     });
     const ge = makeEntry({ key: 'g1', code: '090121001', title: '風土、生活與產業' });
     const previewBackup: ScheduleCourse = {
       key: 'g2',
       code: '090106001',
       title: '健康與生活',
+      itemType: 'course',
       credits: 2,
-      meetings: [{ day: 4, start: 970, end: 1080 }],
+      meetings: [{ day: 4, start: 970, end: 1080, label: '四78' }],
       events: [],
-      delivery: { asyncAllowed: false },
-      eligibility: { target: {}, notes: [] },
+      delivery: { mode: 'in-person', asyncAllowed: false, defaultAttendance: 'sync' },
+      eligibility: {},
     };
 
     render(

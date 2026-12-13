@@ -52,7 +52,7 @@ export function UndoToast({ label, changeId = null, onUndo, onExpire, onClose, a
         if (spot) returnTo.current = spot;
       }}
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 md:bottom-5 md:left-6 md:right-auto md:w-[calc((100vw-9.5rem)/2)] md:justify-center md:px-0 lg:left-[max(1.5rem,calc((100vw-1600px)/2+1.5rem))] lg:w-[calc((min(100vw,1600px)-10.5rem)*1.55/2.55)]"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:bottom-5 md:left-6 md:right-auto md:w-[calc((100vw-9.5rem)/2)] md:justify-center md:px-0 lg:left-[max(1.5rem,calc((100vw-1600px)/2+1.5rem))] lg:w-[calc((min(100vw,1600px)-10.5rem)*1.55/2.55)]"
     >
       {error && (
         <div role="alert" className="pointer-events-auto flex max-w-full items-center gap-2 rounded-2xl bg-neutral py-2 pl-4 pr-2 text-sm text-neutral-content shadow-lg">

@@ -177,6 +177,9 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
         />
       )}
 
+      <p className="mt-2 text-xs text-base-content/75">
+        匯出檔會保留志願順序與結果標記（v2 格式），舊版網站無法直接匯入 v2 檔案；匯入支援舊版（v1）與新版（v2）備份。
+      </p>
       <p role="status" aria-label="資料操作結果" aria-live="polite" className="mt-2 text-sm empty:hidden">{message}</p>
       {importError && <p role="alert" className="mt-2 text-sm text-coral-ink">{importError}</p>}
 
