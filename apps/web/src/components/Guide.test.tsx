@@ -38,6 +38,15 @@ describe('Guide', () => {
     ]);
   });
 
+  // 審查 f1-a（2026-12-13）：複製課號改成預設正在看的方案，教學不能再說預設主方案。
+  test('says the copy preview starts on the plan being viewed, on desktop and phone', () => {
+    const slide = GUIDE_SLIDES.find(({ title }) => title === '匯出、登記與隱私')!;
+    for (const text of [slide.body, slide.phone ?? '']) {
+      expect(text).not.toContain('預設主方案');
+      expect(text).toContain('預設正在看的方案');
+    }
+  });
+
   test('explains the colours and marks in a legend tab', async () => {
     render(<Guide open onClose={vi.fn()} />);
     await userEvent.setup().click(screen.getByRole('tab', { name: '圖例' }));
