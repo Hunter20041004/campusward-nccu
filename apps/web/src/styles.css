@@ -44,6 +44,7 @@
   --font-sans: "Outfit", "Noto Sans TC", ui-sans-serif, system-ui, sans-serif;
   /* 提醒文字用的深珊瑚紅與深霧藍，確保在淺底上對比 ≥4.5:1。 */
   --color-coral-ink: oklch(0.5 0.15 22);
+  --color-coral-wash: oklch(0.93 0.04 22);
   --color-mist-ink: oklch(0.45 0.08 263);
   --color-mint-wash: rgb(90 191 184 / 0.25);
   --color-apricot: oklch(0.822 0.025 77);
@@ -106,11 +107,65 @@
 }
 
 @utility tab-selected {
+  background: var(--color-base-200);
+  color: var(--color-mist-ink);
   box-shadow:
-    inset -3px -4px 19px rgb(255 255 255),
-    inset 1px 1px 21px rgb(0 0 0 / 0.06),
-    -6px -6px 9.5px -7px rgb(255 255 255),
-    3px 3px 7.5px -4px rgb(0 0 0 / 0.25);
+    inset 2px 3px 6px -1px rgb(0 0 0 / 0.22),
+    inset -3px -3px 6px -2px rgb(255 255 255);
+}
+
+/* 標籤分級（DESIGN.md）：珊瑚＝修不了或白修、米杏＝要多花心力、薄荷＝好消息、淡灰＝一般資訊。 */
+@utility gchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  line-height: 1.375rem;
+  padding: 0 0.55rem;
+  background: oklch(0.297 0 0 / 0.07);
+  color: oklch(0.33 0 0);
+  white-space: nowrap;
+}
+
+@utility gchip-good {
+  background: var(--color-mint-wash);
+  color: oklch(0.33 0.03 185);
+}
+
+@utility gchip-note {
+  background: oklch(0.822 0.025 77 / 0.6);
+  color: oklch(0.3 0.035 77);
+}
+
+@utility gchip-bad {
+  background: var(--color-coral-wash);
+  color: oklch(0.42 0.12 22);
+}
+
+/* 實習等額外時段：斜紋霧藍，不靠透明度（DESIGN.md）。 */
+@utility course-practice {
+  background: repeating-linear-gradient(
+    135deg,
+    oklch(0.626 0.072 263 / 0.28) 0 6px,
+    oklch(0.626 0.072 263 / 0.14) 6px 12px
+  );
+  color: oklch(0.25 0.04 263);
+  font-weight: 700;
+}
+
+/* 對話泡泡：小山回覆凸起、學生訊息凹陷（DESIGN.md）。 */
+@utility bubble-xiaoshan {
+  border-radius: 14px 14px 14px 4px;
+  background: var(--color-base-100);
+  box-shadow: -5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);
+}
+
+@utility bubble-student {
+  border-radius: 14px 14px 4px 14px;
+  background: var(--color-base-200);
+  color: var(--color-mist-ink);
+  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.8);
 }
 
 /* 薄荷標籤：灰字在薄荷底上對比 > 4.5:1。 */
@@ -211,7 +266,8 @@
 }
 .btn:disabled {
   box-shadow: none;
-  opacity: 0.55;
+  color: oklch(0.297 0 0 / 0.6);
+  opacity: 1;
 }
 /* 輸入框、選單、多行輸入：凹陷，保留一條淡框線讓邊界看得出來。 */
 .input,
@@ -294,4 +350,76 @@
 .textarea::placeholder {
   color: oklch(0.45 0.015 263);
   opacity: 1;
+}
+
+/* 桌機整頁固定一個視窗高、本身不捲，左右兩張卡等高各自內捲（DESIGN.md）。 */
+@media (min-width: 768px) {
+  .desktop-shell {
+    height: 100dvh;
+    overflow: hidden;
+  }
+}
+
+/* 小山助理泡泡尖角朝左指向小山。 */
+.assistant-say {
+  position: relative;
+}
+.assistant-say::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  bottom: 4px;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  border-radius: 0 0 0 3px;
+}
+
+/* 手機時程列橫滑，右緣淡出提示還有階段（DESIGN.md）。 */
+@media (max-width: 767px) {
+  .timeline-scroll {
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+    scrollbar-width: none;
+  }
+  .timeline-scroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 小山套用變更後，被改的那格閃 1.6 秒霧藍外框；減少動態時改為靜態外框。 */
+.wishlist-flash {
+  animation: wishlist-flash 1.6s ease-out;
+}
+@keyframes wishlist-flash {
+  0%, 60% { outline: 3px solid var(--color-mist-ink); outline-offset: 2px; }
+  100% { outline: 3px solid transparent; outline-offset: 2px; }
+}
+
+/* 小山思考中三個跳動點點；減少動態時靜止。 */
+.typing-dots {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  vertical-align: middle;
+}
+.typing-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-mist-ink);
+  opacity: 0.4;
+  animation: typing-dot 1.2s infinite;
+}
+.typing-dots i:nth-child(2) { animation-delay: 0.2s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typing-dot {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wishlist-flash { animation: none; outline: 2px solid var(--color-mist-ink); outline-offset: 2px; }
+  .typing-dots i { animation: none; opacity: 0.7; }
 }

@@ -122,8 +122,8 @@ export function extractPracticeMeetings(restrictionText: string): { meetings: Me
     add(day, start, end);
   }
 
-  // 2. 節次式（前綴「實習…」）：實習課:一C、實習課四1、實習課為四、78、實習課時間暫定一CD、時間為週二7節
-  const afterPractice = /(?:實習(?:課|時間)?(?:時間)?(?:暫定|為|[:：])?\s*|實習[^。；\n]{0,24}?(?:上課)?時間[:：為]?\s*)(?:星期|週)?([一二三四五六日天])[、,\s]*([A-H1-8]{1,4})/g;
+  // 2. 節次式（前綴「實習…」）：實習課:一C、實習課四1、實習課為四、78、實習課時間暫定一CD、時間為週二7節（排除 16:10 這類鐘點）
+  const afterPractice = /(?:實習(?:課|時間)?(?:時間)?(?:暫定|為|[:：])?\s*|實習[^。；\n]{0,24}?(?:上課)?時間[:：為]?\s*)(?:星期|週)?([一二三四五六日天])[、,\s]*([A-H1-8]{1,4})(?!\s*[:：點]|\d)/g;
   for (const match of normalized.matchAll(afterPractice)) {
     const parsed = parseMeetings(`${match[1]}${match[2]}`);
     parsed.forEach((m) => add(m.day, m.start, m.end));

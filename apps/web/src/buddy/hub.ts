@@ -34,6 +34,9 @@ export interface BuddyHub {
   activity: () => void;
   pointer: (x: number, y: number) => void;
   typing: (box: Box) => void;
+  focusInput?: (box: Box) => void;
+  blurInput?: () => void;
+  glanceAt?: (box: Box, durationMs?: number) => void;
   changed: (kind: CourseChange, detail?: { conflict?: boolean }) => void;
   aiStart: () => void;
   /** AI 回覆到了：先「講」一下（依文字長度 0.6～2 秒），再依結果反應。confirm 時持續看著 target 回傳的按鈕。 */
@@ -60,6 +63,7 @@ export function createBuddyHub({ storage, now = () => Date.now() }: { storage: S
   let lastActive = now(), lastYay = -Infinity;
   let listenTimer: ReturnType<typeof setTimeout> | undefined, thinkTimer: ReturnType<typeof setTimeout> | undefined;
   let afterTimer: ReturnType<typeof setTimeout> | undefined, confirmTimer: ReturnType<typeof setInterval> | undefined;
+  let glanceTimer: ReturnType<typeof setTimeout> | undefined;
   const active = () => buddies[panelOpen ? 'panel' : 'orb'];
   const setMood = (mood: BuddyMood) => active()?.setMood(mood);
   const react = (kind: BuddyReaction) => active()?.react(kind);
@@ -117,6 +121,30 @@ export function createBuddyHub({ storage, now = () => Date.now() }: { storage: S
       listenTimer = setTimeout(() => {
         if (active()?.mood === 'listening') { setMood('idle'); active()?.lookAway(); }
       }, LISTEN_MS);
+    },
+    focusInput(box) {
+      hub.activity();
+      const buddy = active();
+      if (!buddy || busy) return;
+      clearTimeout(listenTimer);
+      buddy.setMood('listening');
+      buddy.lookAt(...centre(box));
+    },
+    blurInput() {
+      clearTimeout(listenTimer);
+      if (!busy && active()?.mood === 'listening') {
+        setMood('idle');
+        active()?.lookAway();
+      }
+    },
+    glanceAt(box, durationMs = 1600) {
+      const buddy = active();
+      if (!buddy) return;
+      clearTimeout(glanceTimer);
+      buddy.lookAt(...centre(box));
+      glanceTimer = setTimeout(() => {
+        active()?.lookAway();
+      }, durationMs);
     },
     changed(kind, detail = {}) {
       lastActive = now();
@@ -198,7 +226,7 @@ export function createBuddyHub({ storage, now = () => Date.now() }: { storage: S
       clearInterval(sleepCheck);
       sleepCheck = undefined;
       stopConfirm();
-      [listenTimer, thinkTimer, afterTimer].forEach((timer) => clearTimeout(timer));
+      [listenTimer, thinkTimer, afterTimer, glanceTimer].forEach((timer) => clearTimeout(timer));
     },
     destroy() { hub.stop(); },
   };

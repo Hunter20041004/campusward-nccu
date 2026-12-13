@@ -52,6 +52,10 @@ describe('extractOfficialInsights (fixed rules from official fields & notes)', (
     const info = extractOfficialInsights(course);
     expect(info.extraMeetings).toEqual([{ day: 1, start: 970, end: 1020, label: '實習 一7' }]);
     expect(info.chips.some((chip) => chip.kind === 'note' && chip.label.includes('實習'))).toBe(true);
+
+    // 鐘點格式不會同時被節次規則誤判成 16 節
+    const clockOnly = extractOfficialInsights(makeCourse({ restrictionText: '實習課時間：週一 16:10-17:00' }));
+    expect(clockOnly.extraMeetings).toEqual([{ day: 1, start: 970, end: 1020, label: '實習 一7' }]);
   });
 
   test('extracts period-based practice meetings (實習課:一C, 實習課為四、78, 五4為實習課)', () => {

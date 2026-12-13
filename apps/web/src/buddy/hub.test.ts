@@ -231,4 +231,20 @@ describe('fixes from the review', () => {
     vi.advanceTimersByTime(SLEEP_AFTER_MS + 2000);
     expect(orb.mood).toBe('sleepy');
   });
+
+  test('focusInput sets listening until blurInput, and glanceAt looks briefly at a cell', () => {
+    const { hub, orb } = setup();
+    hub.focusInput?.({ left: 10, top: 20, width: 100, height: 40 });
+    expect(orb.mood).toBe('listening');
+    expect(orb.lookAt).toHaveBeenLastCalledWith(60, 40);
+    hub.blurInput?.();
+    expect(orb.mood).toBe('idle');
+    expect(orb.lookAway).toHaveBeenCalled();
+
+    orb.lookAway.mockClear();
+    hub.glanceAt?.({ left: 200, top: 300, width: 80, height: 60 }, 1600);
+    expect(orb.lookAt).toHaveBeenLastCalledWith(240, 330);
+    vi.advanceTimersByTime(1600);
+    expect(orb.lookAway).toHaveBeenCalled();
+  });
 });
