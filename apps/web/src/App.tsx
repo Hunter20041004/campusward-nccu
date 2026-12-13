@@ -479,7 +479,8 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   const categories = useMemo(() => [...new Set(courses.map(({ official }) => official.generalEducation).filter(Boolean))], [courses]);
   const gapCategories = useMemo(() => (record ? gapGeneralEducation(record.audit.gaps, categories) : []), [categories, record]);
   const current = TOOLS.find(({ id }) => id === tool)!;
-  // 複製課號：自己的方案（自動備案不列，除非正在看它），預設主方案（易用性審查第 7 名：另存備案後不會不小心複製到備案）。
+  // 複製課號：自己的方案（自動備案不列，除非正在看它），預設正在看的方案（UX 審查 #2：另存備案後畫面切到備案、之後的修改都在備案裡，
+  // 預設主方案會複製到舊的那份）；不是主方案時預覽裡多說一行。
   const copyPlans = planner.planner.plans
     .filter(({ auto, id }) => !auto || id === planner.planner.activePlanId)
     .map((plan) => ({ id: plan.id, name: plan.name, entries: plan.items.flatMap((item) => {
@@ -811,6 +812,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                     minimumSource={minimumSource}
                     copyRequest={copyRequest}
                     {...(mainPlanId ? { mainPlanId } : {})}
+                    activePlanId={planner.planner.activePlanId}
                     {...(planner.profile.className ? { className: planner.profile.className } : {})}
                     limits={limits}
                     onBackToTimetable={() => showTimetable()}

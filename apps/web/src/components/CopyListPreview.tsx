@@ -12,8 +12,10 @@ export interface CopyPlan {
 export interface CopyListPreviewProps {
   /** 可以複製的方案；超過一個時最上面可以切換。 */
   plans: readonly CopyPlan[];
-  /** 預設複製的方案（主方案）。 */
+  /** 預設複製的方案：正在看的那份（UX 審查 #2：另存備案後畫面切到備案，主方案反而是舊的）。 */
   defaultPlanId: string;
+  /** 主方案：複製的不是它時多說一行「你正在看「備案 1」」。 */
+  mainPlanId?: string;
   /** 學期顯示名稱（由目前資料決定），標在標題上防誤登記他學期課號。 */
   termLabel?: string;
   /** 學生的系級（例「資訊二」）：本班的必修灌檔課預設不勾。 */
@@ -47,7 +49,7 @@ function defaultTicked(entries: readonly ScheduleEntry[], className: string | un
  * 複製課號清單前的預覽：哪個方案、每門課、可勾選；有衝堂或學分超出範圍先提醒（稽核 #9）。
  * 和匯入預覽一樣在原地展開（DESIGN：彈窗只用在刪除資料的確認）；打開時焦點移到標題，Esc 關閉。
  */
-export function CopyListPreview({ plans, defaultPlanId, termLabel, className, limits, minimumSource, onCopy, onBack, onClose }: CopyListPreviewProps) {
+export function CopyListPreview({ plans, defaultPlanId, mainPlanId, termLabel, className, limits, minimumSource, onCopy, onBack, onClose }: CopyListPreviewProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [planId, setPlanId] = useState(() => (plans.some(({ id }) => id === defaultPlanId) ? defaultPlanId : plans[0]?.id ?? ''));
   const plan = plans.find(({ id }) => id === planId) ?? plans[0] ?? { id: '', name: '', entries: [] };
@@ -73,6 +75,8 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
   // 還沒到學分下限不是錯（系上會直接選上的課常常沒排進來）：只說一行、附出處，不擋複製。
   const underMinimum = Boolean(limits && credits < limits.minimum);
   const chosen = rows.filter(({ course }) => ticked.has(course.key)).map(({ course }) => course.code!);
+  // 預設不勾的本班灌檔課：按鈕旁說「另 M 門不用登記」，學生才不會以為少複製了（UX 審查 #12）。
+  const autoLeftOut = rows.filter((row) => autoEnrolled(row) && !ticked.has(row.course.key)).length;
   const isAutoOrRegistered = (row: ScheduleEntry) => autoEnrolled(row) || row.item.status === 'registered';
   const allAutoEnrolled = rows.length > 0 && rows.every(isAutoOrRegistered);
   const allEnrolled = rows.length > 0 && rows.every((row) => row.item.status === 'enrolled');
@@ -103,6 +107,7 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
           ))}
         </div>
       )}
+      {mainPlanId && plan.id !== mainPlanId && <p className="text-sm">你正在看「{planName}」，不是主方案。</p>}
       {warnings.length > 0 && (
         <div role="alert" className="course-conflict space-y-2 rounded-2xl p-3 text-sm">
           <p className="flex items-start gap-1.5 font-bold">
@@ -154,7 +159,8 @@ export function CopyListPreview({ plans, defaultPlanId, termLabel, className, li
               : '這份課表的課系上會直接幫你選上或已選上，目前沒有需要手動登記的課號。若仍想複製，可勾選上方課程。'}
         </p>
       )}
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {autoLeftOut > 0 && !(chosen.length === 0 && allNoManualNeeded) && <p className="mr-auto text-sm text-base-content/75">另 {autoLeftOut} 門不用登記</p>}
         <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={onClose}>取消</button>
         {warnings.length === 0 && !(chosen.length === 0 && allNoManualNeeded) && (
           <button type="button" className="btn btn-primary btn-sm min-h-11" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>

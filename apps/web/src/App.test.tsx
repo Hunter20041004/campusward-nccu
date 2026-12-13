@@ -832,7 +832,8 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     expect(screen.getByRole('button', { name: '用這個系級' })).toBeInTheDocument();
   });
 
-  test('the copy preview defaults to the main plan even after switching to a backup, and leaves the class 灌檔 courses unticked', async () => {
+  // UX 審查 #2（2026-12-13）：原本預設主方案；另存備案後畫面切到備案、之後的修改都在備案裡，所以改成預設正在看的方案。
+  test('the copy preview defaults to the plan being viewed (the new backup), says it is not the main plan, and leaves the class 灌檔 courses unticked', async () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
     await screen.findByText('115-1');
@@ -840,17 +841,25 @@ describe('automation: fill the timetable, fill the gaps, copy the right plan', (
     if (settings) await user.click(settings);
     await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二');
     await user.click(within(screen.getByRole('region', { name: '資訊二 本學期必修' })).getByRole('button', { name: '全部排入' }));
+    // UX 審查 #12：同一種灌檔提醒合成一則，列出課名。
+    const autoHints = within(screen.getByRole('list', { name: '提醒' })).getAllByText(/系上會直接幫你選上/);
+    expect(autoHints).toHaveLength(1);
+    expect(autoHints[0]).toHaveTextContent('2 門課系上會直接幫你選上（灌檔）：離散數學、資料結構');
     await user.click(screen.getByRole('button', { name: '另存為新備案' }));
     expect(within(screen.getByRole('group', { name: '方案' })).getByRole('button', { name: '備案 1' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(within(screen.getByRole('navigation', { name: '工具' })).getByRole('button', { name: '匯出與資料' }));
     expect(screen.getByText(/目前課程資料/)).toHaveTextContent('115-1 學期（更新日期 2026-10-28）');
     await user.click(screen.getByRole('button', { name: '複製課號清單' }));
-    const dialog = screen.getByRole('region', { name: '115-1 複製課號清單：主方案' });
-    expect(within(dialog).getByRole('radio', { name: '主方案・3 門' })).toBeChecked();
+    const dialog = screen.getByRole('region', { name: '115-1 複製課號清單：備案 1' });
+    expect(within(dialog).getByRole('radio', { name: '備案 1・3 門' })).toBeChecked();
+    expect(dialog).toHaveTextContent('你正在看「備案 1」，不是主方案。');
     expect(within(dialog).getByRole('checkbox', { name: /^703007001/ })).not.toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: /^703008001/ })).not.toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: /^703017001/ })).toBeChecked();
     expect(within(dialog).getByRole('button', { name: /複製 1 個課號|仍要複製/ })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('另 2 門不用登記');
+    await user.click(within(dialog).getByRole('radio', { name: '主方案・3 門' }));
+    expect(screen.getByRole('region', { name: '115-1 複製課號清單：主方案' })).not.toHaveTextContent('不是主方案');
   });
 });
 

@@ -175,3 +175,115 @@ describe('creditLimits', () => {
     expect(creditLimits({ level: 'graduate', year: 1 }, rules)).toBeNull();
   });
 });
+
+// UX 審查 #1、#12（2026-12-13）：灌檔提醒和複製課號清單用同一套判斷（isClassAutoEnrolled）；同一種提醒合成一則。
+describe('灌檔 reminders follow the student class', () => {
+  const auto = (title: string, targetGroup: string, options: { status?: PlanItem['status']; restrictionText?: string; enrollmentType?: string } = {}) => entry({
+    title,
+    official: { enrollmentType: options.enrollmentType ?? '必修灌檔', targetGroup, requirementKind: '必修' },
+    ...(options.status ? { status: options.status } : {}),
+    ...(options.restrictionText ? { restrictionText: options.restrictionText } : {}),
+  });
+  const withClass = (className?: string) => ({ ...undergrad(2), ...(className ? { className } : {}) });
+  const autoReminders = (entries: ScheduleEntry[], className?: string) => checkEnrollmentRules(entries, withClass(className), rules).filter(({ id }) => id === 'auto-enrolled');
+
+  test('own class: the department enrolls the student', () => {
+    const [reminder, ...rest] = autoReminders([auto('離散數學', '資訊二')], '資訊二');
+    expect(rest).toEqual([]);
+    expect(reminder?.message).toContain('離散數學');
+    expect(reminder?.message).toContain('系上會直接幫你選上');
+    expect(reminder?.message).not.toContain('要自己登記');
+  });
+
+  test('another class: never claims auto-enrolment and tells the student to register', () => {
+    const [reminder, ...rest] = autoReminders([auto('微積分', '資訊一')], '經濟二');
+    expect(rest).toEqual([]);
+    expect(reminder?.message).not.toContain('系上會直接幫你選上');
+    expect(reminder?.message).toContain('資訊一');
+    expect(reminder?.message).toContain('要自己登記');
+  });
+
+  test('another section of the same year is another class', () => {
+    const [reminder] = autoReminders([auto('稅務法規', '會計二甲')], '會計二乙');
+    expect(reminder?.message).not.toContain('系上會直接幫你選上');
+    expect(reminder?.message).toContain('要自己登記');
+  });
+
+  test('no class set: conditional wording with the real class, and a nudge to set the class', () => {
+    const [reminder] = autoReminders([auto('微積分', '資訊一')]);
+    expect(reminder?.message).toContain('「資訊一」');
+    expect(reminder?.message).toMatch(/若你是這班，系上會直接幫你選上；不是的話要自己登記/);
+    expect(reminder?.message).toContain('設好系級');
+  });
+
+  test('class set but the official class names no year (外文中、經濟系): conditional, not a firm “not your class”', () => {
+    const [english] = autoReminders([auto('大學英文（一）', '外文中')], '資訊一');
+    expect(english?.message).toMatch(/若你是這班，系上會直接幫你選上；不是的話要自己登記/);
+    expect(english?.message).not.toContain('設好系級');
+    const [economics] = autoReminders([auto('個體經濟學', '經濟系')], '經濟二');
+    expect(economics?.message).toMatch(/若你是這班/);
+  });
+
+  test('a class named in the official note as 灌檔 counts as own class, like the copy list', () => {
+    const statistics = auto('統計學（一）', '統計系', { enrollmentType: '一般', restrictionText: '統計系一年級學生灌檔' });
+    const [reminder] = autoReminders([statistics], '統計一');
+    expect(reminder?.message).toContain('系上會直接幫你選上');
+    expect(autoReminders([statistics], '統計二')).toEqual([]);
+  });
+
+  test('courses already registered or enrolled get no “register yourself” reminder', () => {
+    expect(autoReminders([auto('經濟學', '經濟一', { status: 'enrolled' })], '會計二')).toEqual([]);
+    expect(autoReminders([auto('經濟學', '經濟一', { status: 'enrolled' })])).toEqual([]);
+  });
+
+  // 灌檔不檢查衝堂：已灌檔（或本班灌檔已選上）的課仍要提醒衝堂要自己退選。
+  test('a course already marked 已灌檔, or own-class 灌檔 already enrolled, keeps the clash note', () => {
+    const [registered] = autoReminders([auto('微積分', '資訊一', { status: 'registered' })], '會計二');
+    expect(registered?.message).toContain('灌檔不檢查衝堂');
+    expect(registered?.message).not.toContain('要自己登記');
+    const [enrolled] = autoReminders([auto('離散數學', '資訊二', { status: 'enrolled' })], '資訊二');
+    expect(enrolled?.message).toContain('灌檔不檢查衝堂');
+  });
+
+  test('no track chosen and the course is for one track only: conditional, not “not your class”', () => {
+    const [reminder] = autoReminders([auto('土地資源概論', '地二土資')], '地政二');
+    expect(reminder?.message).toMatch(/若你是這班/);
+    expect(reminder?.message).not.toContain('你不在這班');
+  });
+
+  test('no official class at all: plain wording without empty quotes', () => {
+    const [reminder] = autoReminders([auto('微積分', '')], '資訊二');
+    expect(reminder?.message).not.toMatch(/「」|（）/);
+    expect(reminder?.message).toContain('要自己登記');
+  });
+
+  test('merges the same kind into one reminder that lists the courses', () => {
+    const own = [auto('微積分', '資訊二'), auto('經濟學', '資訊二'), auto('會計學', '資訊二')];
+    const [reminder, ...rest] = autoReminders(own, '資訊二');
+    expect(rest).toEqual([]);
+    expect(reminder?.message).toContain('3 門課系上會直接幫你選上');
+    expect(reminder?.message).toContain('微積分、經濟學、會計學');
+    expect(reminder?.courseKeys).toEqual(own.map(({ course }) => course.key));
+  });
+
+  test('different kinds stay separate; each lists its courses with the official class', () => {
+    const entries = [auto('離散數學', '資訊二'), auto('微積分', '數學一'), auto('會計學', '會計一甲'), auto('大學英文（一）', '外文中')];
+    const reminders = autoReminders(entries, '資訊二');
+    expect(reminders).toHaveLength(3);
+    const other = reminders.find(({ message }) => message.includes('會計學'));
+    expect(other?.message).toContain('2 門');
+    expect(other?.message).toContain('微積分（數學一）、會計學（會計一甲）');
+    expect(other?.courseKeys).toHaveLength(2);
+    expect(reminders.every(({ severity }) => severity === 'info')).toBe(true);
+  });
+});
+
+test('several unsure 灌檔 courses: one reminder listing each with its class', () => {
+  const unsure = [
+    entry({ title: '微積分', official: { enrollmentType: '必修灌檔', targetGroup: '資訊一' } }),
+    entry({ title: '大學英文（一）', official: { enrollmentType: '必修灌檔', targetGroup: '外文中' } }),
+  ];
+  const reminders = checkEnrollmentRules(unsure, undergrad(1), rules).filter(({ id }) => id === 'auto-enrolled');
+  expect(reminders).toHaveLength(1);
+  expect(reminders[0]?.message).toBe('微積分（資訊一）、大學英文（一）（外文中）：這 2 門只幫括號裡的班灌檔，若你是那班，系上會直接幫你選上；不是的話要自己登記。設好系級就能幫你判斷。');
+});

@@ -21,8 +21,10 @@ export interface DataPanelProps {
   planName: string;
   /** 可以複製的方案（自己的方案，不含自動備案）；預覽最上面可以切換。 */
   plans?: readonly CopyPlan[];
-  /** 預覽預設的方案（主方案）。 */
+  /** 主方案：預覽複製的不是它時多說一行。 */
   mainPlanId?: string;
+  /** 正在看的方案：預覽預設複製它（另存備案後畫面會切到備案，之後的修改都在備案裡）。 */
+  activePlanId?: string;
   /** 學生的系級：本班必修灌檔的課預設不勾。 */
   className?: string;
   /** 依身分的學分上下限；沒設定年級時是 null。 */
@@ -53,7 +55,7 @@ function download(name: string, text: string) {
 
 const action = 'btn btn-sm min-h-11 gap-1.5';
 
-export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace, onClear, onWallpaper, canRestoreImport, onRestoreImport, planName, plans, mainPlanId, className, limits, minimumSource, copyRequest = 0, onBackToTimetable, onCopyPreview, visible = true, now = () => new Date() }: DataPanelProps) {
+export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace, onClear, onWallpaper, canRestoreImport, onRestoreImport, planName, plans, mainPlanId, activePlanId, className, limits, minimumSource, copyRequest = 0, onBackToTimetable, onCopyPreview, visible = true, now = () => new Date() }: DataPanelProps) {
   const parsedTerm = parseTerm(term);
   const displayTerm = termLabel ?? (parsedTerm ? formatTermLabel(parsedTerm) : term);
   const updatedDate = fetchedAt ? fetchedAt.slice(0, 10) : '';
@@ -163,7 +165,8 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
       {copyOpen && (
         <CopyListPreview
         plans={copyPlans}
-        defaultPlanId={mainPlanId ?? copyPlans[0]!.id}
+        defaultPlanId={activePlanId ?? mainPlanId ?? copyPlans[0]!.id}
+        {...(mainPlanId && copyPlans.some(({ id }) => id === mainPlanId) ? { mainPlanId } : {})}
         {...(displayTerm ? { termLabel: displayTerm } : {})}
         {...(className ? { className } : {})}
         limits={limits}

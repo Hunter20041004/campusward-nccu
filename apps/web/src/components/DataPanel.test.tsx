@@ -161,8 +161,10 @@ describe('copy preview', () => {
     expect(screen.getByRole('status', { name: '資料操作結果' })).toHaveTextContent('115-1 已複製 2 個課號（主方案）');
   });
 
-  // 易用性審查第 7 名：最上面寫明、也能切換是哪個方案（預設主方案）；本班灌檔的課預設不勾並寫出依據。
-  test('shows and switches the plan at the top, defaulting to the main plan', async () => {
+  // 易用性審查第 7 名：最上面寫明、也能切換是哪個方案。
+  // UX 審查 #2（2026-12-13）改為預設「正在看的方案」：另存備案後畫面會切到備案、之後的修改都在備案裡，
+  // 預設主方案反而會複製到舊的那份（學生在備案 1 修好衝堂，按複製卻拿到有兩個衝堂的主方案）。不是主方案時多說一行。
+  test('shows and switches the plan at the top, defaulting to the plan being viewed and saying so when it is not the main plan', async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
     const main = [entry('900002001'), entry('900003001')];
@@ -172,18 +174,36 @@ describe('copy preview', () => {
       planName: '備案 1',
       plans: [{ id: 'plan-1', name: '主方案', entries: main }, { id: 'plan-2', name: '備案 1', entries: backup }],
       mainPlanId: 'plan-1',
+      activePlanId: 'plan-2',
+    });
+    await user.click(screen.getByRole('button', { name: '複製課號清單' }));
+    const dialog = screen.getByRole('region', { name: '115-1 複製課號清單：備案 1' });
+    const choice = within(dialog).getByRole('radiogroup', { name: '要複製的方案' });
+    expect(within(choice).getByRole('radio', { name: '備案 1・3 門' })).toBeChecked();
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(3);
+    expect(dialog).toHaveTextContent('你正在看「備案 1」，不是主方案。');
+    await user.click(within(choice).getByRole('radio', { name: '主方案・2 門' }));
+    const switched = screen.getByRole('region', { name: '115-1 複製課號清單：主方案' });
+    expect(within(switched).getAllByRole('checkbox')).toHaveLength(2);
+    expect(switched).not.toHaveTextContent('不是主方案');
+    await user.click(within(switched).getByRole('button', { name: '複製 2 個課號' }));
+    expect(writeText).toHaveBeenLastCalledWith('900002001\n900003001');
+    expect(screen.getByRole('status', { name: '資料操作結果' })).toHaveTextContent('115-1 已複製 2 個課號（主方案）');
+  });
+
+  test('viewing the main plan: defaults to it with no extra line', async () => {
+    const user = userEvent.setup();
+    const main = [entry('900002001'), entry('900003001')];
+    setup({
+      entries: main,
+      plans: [{ id: 'plan-1', name: '主方案', entries: main }, { id: 'plan-2', name: '備案 1', entries: [entry('900004001')] }],
+      mainPlanId: 'plan-1',
+      activePlanId: 'plan-1',
     });
     await user.click(screen.getByRole('button', { name: '複製課號清單' }));
     const dialog = screen.getByRole('region', { name: '115-1 複製課號清單：主方案' });
-    const choice = within(dialog).getByRole('radiogroup', { name: '要複製的方案' });
-    expect(within(choice).getByRole('radio', { name: '主方案・2 門' })).toBeChecked();
-    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
-    await user.click(within(choice).getByRole('radio', { name: '備案 1・3 門' }));
-    const switched = screen.getByRole('region', { name: '115-1 複製課號清單：備案 1' });
-    expect(within(switched).getAllByRole('checkbox')).toHaveLength(3);
-    await user.click(within(switched).getByRole('button', { name: '複製 3 個課號' }));
-    expect(writeText).toHaveBeenLastCalledWith('900002001\n900003001\n900004001');
-    expect(screen.getByRole('status', { name: '資料操作結果' })).toHaveTextContent('115-1 已複製 3 個課號（備案 1）');
+    expect(within(dialog).getByRole('radio', { name: '主方案・2 門' })).toBeChecked();
+    expect(dialog).not.toHaveTextContent('你正在看');
   });
 
   test('a course the department auto-enrolls for the student own class starts unticked, with the reason', async () => {
@@ -205,6 +225,44 @@ describe('copy preview', () => {
     expect(within(dialog).getByRole('checkbox', { name: /^703007001/ }).closest('label')).toHaveTextContent('系上會直接幫你選上，不用登記');
     expect(dialog).toHaveTextContent('依官方「必修灌檔」與開課班級「資訊二」');
     expect(within(dialog).getByRole('button', { name: '複製 1 個課號' })).toBeEnabled();
+  });
+
+  test('with no plan list (only the current timetable), never claims it is not the main plan', async () => {
+    const user = userEvent.setup();
+    setup({ mainPlanId: 'plan-1', activePlanId: 'plan-1' });
+    await user.click(screen.getByRole('button', { name: '複製課號清單' }));
+    expect(screen.getByRole('region', { name: '115-1 複製課號清單：主方案' })).not.toHaveTextContent('不是主方案');
+  });
+
+  // UX 審查 #12：預設不勾的灌檔課要在複製按鈕旁說一聲，學生才不會以為少複製了。
+  test('next to the copy button, says how many auto-enrolled courses are left out, and updates when one is ticked', async () => {
+    const user = userEvent.setup();
+    const official = (targetGroup: string) => ({
+      semesterSpan: '單學期科目', degreeLevel: '學士班', fee: '免費', targetGroup, requirementKind: '必修', generalEducation: '',
+      language: '中文', enrollmentType: '必修灌檔', remoteMode: '', core: false, emi: false,
+    });
+    const withOfficial = (base: ScheduleEntry, targetGroup: string): ScheduleEntry => ({ ...base, course: { ...base.course, official: official(targetGroup) } });
+    setup({
+      entries: [withOfficial(entry('703007001'), '資訊二'), withOfficial(entry('703008001'), '資訊二'), withOfficial(entry('703016001'), '資訊三'), entry('900002001')],
+      className: '資訊二',
+    });
+    await user.click(screen.getByRole('button', { name: '複製課號清單' }));
+    const dialog = screen.getByRole('region', { name: /複製課號清單/ });
+    expect(within(dialog).getByRole('button', { name: '複製 2 個課號' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('另 2 門不用登記');
+    await user.click(within(dialog).getByRole('checkbox', { name: /^703007001/ }));
+    expect(within(dialog).getByRole('button', { name: '複製 3 個課號' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('另 1 門不用登記');
+    await user.click(within(dialog).getByRole('checkbox', { name: /^703008001/ }));
+    expect(dialog).not.toHaveTextContent('不用登記：');
+    expect(dialog).not.toHaveTextContent(/另 \d+ 門不用登記/);
+  });
+
+  test('says nothing extra when no course is left out for being auto-enrolled', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole('button', { name: '複製課號清單' }));
+    expect(screen.getByRole('region', { name: /複製課號清單/ })).not.toHaveTextContent(/另 \d+ 門不用登記/);
   });
 
   test('explains plainly when every course is auto-enrolled instead of showing a disabled 複製 0 個課號 button, and still allows ticking one to copy', async () => {
