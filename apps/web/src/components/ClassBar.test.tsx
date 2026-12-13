@@ -295,6 +295,31 @@ describe('ClassBar', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: '全部排入' })).toBeInTheDocument();
   });
+
+  // 全部排入沒成功、面板被 Escape 或點外面收起後，之後別的地方改了課表，焦點不能被搶回系級鈕。
+  test.each(['Escape', 'outside click'])('a failed 全部排入 closed by %s does not steal focus on a later, unrelated timetable change', async (how) => {
+    const user = userEvent.setup();
+    const props = {
+      compact: true,
+      courses,
+      profile: { className: '資訊二', level: 'undergrad', year: 2 } as IdentityProfile,
+      onProfile: vi.fn(),
+      preferences: { freeDays: [] as number[] },
+      onAddCourses: vi.fn(),
+      onSearch: vi.fn(),
+    };
+    const { rerender } = render(<><ClassBar {...props} entries={[]} /><button type="button">別的按鈕</button></>);
+    const trigger = screen.getByRole('button', { name: '系級設定：資訊二' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: '全部排入' }));
+    if (how === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(screen.getByRole('button', { name: '別的按鈕' }));
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    const other = screen.getByRole('button', { name: '別的按鈕' });
+    other.focus();
+    rerender(<><ClassBar {...props} entries={[entry(courses[4]!)]} /><button type="button">別的按鈕</button></>);
+    expect(document.activeElement).toBe(other);
+  });
 });
 
 test('desktop class settings stay behind a compact summary and remain available when opened', async () => {

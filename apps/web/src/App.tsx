@@ -627,7 +627,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                   limits={limits}
                   catalog={planner.catalog}
                   onApply={applyFill}
-                  {...(phone ? {} : { panelHost: fillHost, onOpenChange: (open: boolean) => { if (open) setAiOpen(false); } })}
+                  {...(phone ? {} : { panelHost: fillHost, panelHidden: aiOpen, onOpenChange: (open: boolean) => { if (open) setAiOpen(false); } })}
                 />
               )}
               {ready && (
@@ -716,6 +716,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 onSwap={swapSection}
                 onSelect={onCourseSelect}
                 focus={cardFocus}
+                detailsHidden={!phone && aiOpen}
                 detailsHost={detailsHost}
                 // 手機看備案時，標題下面一行講和主方案差在哪（易用性審查 #10；桌機在方案列下面已經有比較框）。
                 {...(phone && mainPlanId && planner.planner.activePlanId !== mainPlanId ? { note: <PlanDiffLine plans={planner.planner.plans} activePlanId={planner.planner.activePlanId} catalog={planner.catalog} /> } : {})}

@@ -125,6 +125,28 @@ describe('keyboard: the whole grid is one Tab stop', () => {
     expect(within(rows[1]!).getAllByRole('gridcell')).toHaveLength(5);
   });
 
+  // 審查 f：佔好幾節的課，後面幾列原本是空的 gridcell，報讀器會讀到一堆空格。第一格標 aria-rowspan，被蓋住的那幾格不再算格子。
+  test('a course over several periods spans its rows, so no empty cells are left under it, and every free slot is still clickable', () => {
+    const onFindSlot = vi.fn();
+    setup({ entries: [stats], conflicts: [], onFindSlot });
+    const rows = within(grid()).getAllByRole('row');
+    const block = within(grid()).getByRole('button', { name: /統計學/ });
+    const first = block.closest('[role="gridcell"]')!;
+    expect(first).toHaveAttribute('aria-rowspan', '3');
+    expect(first).toHaveAttribute('aria-colindex', '2');
+    expect(rows[2]).toContainElement(first as HTMLElement);
+    // 第 3、4 節：週一被統計學蓋住，只剩週二到週五四格，欄號接著從 3 開始。
+    for (const row of [rows[3]!, rows[4]!]) {
+      const cells = within(row).getAllByRole('gridcell');
+      expect(cells).toHaveLength(4);
+      expect(cells.map((cell) => cell.getAttribute('aria-colindex'))).toEqual(['3', '4', '5', '6']);
+    }
+    // 每一格都有東西（找課的空格或課）。
+    for (const cell of within(grid()).getAllByRole('gridcell')) expect(within(cell).getAllByRole('button').length).toBeGreaterThan(0);
+    // 10 節 × 5 天，扣掉統計學的 3 格，其餘空格都點得到。
+    expect(within(grid()).getAllByRole('button', { name: /^找週/ })).toHaveLength(47);
+  });
+
   test('only one cell in the grid is in the Tab order, and Tab lands on it', async () => {
     const { user } = keyboardSetup();
     expect(focusables()).toHaveLength(1);
@@ -345,6 +367,91 @@ describe('course panel', () => {
       expect(block).toHaveAttribute('title', expect.stringContaining(title));
       expect(block.querySelector('.line-clamp-2')).toBeNull();
     }
+  });
+
+  // 審查 a：桌機的面板在右欄，DOM 順序離課表很遠。用鍵盤打開時焦點要跟進面板，Escape 或「關閉操作」回到那門課。
+  describe('keyboard and the side panel', () => {
+    let host: HTMLDivElement;
+    afterEach(() => host?.remove());
+    const docked = (props: Partial<TimetableProps> = {}) => {
+      host = document.createElement('div');
+      document.body.append(host);
+      withDetails({ detailsHost: host, ...props });
+      return within(grid()).getByRole('button', { name: /統計學/ });
+    };
+
+    test('Enter or Space on a course moves focus to the panel title; Escape and the close control return to the course', async () => {
+      const user = userEvent.setup();
+      const block = docked();
+      block.focus();
+      await user.keyboard('{Enter}');
+      const panel = screen.getByRole('group', { name: '統計學 的操作' });
+      expect(host).toContainElement(panel);
+      expect(within(panel).getByRole('heading', { name: '統計學' })).toHaveFocus();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('group', { name: '統計學 的操作' })).toBeNull();
+      expect(block).toHaveFocus();
+      await user.keyboard(' ');
+      expect(within(screen.getByRole('group', { name: '統計學 的操作' })).getByRole('heading', { name: '統計學' })).toHaveFocus();
+      await user.tab();
+      expect(document.activeElement).toHaveAccessibleName('關閉操作');
+      await user.keyboard('{Enter}');
+      expect(screen.queryByRole('group', { name: '統計學 的操作' })).toBeNull();
+      expect(block).toHaveFocus();
+    });
+
+    test('a mouse click opens the panel without pulling focus away from the grid', async () => {
+      const user = userEvent.setup();
+      const block = docked();
+      await user.click(block);
+      expect(host).toContainElement(screen.getByRole('group', { name: '統計學 的操作' }));
+      expect(block).toHaveFocus();
+    });
+
+    // 審查 c：小山佔住右欄時面板看不到。課不能看起來還是選著，下一次點同一門課要把面板叫回來，不是取消選取。
+    test('while the side area is covered, the course does not look selected and the next click brings the panel back', async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      host = document.createElement('div');
+      document.body.append(host);
+      const handlers = { onStartSearch: vi.fn(), onToggleLock: vi.fn(), onStatus: vi.fn(), onAttendance: vi.fn(), onRemove: vi.fn() };
+      const view = (detailsHidden: boolean) => <Timetable entries={[stats, accounting]} conflicts={[]} newKeys={new Set()} {...handlers} detailsHost={host} detailsHidden={detailsHidden} onSelect={onSelect} />;
+      const { rerender } = render(view(false));
+      const block = within(grid()).getByRole('button', { name: /統計學/ });
+      await user.click(block);
+      expect(block).toHaveAttribute('aria-pressed', 'true');
+      rerender(view(true));
+      expect(block).toHaveAttribute('aria-pressed', 'false');
+      expect(block.className).not.toMatch(/ring-2/);
+      onSelect.mockClear();
+      await user.click(block);
+      // 外層收到「要看這門課」，會把小山收起來、讓面板出來。
+      expect(onSelect).toHaveBeenLastCalledWith(stats.course.key);
+      expect(onSelect).not.toHaveBeenCalledWith(null);
+      rerender(view(false));
+      expect(block).toHaveAttribute('aria-pressed', 'true');
+      expect(host).toContainElement(screen.getByRole('group', { name: '統計學 的操作' }));
+    });
+  });
+
+  // 審查 b：跨過 768px 時外層的 onSelect 換了一個新函式，不能讓舊的 focus 再把關掉的面板打開。
+  test('a new onSelect (crossing the phone width) does not reopen a card that was already closed', async () => {
+    const user = userEvent.setup();
+    const handlers = { onStartSearch: vi.fn(), onToggleLock: vi.fn(), onStatus: vi.fn(), onAttendance: vi.fn(), onRemove: vi.fn() };
+    const focus = { key: stats.course.key, nonce: 1 };
+    const first = vi.fn();
+    const { rerender } = render(<Timetable entries={[stats]} conflicts={[]} newKeys={new Set()} {...handlers} focus={focus} onSelect={first} />);
+    expect(screen.getByRole('group', { name: '統計學 的操作' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '關閉操作' }));
+    expect(screen.queryByRole('group', { name: '統計學 的操作' })).toBeNull();
+    const second = vi.fn();
+    rerender(<Timetable entries={[stats]} conflicts={[]} newKeys={new Set()} {...handlers} focus={focus} onSelect={second} />);
+    expect(screen.queryByRole('group', { name: '統計學 的操作' })).toBeNull();
+    expect(second).not.toHaveBeenCalledWith(stats.course.key);
+    // 新的 nonce 才是真的要再打開。
+    rerender(<Timetable entries={[stats]} conflicts={[]} newKeys={new Set()} {...handlers} focus={{ key: stats.course.key, nonce: 2 }} onSelect={second} />);
+    expect(screen.getByRole('group', { name: '統計學 的操作' })).toBeInTheDocument();
+    expect(second).toHaveBeenLastCalledWith(stats.course.key);
   });
 });
 

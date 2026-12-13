@@ -100,21 +100,34 @@ describe('automatic comparison', () => {
 // 易用性審查 #10：手機要比備案和主方案得先打開排課工具面板；看備案時直接在課表標題下面用一行講差在哪。
 describe('one-line difference from the main plan (phone)', () => {
   test('on a backup it says in one line what differs from the main plan', () => {
-    render(<PlanDiffLine plans={plans} activePlanId="plan-2" catalog={catalog} />);
-    const line = screen.getByText(/和「主方案」比/);
+    const { container } = render(<PlanDiffLine plans={plans} activePlanId="plan-2" catalog={catalog} />);
+    const line = container.querySelector<HTMLElement>('[data-plan-diff]')!;
     expect(line).toHaveTextContent('和「主方案」比：+多了課c，−少了課b，5→6 學分');
-    expect(line.className).toMatch(/truncate/);
+    // 還是一行：課名太長就截斷。
+    expect(line.querySelector('.truncate')).not.toBeNull();
+  });
+
+  // 375px 寬時截掉的不能是學分：學分放在截斷範圍外、不縮小，課名再多也看得到學分的變化。
+  test('the credit change is never the part that gets cut off', () => {
+    const many = new Map([...catalog, ...['d', 'e', 'f', 'g'].map((key) => [key, course(key, 1)] as const)]);
+    const list: Plan[] = [plans[0]!, { ...plans[1]!, items: ['c', 'd', 'e', 'f', 'g'].map(item) }];
+    const { container } = render(<PlanDiffLine plans={list} activePlanId="plan-2" catalog={many} />);
+    const credits = screen.getByText(/學分/);
+    expect(credits).toHaveTextContent('→');
+    expect(credits.closest('.truncate')).toBeNull();
+    expect(credits.className).toMatch(/shrink-0/);
+    expect(container.querySelector('.truncate')).toHaveTextContent('等 5 門');
   });
 
   test('an automatic backup is compared with the main plan too', () => {
-    render(<PlanDiffLine plans={plans} activePlanId="plan-3" catalog={catalog} />);
-    expect(screen.getByText(/和「主方案」比/)).toHaveTextContent('和「主方案」比：−少了課b，5→3 學分');
+    const { container } = render(<PlanDiffLine plans={plans} activePlanId="plan-3" catalog={catalog} />);
+    expect(container.querySelector('[data-plan-diff]')).toHaveTextContent('和「主方案」比：−少了課b，5→3 學分');
   });
 
   test('says so when the courses are the same', () => {
     const same: Plan[] = [plans[0]!, { ...plans[1]!, items: plans[0]!.items }];
-    render(<PlanDiffLine plans={same} activePlanId="plan-2" catalog={catalog} />);
-    expect(screen.getByText(/和「主方案」比/)).toHaveTextContent('和「主方案」比：課都一樣');
+    const { container } = render(<PlanDiffLine plans={same} activePlanId="plan-2" catalog={catalog} />);
+    expect(container.querySelector('[data-plan-diff]')).toHaveTextContent('和「主方案」比：課都一樣');
   });
 
   test('shows nothing on the main plan', () => {
