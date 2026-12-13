@@ -76,7 +76,7 @@ export function CandidatesPanel({ candidates, catalog, scheduledKeys, clashesOf,
                       ) : course && (
                         <button
                           type="button"
-                          className={`btn btn-sm min-h-11 gap-1 ${clashing ? '' : 'btn-primary'}`}
+                          className={`btn btn-sm min-h-11 gap-1 ${clashing ? '' : 'btn-add'}`}
                           aria-label={`加入課表：${title}`}
                           title={clashing ? `會與${quoteTitles(clashes)}衝堂` : undefined}
                           onClick={() => onAdd(key)}

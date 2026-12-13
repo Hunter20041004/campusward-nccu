@@ -62,15 +62,20 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
   }, [aiOpen, folded, nudge, nudgeHidden, nudgeWaiting]);
 
   const showBubble = Boolean(assistant && nudge) && !aiOpen && !nudgeHidden && !nudgeWaiting && folded !== nudge;
+  // 右欄底部那格：還沒收起前留著；收合動畫期間用最後一則提醒撐住高度，提醒沒了也不會突然跳。
+  const reserveSpot = Boolean(nudge) && !aiOpen && folded !== nudge;
+  const [spotText, setSpotText] = useState(nudge);
+  if (nudge && nudge !== spotText) setSpotText(nudge);
   const showDot = Boolean(assistant && nudge) && !aiOpen && (!nudgeWaiting || folded === nudge);
-  const nudgeContent = assistant && (
+  const nudgeBody = (text: string | null) => assistant && (
     <>
-      <button type="button" className="min-h-11 flex-1 text-left font-bold" onClick={assistant.onNudge ?? assistant.onToggle}>{nudge}</button>
+      <button type="button" className="min-h-11 flex-1 text-left font-bold" onClick={assistant.onNudge ?? assistant.onToggle}>{text}</button>
       <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2" aria-label="不用了，關掉提醒" onClick={assistant.onDismissNudge}>
         <X className="size-4" aria-hidden="true" />
       </button>
     </>
   );
+  const nudgeContent = nudgeBody(nudge);
 
   return (
     <nav aria-label="工具" className="hidden md:block">
@@ -100,16 +105,34 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
                 {nudgeContent}
               </div>
             )}
-            {/* 有提醒就一直留著這格（等提示條、出現、8 秒收起都在格子裡），右欄捲動區不跟著縮放、搜尋結果不跳；沒顯示時看不見也不念。 */}
-            {nudge && !aiOpen && assistant.nudgeSlot && createPortal(
-              <div role="status" className="mx-4 mb-3">
-                <div
-                  aria-hidden={showBubble ? undefined : true}
-                  inert={!showBubble}
-                  className={`raised flex items-center gap-2 rounded-2xl py-1 pr-1 pl-3 text-sm ${showBubble ? '' : 'invisible'}`}
-                >
-                  <Xiaoshan size={28} mood="worried" />
-                  {nudgeContent}
+            {/*
+              有提醒就先留好這格（等提示條、出現都在格子裡），右欄捲動區不跟著縮放、搜尋結果不跳；
+              收起（8 秒、課卡面板打開）或提醒沒了，這格慢慢收合讓出空間（減少動態時直接收）。
+              role=status 一直都在，泡泡出現時才把內容放進去，報讀器才念得出來；佔位的那份不在報讀區裡。
+            */}
+            {assistant.nudgeSlot && createPortal(
+              <div
+                data-nudge-spot=""
+                className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${reserveSpot ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div role="status" className={showBubble ? 'px-4 pb-3' : undefined}>
+                    {showBubble && (
+                      <div className="raised flex items-center gap-2 rounded-2xl py-1 pr-1 pl-3 text-sm">
+                        <Xiaoshan size={28} mood="worried" />
+                        {nudgeContent}
+                      </div>
+                    )}
+                  </div>
+                  {!showBubble && spotText && (
+                    // 和泡泡同一份排版（看不見、按不到、報讀器不念），高度一模一樣，出現時不跳。
+                    <div data-nudge-placeholder="" aria-hidden="true" inert className="invisible px-4 pb-3">
+                      <div className="raised flex items-center gap-2 rounded-2xl py-1 pr-1 pl-3 text-sm">
+                        <Xiaoshan size={28} mood="worried" />
+                        {nudgeBody(spotText)}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>,
               assistant.nudgeSlot,

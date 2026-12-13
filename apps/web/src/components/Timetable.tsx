@@ -142,7 +142,7 @@ function SwapSections({ entry, sections, onSwap, detailsOf, compact = false }: {
   );
 }
 
-function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle = false, docked = false, onToggleLock, onStatus, onAttendance, onRemove, onClose }: {
+function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle = false, focusRequest = 0, docked = false, onToggleLock, onStatus, onAttendance, onRemove, onClose }: {
   entry: ScheduleEntry;
   details: Course | undefined;
   sections: readonly ScheduleCourse[] | undefined;
@@ -150,6 +150,8 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   courseOf: TimetableProps['courseOf'];
   /** 剛換班時把焦點放到新面板的標題，鍵盤與報讀器使用者不會掉到頁面最上方。 */
   focusTitle?: boolean;
+  /** 每次用鍵盤打開就加一：同一門課再打開一次（例如小山蓋住右欄後）焦點也會再移進來。 */
+  focusRequest?: number;
   /** 桌機放在右欄：捲動只發生在右欄，課表不會被捲走。 */
   docked?: boolean;
   /** 「關閉操作」或 Escape。 */
@@ -163,7 +165,7 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     if (focusTitle) title.current?.focus();
-  }, [focusTitle]);
+  }, [focusTitle, focusRequest]);
   // 點課卡後把右欄的面板捲進畫面。接在課表下面時不捲（易用性審查 #7：會把課表捲走）；手機是固定在底部的小卡，不用捲。
   useEffect(() => {
     if (!phone && docked) ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
@@ -391,7 +393,8 @@ export function Timetable(props: TimetableProps) {
     onSelectRef.current = props.onSelect;
   });
   // 用鍵盤（或報讀器）打開面板時：焦點移到面板標題；關掉時回到打開它的那門課。
-  const [focusOnOpen, setFocusOnOpen] = useState<string | null>(null);
+  // nonce：同一門課再用鍵盤打開一次也是新的要求（審查 2026-12-13：小山蓋住右欄後再按 Enter）。
+  const [focusOnOpen, setFocusOnOpen] = useState<{ key: string; nonce: number } | null>(null);
   const opener = useRef<{ element: HTMLElement; keyboard: boolean } | null>(null);
   const setSelected = (key: string | null) => {
     setSelectedState(key);
@@ -402,7 +405,7 @@ export function Timetable(props: TimetableProps) {
   const openFrom = (key: string, event: React.MouseEvent<HTMLElement>) => {
     const keyboard = event.detail === 0;
     opener.current = { element: event.currentTarget, keyboard };
-    setFocusOnOpen(keyboard ? key : null);
+    setFocusOnOpen((current) => (keyboard ? { key, nonce: (current?.nonce ?? 0) + 1 } : null));
     setSelected(key);
   };
   const closePanel = () => {
@@ -724,7 +727,8 @@ export function Timetable(props: TimetableProps) {
                 details={props.courseOf?.(selectedEntry.course.key)}
                 courseOf={props.courseOf}
                 sections={props.otherSections?.(selectedEntry.course.key)}
-                focusTitle={swappedTo === selectedEntry.course.key || focusOnOpen === selectedEntry.course.key}
+                focusTitle={swappedTo === selectedEntry.course.key || focusOnOpen?.key === selectedEntry.course.key}
+                focusRequest={focusOnOpen?.key === selectedEntry.course.key ? focusOnOpen.nonce : 0}
                 docked={docked}
                 onSwap={props.onSwap && ((from, to) => { props.onSwap?.(from, to); setSwappedTo(to); setSelected(phone ? null : to); })}
                 onToggleLock={props.onToggleLock}

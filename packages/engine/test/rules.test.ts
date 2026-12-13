@@ -259,6 +259,29 @@ describe('灌檔 reminders follow the student class', () => {
     expect(enrolled?.message).toContain('灌檔不檢查衝堂');
   });
 
+  // 審查（2026-12-13）：已選上卻看不出是不是本班（沒設系級、開課班級沒寫或看不出年級）時，不說「系上會直接幫你選上」，只留衝堂提醒。
+  test('an enrolled 灌檔 course whose class cannot be told only gets the clash note, without claiming enrolment', () => {
+    const [noClass] = autoReminders([auto('經濟學', '經濟一', { status: 'enrolled' })]);
+    expect(noClass?.message).toBe('經濟學 標示灌檔：灌檔不檢查衝堂，衝堂的話要自己退選。');
+    const [unsure] = autoReminders([auto('大學英文（一）', '外文中', { status: 'enrolled' })], '資訊一');
+    expect(unsure?.message).not.toContain('系上會直接幫你選上');
+    expect(unsure?.message).toContain('灌檔不檢查衝堂');
+    const [blank] = autoReminders([auto('微積分', '', { status: 'enrolled' })], '資訊一');
+    expect(blank?.message).not.toContain('系上會直接幫你選上');
+    expect(blank?.message).toContain('灌檔不檢查衝堂');
+    const [both, ...rest] = autoReminders([auto('經濟學', '經濟一', { status: 'enrolled' }), auto('微積分', '', { status: 'enrolled' })]);
+    expect(rest).toEqual([]);
+    expect(both?.message).toBe('這 2 門標示灌檔：經濟學、微積分；灌檔不檢查衝堂，衝堂的話要自己退選。');
+    expect(both?.courseKeys).toHaveLength(2);
+  });
+
+  test('firm wording stays for an enrolled course in the student class, and for courses marked 已灌檔', () => {
+    const [enrolled] = autoReminders([auto('離散數學', '資訊二', { status: 'enrolled' })], '資訊二');
+    expect(enrolled?.message).toContain('系上會直接幫你選上');
+    const [registered] = autoReminders([auto('微積分', '', { status: 'registered' })]);
+    expect(registered?.message).toContain('系上會直接幫你選上');
+  });
+
   test('no track chosen and the course is for one track only: conditional, not “not your class”', () => {
     const [reminder] = autoReminders([auto('土地資源概論', '地二土資')], '地政二');
     expect(reminder?.message).toMatch(/若你是這班/);
@@ -336,6 +359,19 @@ describe('merged 灌檔 reminders list courses by class', () => {
     const named = reminders.find(({ message }) => message.includes('外文中'));
     expect(named?.message).not.toContain('微積分');
     expect(named?.message).not.toMatch(/「」|括號/);
+  });
+
+  // 審查（2026-12-13）：本班灌檔那則只列課名，同名不同班（經濟一甲、經濟一乙）也只算一門，不會變成「經濟學、經濟學」。
+  test('own class: the same title in two classes is listed and counted once', () => {
+    const registered = (title: string, targetGroup: string) => entry({ title, status: 'registered', official: { enrollmentType: '必修灌檔', targetGroup } });
+    const sections = [registered('經濟學', '經濟一甲'), registered('經濟學', '經濟一乙')];
+    const [reminder, ...rest] = autoReminders(sections);
+    expect(rest).toEqual([]);
+    expect(reminder?.message).not.toContain('經濟學、經濟學');
+    expect(reminder?.message).toBe('經濟學 系上會直接幫你選上（灌檔）；灌檔不檢查衝堂，衝堂的話要自己退選。');
+    expect(reminder?.courseKeys).toHaveLength(2);
+    const [withOther] = autoReminders([...sections, registered('會計學', '經濟一甲')]);
+    expect(withOther?.message).toContain('2 門課系上會直接幫你選上（灌檔）：經濟學、會計學');
   });
 
   test('another class: same grouping, each pair listed once', () => {

@@ -715,6 +715,28 @@ describe('search results on a phone', () => {
     expect(within(screen.getByRole('group', { name: '已選條件' })).getByRole('button', { name: '不要早八，取消條件' })).toBeInTheDocument();
   });
 
+  // 審查（2026-12-13）：偏好（不要早八、空堂日）只算進已選條件，不能讓手機唯一有「不衝堂」的常用條件那排消失。
+  test('on a phone a saved preference alone never hides the quick row with 不衝堂', async () => {
+    await phone('統計', { preferences: { freeDays: [], noEarly: true }, onPreferences: vi.fn(), clashesOf: () => [] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    const quick = screen.getByRole('group', { name: '常用條件' });
+    expect(within(quick).getByRole('button', { name: '不衝堂' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: '已選條件' })).getByRole('button', { name: '不要早八，取消條件' })).toBeInTheDocument();
+    // 真的搜尋條件照舊：收起後列在已選條件那行，常用條件那排讓開。
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.click(within(screen.getByRole('group', { name: '星期' })).getByRole('button', { name: '週三' }));
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    expect(screen.queryByRole('group', { name: '常用條件' })).toBeNull();
+  });
+
+  // 審查（2026-12-13）：按「看 N 門結果」後焦點移到結果清單是程式移過去的，整個清單不要出現一圈外框。
+  test('the results list moved to by 看 N 門結果 shows no outline around the whole list', async () => {
+    await phone('統計');
+    expect(screen.getByRole('list', { name: '搜尋結果' })).toHaveClass('focus:outline-none');
+  });
+
   test('看 N 門結果 waits until there is something to show', async () => {
     await phone('');
     const user = userEvent.setup();

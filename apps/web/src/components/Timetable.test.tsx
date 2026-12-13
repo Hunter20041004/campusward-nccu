@@ -438,6 +438,30 @@ describe('course panel', () => {
     });
   });
 
+  // 審查（2026-12-13）：用鍵盤打開面板、小山蓋住右欄後，在同一門課再按 Enter，面板回來時焦點也要跟進去。
+  test('each keyboard open moves focus into the panel, even for the same course after 小山 covered it', async () => {
+    const user = userEvent.setup();
+    const host = document.createElement('div');
+    document.body.append(host);
+    try {
+      const handlers = { onStartSearch: vi.fn(), onToggleLock: vi.fn(), onStatus: vi.fn(), onAttendance: vi.fn(), onRemove: vi.fn() };
+      const view = (detailsHidden: boolean) => <Timetable entries={[stats, accounting]} conflicts={[]} newKeys={new Set()} {...handlers} detailsHost={host} detailsHidden={detailsHidden} onSelect={vi.fn()} />;
+      const { rerender } = render(view(false));
+      const block = within(grid()).getByRole('button', { name: /統計學/ });
+      block.focus();
+      await user.keyboard('{Enter}');
+      const heading = within(screen.getByRole('group', { name: '統計學 的操作' })).getByRole('heading', { name: '統計學' });
+      expect(heading).toHaveFocus();
+      rerender(view(true));
+      block.focus();
+      await user.keyboard('{Enter}');
+      rerender(view(false));
+      expect(within(screen.getByRole('group', { name: '統計學 的操作' })).getByRole('heading', { name: '統計學' })).toHaveFocus();
+    } finally {
+      host.remove();
+    }
+  });
+
   // 審查 b：跨過 768px 時外層的 onSelect 換了一個新函式，不能讓舊的 focus 再把關掉的面板打開。
   test('a new onSelect (crossing the phone width) does not reopen a card that was already closed', async () => {
     const user = userEvent.setup();

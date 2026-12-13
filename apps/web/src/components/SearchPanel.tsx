@@ -252,15 +252,15 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   const filterCount = weekdays.length + dayparts.length + (stretch ? 1 : 0)
     + [generalEducation, department, degree, emi].filter(Boolean).length + preferenceChips.length;
   const departmentLabel = department ? `${departmentNames.get(department) ?? department}${grade ? ` ${gradeLabel(grade)}` : ''}` : '';
-  const chosen: { id: string; label: string; remove: () => void }[] = [
+  const searchChosen: { id: string; label: string; remove: () => void }[] = [
     ...weekdays.map((day) => ({ id: `day-${day}`, label: DAY_LABELS[day]!, remove: () => setWeekdays(weekdays.filter((value) => value !== day)) })),
     ...DAYPARTS.filter(({ id }) => dayparts.includes(id)).map(({ id, label }) => ({ id: `part-${id}`, label, remove: () => setDayparts(dayparts.filter((value) => value !== id)) })),
     ...(generalEducation ? [{ id: 'ge', label: generalEducation === ALL_GENERAL_EDUCATION ? '所有通識' : generalEducation, remove: () => setGeneralEducation('') }] : []),
     ...(degree ? [{ id: 'degree', label: DEGREES.find(({ value }) => value === degree)!.label, remove: () => setDegree('') }] : []),
     ...(department ? [{ id: 'department', label: departmentLabel, remove: () => { setDepartment(''); setGrade(''); } }] : []),
     ...(emi ? [{ id: 'emi', label: '英語授課', remove: () => setEmi(false) }] : []),
-    ...preferenceChips,
   ];
+  const chosen = [...searchChosen, ...preferenceChips];
   const canFold = filtersOpen && chosen.length > 0;
   const fold = (keepPlace: boolean) => {
     if (!canFold) return;
@@ -605,7 +605,8 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         )}
       </div>
 
-      {phone && !filtersOpen && !(filtersUsed && chosen.length > 0) && (
+      {/* 偏好只列在已選條件裡，不讓這排讓開：手機只有這裡有「不衝堂」（審查 2026-12-13）。 */}
+      {phone && !filtersOpen && !(filtersUsed && searchChosen.length > 0) && (
         // 手機常用條件（核可的對照圖）：不用打字、不用點進多條件搜尋，點一下就篩。左右可以滑。
         <div role="group" aria-label="常用條件" className="-mx-3 -mt-2 flex gap-1.5 overflow-x-auto px-3 py-1 [scrollbar-width:none]">
           {clashesOf && <Chip className="shrink-0 whitespace-nowrap" pressed={!showClashes} onClick={() => { setShowClashes(!showClashes); resetPaging(); }}>不衝堂</Chip>}
@@ -828,7 +829,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               ref={listRef}
               aria-label="搜尋結果"
               tabIndex={-1}
-              className={`relative min-h-0 flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300 px-0' : 'divide-y divide-base-300 px-2'}`}
+              className={`relative min-h-0 focus:outline-none flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300 px-0' : 'divide-y divide-base-300 px-2'}`}
               onScroll={(event) => { if (event.currentTarget.scrollTop > 16) fold(false); }}
             >
               {shown.map(({ primary, others, groupKey }) => {

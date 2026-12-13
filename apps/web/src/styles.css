@@ -189,7 +189,7 @@
   background: var(--color-primary);
   color: var(--color-primary-content);
 }
-/* 搜課結果的「加入」：平常是一般凸起按鈕，有滑鼠時滑過、或鍵盤聚焦時才換主色（2026-12-13，一屏不再有六到八顆主色鈕）。
+/* 搜課結果與候選的「加入」：平常是一般凸起按鈕，有滑鼠時滑過、或鍵盤聚焦時才換主色（2026-12-13，一屏不再有六到八顆主色鈕）。
    觸控裝置不套滑過，免得點完一直停在主色。 */
 @media (hover: hover) {
   .btn.btn-add:not(:disabled):hover {

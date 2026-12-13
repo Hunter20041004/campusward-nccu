@@ -188,16 +188,18 @@ export function checkEnrollmentRules(
   return reminders;
 }
 
-type AutoEnrolledKind = 'own' | 'other' | 'unsure' | 'blank';
+type AutoEnrolledKind = 'own' | 'clash' | 'other' | 'unsure' | 'blank';
 
 /**
  * 灌檔提醒（UX 審查 #1、#12）：和複製課號清單同一套判斷（isClassAutoEnrolled），同一種合成一則。
  * own＝系上會幫這個系級選上（已標「已灌檔」的課也算，仍要提醒衝堂要自己退選）；
+ * clash＝已選上、但看不出是不是本班（沒設系級、開課班級沒寫或看不出年級）：不說「系上會直接幫你選上」，只留衝堂提醒；
  * other＝開課班級寫明別的班（每個班都有年級、也對不上學生的系級），要自己登記；
  * unsure＝還沒設系級、開課班級看不出年級（「外文中」「經濟系」），或學生沒選組而這門只開給部分組，只能說「若你是這班」；
  * blank＝標了必修灌檔卻沒寫開課班級，只能說「系上沒幫你選上的話要自己登記」。
  * 已選上的課不用再提醒登記；已選上的必修灌檔課除非設了系級、明確是別班，否則留衝堂提醒（看不出來時提醒比較保險，審查 f1-d）。
  * 合併時依班級分組列課名（「外文中」：大學英文（一）），不用「課名（班級）」：課名常有括號；同名同班的幾個班只列一次（審查 f1-c）。
+ * own、clash 兩則只列課名，所以同名不同班也只算一門（不會出現「經濟學、經濟學」）。
  */
 function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: ClassName | null): { message: string; courseKeys: string[] }[] {
   const targetOf = (course: ScheduleCourse) => course.official?.targetGroup.trim() ?? '';
@@ -208,24 +210,27 @@ function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: Cla
     const namesClasses = units.length > 0 && units.every(({ grade }) => grade);
     return className && namesClasses && classUnitMatch(targetGroup, className) === null ? 'other' : 'unsure';
   };
-  const groups: Record<AutoEnrolledKind, ScheduleCourse[]> = { own: [], other: [], unsure: [], blank: [] };
+  const groups: Record<AutoEnrolledKind, ScheduleCourse[]> = { own: [], clash: [], other: [], unsure: [], blank: [] };
   courses.forEach(({ course, item }) => {
     const officialAuto = course.official?.enrollmentType === '必修灌檔';
     const kind = officialAuto ? registerKind(course) : null;
-    const clashOnly = officialAuto && (item.status === 'registered' || (item.status === 'enrolled' && kind !== 'other'));
-    if ((className && isClassAutoEnrolled(course, className)) || clashOnly) {
+    if ((className && isClassAutoEnrolled(course, className)) || (officialAuto && item.status === 'registered')) {
       groups.own.push(course);
+      return;
+    }
+    if (officialAuto && item.status === 'enrolled') {
+      if (kind !== 'other') groups.clash.push(course);
       return;
     }
     if (item.status === 'planned' && kind) groups[kind].push(course);
   });
   const result: { message: string; courseKeys: string[] }[] = [];
-  /** 同名同班只算一門；剩一組時用單門的說法。 */
-  const add = (list: ScheduleCourse[], one: (course: ScheduleCourse) => string, many: (unique: ScheduleCourse[]) => string) => {
+  /** 同名同班只算一門（byTitle：只列課名的那幾則，同名就算一門）；剩一組時用單門的說法。 */
+  const add = (list: ScheduleCourse[], one: (course: ScheduleCourse) => string, many: (unique: ScheduleCourse[]) => string, byTitle = false) => {
     if (!list.length) return;
     const seen = new Set<string>();
     const unique = list.filter((course) => {
-      const signature = `${course.title}\u0000${targetOf(course)}`;
+      const signature = byTitle ? course.title : `${course.title}\u0000${targetOf(course)}`;
       if (seen.has(signature)) return false;
       seen.add(signature);
       return true;
@@ -242,7 +247,12 @@ function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: Cla
   const clash = '灌檔不檢查衝堂，衝堂的話要自己退選。';
   add(groups.own,
     (course) => `${course.title} 系上會直接幫你選上（灌檔）；${clash}`,
-    (unique) => `${unique.length} 門課系上會直接幫你選上（灌檔）：${titles(unique)}；${clash}`);
+    (unique) => `${unique.length} 門課系上會直接幫你選上（灌檔）：${titles(unique)}；${clash}`,
+    true);
+  add(groups.clash,
+    (course) => `${course.title} 標示灌檔：${clash}`,
+    (unique) => `這 ${unique.length} 門標示灌檔：${titles(unique)}；${clash}`,
+    true);
   add(groups.other,
     (course) => `${course.title} 是給「${targetOf(course)}」灌檔的，你不在這班，要自己登記。`,
     (unique) => `這 ${unique.length} 門是給別班灌檔的，你要自己登記。${byClass(unique)}。`);

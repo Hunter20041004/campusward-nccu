@@ -76,3 +76,19 @@ test('can still remove a candidate that is no longer in this term', async () => 
   await userEvent.setup().click(within(row!).getByRole('button', { name: /移除候選/ }));
   expect(props.onRemove).toHaveBeenCalledWith('1151:999999001');
 });
+
+// 審查（2026-12-13）：和搜課的「加入」一致：平常是一般凸起按鈕，滑過或鍵盤聚焦才換主色（btn-add）；會衝堂的課不換主色。
+test('the add button is a normal raised button that turns primary only on hover or keyboard focus', () => {
+  setup({ clashesOf: () => [], scheduledKeys: new Set() });
+  const add = screen.getByRole('button', { name: '加入課表：統計學' });
+  expect(add).toHaveClass('btn', 'btn-add');
+  expect(add).not.toHaveClass('btn-primary');
+  for (const button of screen.getAllByRole('button', { name: /^加入課表：/ })) expect(button).not.toHaveClass('btn-primary');
+});
+
+test('a clashing candidate keeps the plain button without the primary hover', () => {
+  setup();
+  const add = screen.getByRole('button', { name: '加入課表：統計學' });
+  expect(add).not.toHaveClass('btn-primary');
+  expect(add).not.toHaveClass('btn-add');
+});

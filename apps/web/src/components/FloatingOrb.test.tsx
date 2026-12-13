@@ -125,8 +125,10 @@ describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
   });
 
   // 2026-12-13 審查：泡泡排在右欄底部的版面裡，出現和 8 秒收起都會讓上面的捲動區縮放、搜尋結果跳兩次。
-  // 有衝堂提醒就先留好同一個固定的位置：等提示條、出現、收起都在這格裡，高度不變；提醒沒了才收回。
-  test('keeps one fixed spot for the nudge from the start, so it appearing and folding never moves the column', () => {
+  // 有衝堂提醒就先留好同一個固定的位置：等提示條、出現都在這格裡，高度不變。
+  // 後續審查：收起後這格要讓出來（慢慢收合，不讓搜尋結果跳；減少動態時直接收），
+  // 報讀用的 role=status 一直都在，泡泡出現時才把文字放進去（不靠取消 aria-hidden 來念）。
+  test('keeps one fixed spot for the nudge from the start, and announces it through an always-present status region', () => {
     vi.useFakeTimers();
     const slot = document.createElement('div');
     document.body.append(slot);
@@ -134,29 +136,62 @@ describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
       const nudge = '有 1 個衝堂，要我幫忙看看嗎？';
       const rail = (ai: Partial<Parameters<typeof ToolRail>[0]['ai']>) => <ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={{ open: false, onToggle: vi.fn(), nudge, nudgeSlot: slot, ...ai }} />;
       const { rerender } = render(rail({ nudgeWaiting: true }));
-      // 還在等提示條：位置已經留好（看不見、報讀器也不念），泡泡還沒出現。
-      const spot = within(slot).getByRole('status');
+      // 還在等提示條：位置已經留好（看不見、報讀器也不念），泡泡還沒出現，報讀區是空的。
+      const status = within(slot).getByRole('status');
+      expect(status).toBeEmptyDOMElement();
       expect(screen.queryByRole('button', { name: nudge })).toBeNull();
-      const placeholder = spot.firstElementChild as HTMLElement;
+      const spot = slot.querySelector('[data-nudge-spot]') as HTMLElement;
+      expect(spot).toHaveClass('grid-rows-[1fr]');
+      const placeholder = spot.querySelector('[data-nudge-placeholder]') as HTMLElement;
       expect(placeholder).toHaveClass('invisible');
       expect(placeholder).toHaveAttribute('aria-hidden', 'true');
       expect(placeholder).toHaveTextContent(nudge);
+      expect(status.contains(placeholder)).toBe(false);
       rerender(rail({ nudgeWaiting: false }));
+      // 出現：同一個報讀區裡放進泡泡（文字是新插入的，不是取消隱藏），位置不變。
       const bubble = screen.getByRole('button', { name: nudge });
-      expect(within(slot).getByRole('status')).toBe(spot);
-      expect(spot.firstElementChild).not.toHaveClass('invisible');
-      expect(spot.contains(bubble)).toBe(true);
+      expect(within(slot).getByRole('status')).toBe(status);
+      expect(status.contains(bubble)).toBe(true);
+      expect(bubble.closest('[aria-hidden]')).toBeNull();
+      expect(slot.querySelector('[data-nudge-placeholder]')).toBeNull();
+      expect(spot).toHaveClass('grid-rows-[1fr]');
       act(() => { vi.advanceTimersByTime(8000); });
+      // 8 秒收起：泡泡拿掉、報讀區還在但清空，這格慢慢收合讓出空間。
       expect(screen.queryByRole('button', { name: nudge })).toBeNull();
-      expect(within(slot).getByRole('status')).toBe(spot);
-      expect(spot.firstElementChild).toHaveClass('invisible');
-      expect(spot.firstElementChild).toHaveAttribute('aria-hidden', 'true');
-      // 打開小山、或衝堂解決（沒有提醒）時才收回這格。
+      expect(within(slot).getByRole('status')).toBe(status);
+      expect(status).toBeEmptyDOMElement();
+      expect(spot).toHaveClass('grid-rows-[0fr]');
+      expect(spot.className).toMatch(/transition-\[grid-template-rows\]/);
+      expect(spot).toHaveClass('motion-reduce:transition-none');
+      // 衝堂解決（沒有提醒）：報讀區照樣留著、是空的。
       rerender(rail({ nudge: null }));
-      expect(slot).toBeEmptyDOMElement();
+      expect(within(slot).getByRole('status')).toBe(status);
+      expect(status).toBeEmptyDOMElement();
+      expect(spot).toHaveClass('grid-rows-[0fr]');
     } finally {
       slot.remove();
       vi.useRealTimers();
+    }
+  });
+
+  test('a forced fold (a course panel opens) also gives the spot back', () => {
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    try {
+      const nudge = '有 1 個衝堂，要我幫忙看看嗎？';
+      const rail = (ai: Partial<Parameters<typeof ToolRail>[0]['ai']>) => <ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={{ open: false, onToggle: vi.fn(), nudge, nudgeSlot: slot, ...ai }} />;
+      const { rerender } = render(rail({}));
+      const spot = slot.querySelector('[data-nudge-spot]') as HTMLElement;
+      expect(spot).toHaveClass('grid-rows-[1fr]');
+      rerender(rail({ nudgeHidden: true }));
+      expect(screen.queryByRole('button', { name: nudge })).toBeNull();
+      expect(spot).toHaveClass('grid-rows-[0fr]');
+      // 面板關掉後也不再佔位，提醒收在小山按鈕的小點裡。
+      rerender(rail({ nudgeHidden: false }));
+      expect(spot).toHaveClass('grid-rows-[0fr]');
+      expect(screen.getByRole('button', { name: '小山' }).querySelector('[data-nudge-dot]')).not.toBeNull();
+    } finally {
+      slot.remove();
     }
   });
 
