@@ -7,7 +7,8 @@ const UNDO_WINDOW_MS = 15_000;
 /** 每次修改後提示條顯示 15 秒（設計 6.1：做錯可以一鍵復原）；changeId 換了就重新計時（兩次修改的說明文字可能相同）。 */
 /** action：加了會衝堂的課時，旁邊直接放「換到不衝堂的班」（易用性審查第 4 名）。 */
 /** error：剛才的修改沒有套用（例：方案已滿），在同一個位置講原因，按「知道了」或下一次修改成功就收起。 */
-export function UndoToast({ label, changeId = null, onUndo, onExpire, action, error = '', onDismissError }: { label: string | null; changeId?: number | null; onUndo: () => void; onExpire: () => void; action?: ClashFix | null; error?: string; onDismissError?: () => void }) {
+/** 「關閉」（2026-12-13 UX 審查 #6a）：提示條可能蓋住下面的字，學生可以自己先關掉；沒給 onClose 就等同時間到（onExpire）。 */
+export function UndoToast({ label, changeId = null, onUndo, onExpire, onClose, action, error = '', onDismissError }: { label: string | null; changeId?: number | null; onUndo: () => void; onExpire: () => void; onClose?: () => void; action?: ClashFix | null; error?: string; onDismissError?: () => void }) {
   useEffect(() => {
     if (!label) return;
     const timer = window.setTimeout(onExpire, UNDO_WINDOW_MS);
@@ -47,6 +48,9 @@ export function UndoToast({ label, changeId = null, onUndo, onExpire, action, er
           <button type="button" onClick={onUndo} className="btn btn-ghost btn-sm min-h-11 gap-1 text-neutral-content hover:bg-neutral-content/20">
             <Undo2 className="size-4" aria-hidden="true" />
             復原
+          </button>
+          <button type="button" aria-label="關閉" title="關閉" onClick={onClose ?? onExpire} className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2 text-neutral-content hover:bg-neutral-content/20">
+            <X className="size-4" aria-hidden="true" />
           </button>
         </div>
       )}

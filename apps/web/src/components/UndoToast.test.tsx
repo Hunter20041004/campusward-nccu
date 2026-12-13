@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { UndoToast } from './UndoToast.tsx';
@@ -12,9 +12,41 @@ test('shows an extra action next to 復原 when one is given', async () => {
   expect(within(toast).getByRole('button', { name: '復原' })).toBeInTheDocument();
 });
 
-test('only 復原 without an action', () => {
+test('only 復原 and 關閉 without an action', () => {
   render(<UndoToast label="已加入「統計學」" onUndo={vi.fn()} onExpire={vi.fn()} />);
-  expect(within(screen.getByRole('status', { name: '最近的修改' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['復原']);
+  expect(within(screen.getByRole('status', { name: '最近的修改' })).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['復原', '關閉']);
+});
+
+// 2026-12-13 UX 審查 #6a：提示條會蓋住下面的說明，要能自己關掉；復原與 15 秒自動收起都照舊。
+test('can be closed by hand with a 44px 關閉 button, and still offers 復原 and closes by itself after 15 seconds', async () => {
+  vi.useFakeTimers();
+  try {
+    const onExpire = vi.fn();
+    const onUndo = vi.fn();
+    render(<UndoToast label="已加入「統計學」" onUndo={onUndo} onExpire={onExpire} />);
+    const toast = screen.getByRole('status', { name: '最近的修改' });
+    const close = within(toast).getByRole('button', { name: '關閉' });
+    expect(close.className).toContain('min-h-11');
+    expect(close.className).toContain('min-w-11');
+    expect(close.className).toContain('btn');
+    act(() => { close.click(); });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+    act(() => { within(toast).getByRole('button', { name: '復原' }).click(); });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(15_000); });
+    expect(onExpire).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the 關閉 button can do its own thing when given one', () => {
+  const onClose = vi.fn();
+  const onExpire = vi.fn();
+  render(<UndoToast label="已加入「統計學」" onUndo={vi.fn()} onExpire={onExpire} onClose={onClose} />);
+  act(() => { screen.getByRole('button', { name: '關閉' }).click(); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onExpire).not.toHaveBeenCalled();
 });
 
 test('keeps the visible action label inside aria-label for WCAG 2.5.3 even when description differs', async () => {
