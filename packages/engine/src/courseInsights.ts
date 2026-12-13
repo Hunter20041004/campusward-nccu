@@ -253,9 +253,13 @@ export function extractOfficialInsights(course: Course, studentClass?: ClassName
 
 // ── 課綱評分與負擔固定規則抽取（不呼叫 AI，每項附 ≤40 字原文引文）──
 
-// 避開「扣考」「參考」「思考」「考量」「考查」等非考試用語。
-const EXAM_WORD = /(?:期中|期末|隨堂|上機|筆試|口試|統一|會)考|考試|小考|測驗|midterm|final\s*exam|exam(?:ination)?s?|quiz(?:zes)?|\btests?\b/i;
-const NO_EXAM_PHRASE = /無(?:期中|期末)?考|沒有(?:期中|期末)?考|不考試|免考|no\s+exam/i;
+// 避開「扣考」「參考」「思考」「考量」「考查」等非考試用語；納入筆試、口試、申論題、期中／期末評量。
+const EXAM_WORD = /(?:期中|期末|隨堂|上機|統一|會)考|筆試|口試|申論題|(?:期中|期末)評量|考試|小考|測驗|midterm|final\s*exam|exam(?:ination)?s?|quiz(?:zes)?|\btests?\b/i;
+// 避開 "No exam grades are dropped" / "no exam makeup" 這類其實有考試的規定。
+const NO_EXAM_PHRASE = /無(?:期中|期末)?考|沒有(?:期中|期末)?考|不考試|免考|\bno\s+(?:midterm\s+|final\s+|written\s+)?exams?\b(?![\s-]+(?:grades?|scores?|questions?|papers?|make-?ups?|retakes?|reschedul|are\s+dropped|will\s+be\s+dropped|policy|dates?))/i;
+// 每週進度裡明確寫出考試（排除學校行事曆慣用的「期中考週／期末考週」）。
+const WEEKLY_EXAM_WORD = /(?:期中|期末)考(?![週周])|\b(?:midterm(?:\s+exam(?:ination)?)?|final\s+exam(?:ination)?|exam\s*[1-9一二三])\b/i;
+const PLACEHOLDER_GRADING = /see\s+(?:the\s+)?attached|attached\s+syllabus|詳見附件|見附件|第一週公布|開學後公布|另行公布|\bTBA\b|\bTBD\b/i;
 const REPORT_WORD = /報告|心得|專題|論文|專案|書面|簡報|paper|essay|project|report|presentation/i;
 const ATTENDANCE_WORD = /出席|點名|缺席|曠課|參與|attendance|participation/i;
 const GROUP_YES = /分組|小組|團體報告|團隊|group\s*(?:project|report|work|presentation)|team\s*(?:project|work)/i;
@@ -272,13 +276,20 @@ function clipQuote(line: string, source: string): string {
 }
 
 function sanitizePlainText(text: string, maxLen = 140): string {
-  return text
+  const cleaned = text
     .replace(/<[^>]*>/g, '')
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/[*_`#>~]+/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLen);
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  let cut = cleaned.slice(0, maxLen);
+  // 若剛好切在英數字單字中間，退回上一個空白或標點，避免出現 "programmi" 這類斷字。
+  if (/[A-Za-z0-9]/.test(cleaned[maxLen - 1] ?? '') && /[A-Za-z0-9]/.test(cleaned[maxLen] ?? '')) {
+    const boundary = cut.search(/\s+[A-Za-z0-9]+$/);
+    if (boundary > Math.floor(maxLen * 0.5)) cut = cut.slice(0, boundary);
+  }
+  return `${cut.replace(/[\s,;:，；：]+$/, '')}…`;
 }
 
 /** 固定規則解析課綱評分、考試、報告、分組、點名與一段白話簡介（全數帶原文引文）。 */
@@ -313,15 +324,17 @@ export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsigh
     }
   }
 
+  const weeklyTopics = `${(syllabus.weekly ?? []).map((w) => w.topic).join('\n')}\n${syllabus.weeklyText ?? ''}`;
   const hasExplicitNoExam = NO_EXAM_PHRASE.test(grading);
-  const mentionsExam = !hasExplicitNoExam && EXAM_WORD.test(grading);
-  const hasExam: SyllabusInsights['hasExam'] = !grading.trim()
-    ? 'unknown'
+  const mentionsExam = !hasExplicitNoExam && (EXAM_WORD.test(grading) || WEEKLY_EXAM_WORD.test(weeklyTopics));
+  const isPlaceholder = PLACEHOLDER_GRADING.test(grading);
+  const hasExam: SyllabusInsights['hasExam'] = !grading.trim() || isPlaceholder
+    ? (WEEKLY_EXAM_WORD.test(weeklyTopics) ? 'yes' : 'unknown')
     : hasExplicitNoExam
       ? 'none'
       : mentionsExam
         ? 'yes'
-        : sawPercent || lines.length >= 1
+        : sawPercent && gradingItems.length >= 1
           ? 'none'
           : 'unknown';
 
@@ -485,7 +498,12 @@ export function mergeCourseInsights(
   syllabus?: SyllabusInsights | null,
   ai?: VerifiedAiCourseSummary | null,
 ): MergedCourseInsights {
-  const chips: CourseChip[] = [...official.chips, ...(syllabus?.chips ?? [])];
+  const officialHasExam = official.extraEvents.some((event) => /考|測驗/.test(event.label));
+  const rawSyllabusChips = syllabus?.chips ?? [];
+  const filteredSyllabusChips = officialHasExam
+    ? rawSyllabusChips.filter((chip) => chip.label !== '沒有考試')
+    : rawSyllabusChips;
+  const chips: CourseChip[] = [...official.chips, ...filteredSyllabusChips];
   if (ai && !ai.stale) {
     ai.hiddenCosts.forEach((cost) => chips.push({ label: cost.value.slice(0, 18), kind: 'note', quote: cost.quote }));
   }
@@ -495,7 +513,7 @@ export function mergeCourseInsights(
     extraEvents: official.extraEvents,
     chips: rankCourseChips(chips),
     noCreditWarning: official.noCreditWarning,
-    hasExam: syllabus?.hasExam ?? 'unknown',
+    hasExam: officialHasExam ? 'yes' : (syllabus?.hasExam ?? 'unknown'),
     reportHeavy: syllabus?.reportHeavy ?? false,
     groupWork: syllabus?.groupWork ?? 'unknown',
     attendanceTracked: syllabus?.attendanceTracked ?? false,

@@ -764,24 +764,24 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
         {mode === 'plan' && (
           <>
             {briefing && (
-              // 今日重點（參考 Claude Duet）：小山先開口，附幾個一鍵帶入的問題。
+              // 今日重點（參考 Claude Duet）：小山先開口，附幾個一鍵帶入的問題。志願表模式頂部已有小山頭像，不重複擺兩張。
               <div className="duet-rings relative overflow-hidden rounded-2xl p-3">
                 <div className="flex items-start gap-2.5">
-                  <Xiaoshan size={32} mood={briefing.mood} />
+                  {!wishlistMode && <Xiaoshan size={32} mood={briefing.mood} />}
                   <div className="raised min-w-0 flex-1 rounded-2xl rounded-tl-sm px-3 py-2">
                     <p className="font-bold text-base-content">嗨！幫你看了一下課表：</p>
                     <ul className="mt-1 space-y-0.5 text-base-content/85">{briefing.lines.map((line) => <li key={line}>{line}</li>)}</ul>
                   </div>
                 </div>
                 {clashFix && (
-                  <div className="mt-2.5 pl-10">
+                  <div className={`mt-2.5 ${wishlistMode ? '' : 'pl-10'}`}>
                     <button type="button" className="btn btn-primary btn-sm h-auto min-h-11 gap-1 whitespace-normal py-1 text-left text-xs" aria-label={clashFix.description} onClick={clashFix.onClick}>
                       <ArrowLeftRight className="size-4 shrink-0" aria-hidden="true" />{clashFix.description}
                     </button>
                   </div>
                 )}
                 {quickAsks.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5 pl-10" role="group" aria-label="可以這樣問">
+                  <div className={`mt-2.5 flex flex-wrap gap-1.5 ${wishlistMode ? '' : 'pl-10'}`} role="group" aria-label="可以這樣問">
                     {quickAsks.map(({ text, local }) => (
                       <button
                         key={text}

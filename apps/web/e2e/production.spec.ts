@@ -4,7 +4,10 @@ import { expect, test, type Page } from '@playwright/test';
 const ALLOWED_ORIGINS = ['http://localhost:5175', 'https://generativelanguage.googleapis.com', 'https://es.nccu.edu.tw'];
 const FAKE_KEY = 'AIzaSyE2E-fake-key-0000000000000000000';
 
-const openTool = (page: Page, name: string) => page.getByRole('navigation', { name: '工具' }).getByRole('button', { name }).click();
+async function openMore(page: Page, name: RegExp) {
+  await page.getByRole('button', { name: '更多' }).click();
+  await page.getByRole('menuitem', { name }).click();
+}
 
 async function watch(page: Page) {
   const requests: string[] = [];
@@ -26,13 +29,12 @@ test('serves the security headers', async ({ page }) => {
   const response = await page.goto('/');
   const headers = response!.headers();
   expect(headers['content-security-policy']).toContain("script-src 'self'");
-  expect(headers['content-security-policy']).toContain('connect-src \'self\' https://generativelanguage.googleapis.com https://es.nccu.edu.tw;');
+  expect(headers['content-security-policy']).toContain("connect-src 'self' https://generativelanguage.googleapis.com https://es.nccu.edu.tw;");
   expect(headers['x-content-type-options']).toBe('nosniff');
   expect(headers['referrer-policy']).toBe('no-referrer');
   expect(headers['x-frame-options']).toBe('DENY');
 });
 
-// 課程資料在 HTML 就宣告，和程式同時下載（慢速 4G 第一次打開 9.2 秒 → 3.8 秒）；宣告得不對瀏覽器會下載兩次。
 test('starts downloading course data from the HTML and downloads it only once', async ({ page }) => {
   const { requests, violations } = await watch(page);
   const response = await page.goto('/');
@@ -47,55 +49,74 @@ test('starts downloading course data from the HTML and downloads it only once', 
   expect(await violations()).toEqual([]);
 });
 
-test('runs the main flows without CSP violations or unexpected connections', async ({ page }) => {
+test('runs the main wishlist flows without CSP violations or unexpected connections', async ({ page }) => {
   const { requests, violations } = await watch(page);
   await page.route('https://generativelanguage.googleapis.com/**', (route) => route.fulfill({
     contentType: 'application/json',
-    body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ actions: [{ type: 'addToSchedule', course: '900003001' }] }) }] }, finishReason: 'STOP' }] }),
+    body: JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              actions: [
+                { type: 'addToSchedule', course: '900003001' },
+                { type: 'answer', text: '幫你把英文（一）加進志願表。' },
+              ],
+            }),
+          }],
+        },
+        finishReason: 'STOP',
+      }],
+    }),
   }));
   await page.goto('/');
   await expect(page.getByRole('banner')).toContainText('115-1');
 
+  // Switch to Search tab, add 統計學
+  await page.getByRole('tablist', { name: '右側工作區' }).getByRole('tab', { name: '找課' }).click();
   await page.getByRole('searchbox', { name: '搜課' }).fill('統計學');
   await page.getByRole('button', { name: '加入課表：統計學' }).click();
-  await expect(page.getByText('共 3 學分')).toBeVisible();
+  await expect(page.getByText(/3 學分.*如果每門都有位子/)).toBeVisible();
 
-  // 單門課向官方確認：測試不連真的政大，回一筆教師不同的資料。
-  const official = await page.evaluate(async () => (await fetch('/snapshots/1151/courses.json').then((response) => response.json()) as { code: string }[]).find(({ code }) => code === '900001001'));
-  expect(official).toBeTruthy();
+  // Official check on single course
   await page.route('https://es.nccu.edu.tw/**', (route) => route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }));
   await page.locator('button[aria-controls^="details-"]').first().click();
   await page.getByRole('button', { name: '向官方確認最新資料' }).click();
   await expect(page.getByText(/政大課程查詢目前查不到這門課/)).toBeVisible();
 
+  // Export wallpaper + copy preview (DaisyUI checkbox CSP test)
   const download = page.waitForEvent('download');
-  await openTool(page, '匯出與資料');
+  await openMore(page, /匯出與資料/);
   await page.getByRole('button', { name: '手機桌布' }).click();
-  expect((await download).suggestedFilename()).toMatch(/課表\.png$/);
-  // 打開含核取方塊的複製課號預覽，確認 DaisyUI checkbox 不會觸發 CSP img-src 違規。
+  expect((await download).suggestedFilename()).toMatch(/志願表\.png$/);
   await page.getByRole('button', { name: '複製課號清單' }).click();
   await expect(page.getByRole('region', { name: /複製課號清單/ }).getByRole('checkbox').first()).toBeVisible();
   await page.getByRole('region', { name: /複製課號清單/ }).getByRole('button', { name: '取消' }).click();
 
-  await openTool(page, '畢業缺口');
+  // Graduation audit import
+  await openMore(page, /畢業還缺什麼/);
   await page.getByLabel('上傳全人系統匯出檔').filter({ visible: true }).setInputFiles('packages/engine/test/fixtures/synthetic/student-export.json');
   await expect(page.getByText(/學校審查資料日期/).filter({ visible: true })).toBeVisible();
 
-  await page.getByRole('button', { name: '小山', exact: true }).click();
-  // 課綱問答：沒有金鑰也能查本機索引（延遲載入的程式包，CSP 下也要能跑）。
+  // Ask Xiaoshan: Syllabus Q&A (no key) + real-key AI preview & apply
+  await page.getByRole('tablist', { name: '右側工作區' }).getByRole('tab', { name: '問小山' }).click();
   await page.getByRole('group', { name: '小山能幫的事' }).getByRole('button', { name: '問課綱' }).click();
   await page.getByLabel('想問課程的什麼').fill('期末報告');
   await page.getByRole('button', { name: '查課綱' }).click();
   await expect(page.getByRole('list', { name: '找到的課綱段落' })).toContainText('英文（一）');
+
   await page.getByRole('group', { name: '小山能幫的事' }).getByRole('button', { name: '排課' }).click();
-  await page.getByLabel('想怎麼排').fill('加英文');
-  await page.getByRole('button', { name: '送出' }).click();
+  await page.getByRole('button', { name: '設定 AI' }).click();
   await page.getByRole('checkbox', { name: /我已年滿 18 歲/ }).click();
   await page.getByLabel('Gemini 金鑰').fill(FAKE_KEY);
   await page.getByRole('button', { name: '使用這把金鑰' }).click();
+  await page.getByLabel('想怎麼排').fill('加英文');
+  await page.getByRole('button', { name: '送出' }).click();
+  const preview = page.getByRole('region', { name: '小山建議預覽' });
+  await expect(preview).toContainText('英文（一）');
+  await preview.getByRole('button', { name: '套用' }).click();
   await expect(page.getByText(/已幫你加入 1 門課/)).toBeVisible();
 
-  // 先在主頁互動完畢（含 checkbox 與 AI 流程）就檢查 CSP，避免 goto('/privacy') 清掉紀錄。
   expect(await violations()).toEqual([]);
 
   await page.goto('/privacy');

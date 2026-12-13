@@ -424,7 +424,8 @@ export function App({
   const focusPanelTop = () => {
     setTimeout(() => {
       if (panelScrollRef.current) panelScrollRef.current.scrollTop = 0;
-      const heading = panelScrollRef.current?.querySelector<HTMLElement>('h3[tabindex="-1"], h2[tabindex="-1"]');
+      const headings = [...(panelScrollRef.current?.querySelectorAll<HTMLElement>('h3[tabindex="-1"], h2[tabindex="-1"]') ?? [])];
+      const heading = headings.find((el) => !el.closest('[hidden]'));
       heading?.focus({ preventScroll: true });
     }, 0);
   };
@@ -599,7 +600,9 @@ export function App({
   const canDockUndo = !dockNotice && Boolean(activeUndoLabel);
 
   const selectedCourse = selectedCourseKey ? courseByKey.get(selectedCourseKey) : undefined;
-  const needsClassStart = !planner.profile.className && !planner.profile.level;
+  // 還沒設系級／學制，或剛選好大學部系級但還沒排進任何必修課時，把系級起點卡留在「現在該做」讓學生按「全部排入」。
+  const needsClassStart = (!planner.profile.className && !planner.profile.level)
+    || (Boolean(planner.profile.className) && planner.entries.length === 0);
   const previewNote = pickedCalendar?.isUpcomingPreview ? '選課季時程預覽（目前載入現行課程資料）' : undefined;
 
   const backButton = (
@@ -652,12 +655,12 @@ export function App({
 
         <main
           data-mobile-view={mobileView}
-          className="mx-auto flex w-full max-w-[1600px] min-h-0 flex-1 flex-col gap-3 px-3 pt-2.5 pb-4 md:grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] md:gap-4 md:px-6 md:pt-3 md:pb-4"
+          className="mx-auto flex w-full max-w-[1600px] min-h-0 flex-1 flex-col gap-3 px-3 pt-2 pb-4 md:grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] md:gap-4 md:px-6 md:pt-2.5 md:pb-3"
         >
           {/* 左卡：小山助理區（桌機）＋我的志願表 */}
           <section
             aria-labelledby="wishlist-title"
-            className={`relief min-h-0 flex-col overflow-y-auto p-3.5 max-md:p-3 ${mobileView === 'timetable' ? 'flex' : 'hidden md:flex'}`}
+            className={`relief min-h-0 flex-col overflow-y-auto p-3 ${mobileView === 'timetable' ? 'flex' : 'hidden md:flex'}`}
           >
             <AssistantDock
               thinking={aiBusy}
@@ -891,7 +894,10 @@ export function App({
                   undone={undone}
                   onLocalAsk={(ask) => {
                     if (ask.kind === 'candidates') openPanel('more:candidates');
-                    else findInSlot(slotForAsk(ask));
+                    else {
+                      findInSlot(slotForAsk(ask));
+                      if (!phone) setTimeout(() => searchRef.current?.focus(), 0);
+                    }
                   }}
                   visible={panel === 'shan'}
                   {...(maximumCredits !== undefined ? { maximumCredits } : {})}

@@ -238,6 +238,12 @@
 .btn:not(.btn-ghost):active {
   box-shadow: inset 2px 3px 6px -1px rgb(0 0 0 / 0.22), inset -3px -3px 6px -2px rgb(255 255 255);
 }
+/* 確保未分層的 .btn 背景不蓋掉 @utility tab-selected 的凹陷底色與內陰影。 */
+.btn.tab-selected {
+  background: var(--color-base-200);
+  color: var(--color-mist-ink);
+  box-shadow: inset 2px 3px 6px -1px rgb(0 0 0 / 0.22), inset -3px -3px 6px -2px rgb(255 255 255);
+}
 .btn-primary {
   background: var(--color-primary);
   color: var(--color-primary-content);

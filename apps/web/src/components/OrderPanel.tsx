@@ -55,15 +55,17 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
           <h3 tabIndex={-1} className="text-lg font-bold outline-none">整份志願順序</h3>
           <p className="mt-1 text-sm text-base-content/75">
             學校從所有人排第 1 的課開始分發，最想要、最搶手的排前面；同時段的備案放在所有第一志願後面。
-            {OFFICIAL_QA_URL && (
-              <>
-                {' '}
-                <a href={OFFICIAL_QA_URL} target="_blank" rel="noopener noreferrer" className="font-bold text-mist-ink underline underline-offset-2">
-                  分發規則依據
-                </a>
-              </>
-            )}
           </p>
+          {OFFICIAL_QA_URL && (
+            <a
+              href={OFFICIAL_QA_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center text-sm font-bold text-mist-ink underline underline-offset-2"
+            >
+              分發規則依據
+            </a>
+          )}
         </div>
 
         {list.length === 0 ? (

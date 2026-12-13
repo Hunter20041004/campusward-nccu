@@ -160,4 +160,33 @@ describe('WishlistTimetable', () => {
     await user.click(screen.getByRole('button', { name: '找週三 3 節的課' }));
     expect(onFindSlot).toHaveBeenCalledWith(3, '3');
   });
+
+  test('mobile agenda excludes practice periods from free stretches', () => {
+    restore = phoneScreen();
+    const prog = makeEntry({
+      key: 'prog',
+      code: '306049001',
+      title: '程式設計一',
+      meetings: [{ day: 1, start: 850, end: 960, label: '一56' }], // Mon 5-6
+      restrictionText: '附實習課：一7', // Mon 7 (16:10-17:00)
+    });
+
+    render(
+      <WishlistTimetable
+        entries={[prog]}
+        profile={{}}
+        rules={RULES}
+        phase="prep"
+        conflicts={[]}
+        onSelectSlot={vi.fn()}
+        onFindStretch={vi.fn()}
+      />,
+    );
+
+    const agenda = screen.getByRole('list', { name: '每日志願行程' });
+    expect(within(agenda).getByText('程式設計一・實習')).toBeInTheDocument();
+    // Period 7 is taken by practice lab (leaving only 1 period < minPeriods=2), so 7–8 is no longer a free stretch.
+    expect(within(agenda).queryByText(/7–8 節空著/)).not.toBeInTheDocument();
+    expect(within(agenda).getByText(/1–D 節空著/)).toBeInTheDocument();
+  });
 });

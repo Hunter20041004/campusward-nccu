@@ -35,10 +35,10 @@ export function AssistantDock({ thinking, statusMessage, onUndo, onAsk }: Assist
   return (
     <div
       data-assistant-dock=""
-      className="raised mb-2.5 hidden grid-cols-[92px_minmax(0,1fr)] items-end gap-x-2 gap-y-1.5 rounded-2xl py-2 pr-3 pl-1 md:grid"
+      className="raised mb-2 hidden shrink-0 grid-cols-[88px_minmax(0,1fr)] items-end gap-x-2 gap-y-1 rounded-2xl py-1.5 pr-3 pl-1 md:grid"
     >
       <div className="row-span-2 flex items-end justify-center self-end pb-0.5" aria-hidden="true">
-        <Xiaoshan size={88} role="orb" seed={1} />
+        <Xiaoshan size={84} role="orb" seed={1} />
       </div>
       <div
         role="status"

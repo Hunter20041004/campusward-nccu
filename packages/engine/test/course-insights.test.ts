@@ -171,6 +171,45 @@ describe('extractSyllabusInsights (deterministic grading & burden parsing with q
     expect(info.chips.some((c) => c.kind === 'neutral' && c.label.includes('考試 90%'))).toBe(true);
   });
 
+  test('never marks placeholder syllabi or courses with official unified exams as 沒有考試', () => {
+    const placeholder = extractSyllabusInsights(baseSyllabus({
+      description: 'Please see the attached syllabus',
+      grading: 'Please see the attached syllabus',
+    }));
+    expect(placeholder.hasExam).toBe('unknown');
+    expect(placeholder.chips.some((c) => c.label === '沒有考試')).toBe(false);
+
+    const official = extractOfficialInsights(makeCourse({
+      restrictionText: '115.12.19(六)上午舉行期末會考',
+    }));
+    const merged = mergeCourseInsights(official, { ...placeholder, hasExam: 'none', chips: [{ label: '沒有考試', kind: 'good' }] });
+    expect(merged.hasExam).toBe('yes');
+    expect(merged.chips.some((c) => c.label === '沒有考試')).toBe(false);
+  });
+
+  test('does not misread "No exam grades are dropped", 筆試, or weekly exams as 沒有考試, and truncates English cleanly', () => {
+    const prog = extractSyllabusInsights(baseSyllabus({
+      description: 'First programming course for MIS majors, designed for students with little or no programming experience.',
+      grading: 'All exams heavily reflect the labs and assignments. No exam grades are dropped.',
+      weekly: [{ week: 7, topic: 'Exam 1' }, { week: 12, topic: 'Exam 2' }],
+    }));
+    expect(prog.hasExam).toBe('yes');
+    expect(prog.chips.some((c) => c.label === '沒有考試')).toBe(false);
+    expect(prog.summaryText).not.toMatch(/programmi$/);
+
+    const written = extractSyllabusInsights(baseSyllabus({
+      grading: '筆試:25% 小組報告:25% 期末作業:25% 平時成績:25%',
+    }));
+    expect(written.hasExam).toBe('yes');
+    expect(written.chips.some((c) => c.label === '沒有考試')).toBe(false);
+
+    const essayExam = extractSyllabusInsights(baseSyllabus({
+      grading: '一、期中評量 50%。二、期末評量 50%。採申論題的形式測試同學。',
+    }));
+    expect(essayExam.hasExam).toBe('yes');
+    expect(essayExam.chips.some((c) => c.label === '沒有考試')).toBe(false);
+  });
+
   test('detects group work and no-group-work hints', () => {
     const grouped = extractSyllabusInsights(baseSyllabus({ grading: '分組報告 60%\n個人作業 40%' }));
     expect(grouped.groupWork).toBe('yes');

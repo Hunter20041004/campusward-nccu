@@ -319,17 +319,21 @@ export function NowPanel({
                 </details>
               )}
 
-              <p className="text-xs leading-relaxed text-base-content/75">
-                這不是機率。假設每門課都有位子給你，照官方分發規則算出你會拿到哪些課；實際能不能上要看名額、身分別和選課點數，這些網站都沒有。
+              <div className="space-y-0.5 text-xs leading-relaxed text-base-content/75">
+                <p>
+                  這不是機率。假設每門課都有位子給你，照官方分發規則算出你會拿到哪些課；實際能不能上要看名額、身分別和選課點數，這些網站都沒有。
+                </p>
                 {OFFICIAL_RULES_URL && (
-                  <>
-                    {' '}
-                    <a href={OFFICIAL_RULES_URL} target="_blank" rel="noopener noreferrer" className="font-bold text-mist-ink underline underline-offset-2">
-                      查看官方選課須知
-                    </a>
-                  </>
+                  <a
+                    href={OFFICIAL_RULES_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 items-center font-bold text-mist-ink underline underline-offset-2"
+                  >
+                    查看官方選課須知
+                  </a>
                 )}
-              </p>
+              </div>
             </>
           )}
 

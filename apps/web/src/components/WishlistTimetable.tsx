@@ -377,8 +377,15 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
       | { type: 'free'; start: number; stretch: { day: number; start: number; end: number; codes: readonly string[]; wholeDay: boolean } };
 
     const primaryEntries = [...analysis.fixedEntries, ...analysis.slotGroups.map((g) => g.entries[0]!)];
+    // 實習時段也算已被佔用，避免手機行程清單把實習那節列成空堂。
+    const primaryWithPractice: ScheduleEntry[] = primaryEntries.map((entry) => {
+      const prac = practiceMeetingsOf(entry);
+      return prac.length
+        ? { ...entry, course: { ...entry.course, meetings: [...entry.course.meetings, ...prac] } }
+        : entry;
+    });
     const stretches = props.onFindStretch
-      ? agendaFreeStretches(primaryEntries, { skipDays: freeDays, ...(props.noEarly ? { skipPeriods: ['1'] } : {}) })
+      ? agendaFreeStretches(primaryWithPractice, { skipDays: freeDays, ...(props.noEarly ? { skipPeriods: ['1'] } : {}) })
       : [];
 
     const usedDays = new Set<number>([1, 2, 3, 4, 5]);
@@ -479,8 +486,8 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
         </p>
       )}
 
-      {/* 桌機與手機「方格」檢視 */}
-      <div className={`${mobileMode === 'grid' ? '' : 'hidden md:block'} well mt-1 overflow-x-auto rounded-2xl p-1.5 max-md:p-1`}>
+      {/* 桌機與手機「方格」檢視：週一到週五不套 overflow-x-auto，避免 CSS 把 overflow-y 算成 auto 裁切第 7、8 節。 */}
+      <div className={`${mobileMode === 'grid' ? '' : 'hidden md:block'} well mt-1 shrink-0 rounded-2xl p-1.5 max-md:p-1 ${days.length > 5 ? 'overflow-x-auto' : ''}`}>
         <div
           ref={(el) => { void el; }}
           role="grid"
@@ -488,7 +495,7 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
           className={`grid gap-px ${days.length > 5 ? 'min-w-[22rem]' : ''}`}
           style={{
             gridTemplateColumns: `2.75rem repeat(${days.length}, minmax(0, 1fr))`,
-            gridTemplateRows: `1.75rem repeat(${periods.length}, minmax(2.25rem, auto))`,
+            gridTemplateRows: `1.5rem repeat(${periods.length}, minmax(2.15rem, auto))`,
           }}
           onKeyDown={onGridKey}
         >

@@ -16,7 +16,7 @@ export function SeasonTimeline({ calendar, activePhase, todayLabel, onSelectPhas
   return (
     <nav
       aria-label="選課季時程"
-      className="relief mx-3 mt-2.5 flex shrink-0 items-center gap-0.5 px-2.5 py-1 max-md:timeline-scroll max-md:overflow-x-auto md:mx-auto md:mt-3 md:w-[calc(100%-3rem)] md:max-w-[1552px] md:flex-wrap md:px-3"
+      className="relief mx-3 mt-2 flex shrink-0 items-center gap-0.5 px-2.5 py-0.5 max-md:timeline-scroll max-md:overflow-x-auto md:mx-auto md:mt-2 md:w-[calc(100%-3rem)] md:max-w-[1552px] md:flex-wrap md:px-3"
     >
       {calendar.phases.map((phase, index) => {
         const isCurrent = phase.id === activePhase;
@@ -40,7 +40,7 @@ export function SeasonTimeline({ calendar, activePhase, todayLabel, onSelectPhas
               }`}
             >
               {isPast && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
-              <span>{phase.shortLabel}</span>
+              <span>{phase.label}</span>
             </button>
             {index < calendar.phases.length - 1 && (
               <ChevronRight className="size-4 shrink-0 text-base-content/55" aria-hidden="true" />
