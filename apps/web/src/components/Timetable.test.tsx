@@ -28,7 +28,7 @@ function setup(props: Partial<TimetableProps> = {}) {
   return handlers;
 }
 
-const grid = () => screen.getByRole('group', { name: '每週課表' });
+const grid = () => screen.getByRole('grid', { name: '每週課表' });
 
 describe('Timetable grid', () => {
   test('shows weekdays and only adds weekend columns when needed', () => {
@@ -101,6 +101,113 @@ describe('Timetable grid', () => {
   });
 });
 
+// 易用性審查 #16：空格原本 tabIndex=-1（50 個 Tab 停留點太多），鍵盤到不了。改成整張課表一個 Tab 停留點，方向鍵在格子間移動。
+describe('keyboard: the whole grid is one Tab stop', () => {
+  const keyboardSetup = () => {
+    const onFindSlot = vi.fn();
+    const onSelect = vi.fn();
+    setup({ onFindSlot, onSelect });
+    return { user: userEvent.setup(), onFindSlot, onSelect };
+  };
+  const focusables = () => [...grid().querySelectorAll<HTMLElement>('button')].filter((button) => button.tabIndex === 0);
+  // 課表前面還有「行程／方格」切換鈕（jsdom 不套 md:hidden）：一直按 Tab 到進入課表為止。
+  const tabIn = async (user: ReturnType<typeof userEvent.setup>) => {
+    for (let step = 0; step < 10 && !grid().contains(document.activeElement); step += 1) await user.tab();
+  };
+
+  test('is a grid with day headers, period headers and cells', () => {
+    keyboardSetup();
+    expect(within(grid()).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['節次', '一', '二', '三', '四', '五']);
+    expect(within(grid()).getAllByRole('rowheader').map((cell) => cell.getAttribute('data-period'))).toEqual(['1', '2', '3', '4', 'C', 'D', '5', '6', '7', '8', 'E', 'F']);
+    // 表頭一列加上每一節一列；每一列有五天的格子。
+    const rows = within(grid()).getAllByRole('row');
+    expect(rows).toHaveLength(13);
+    expect(within(rows[1]!).getAllByRole('gridcell')).toHaveLength(5);
+  });
+
+  test('only one cell in the grid is in the Tab order, and Tab lands on it', async () => {
+    const { user } = keyboardSetup();
+    expect(focusables()).toHaveLength(1);
+    await tabIn(user);
+    expect(document.activeElement).toBe(within(grid()).getByRole('button', { name: '找週一 1 節的課' }));
+    await user.tab();
+    expect(grid().contains(document.activeElement)).toBe(false);
+  });
+
+  test('arrow keys move between cells, and Enter or Space finds courses for that slot like a click', async () => {
+    const { user, onFindSlot } = keyboardSetup();
+    await tabIn(user);
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toHaveAccessibleName('找週二 1 節的課');
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toHaveAccessibleName('找週二 2 節的課');
+    expect(focusables()).toEqual([document.activeElement]);
+    await user.keyboard('{Enter}');
+    expect(onFindSlot).toHaveBeenLastCalledWith(2, '2');
+    await user.keyboard('{ArrowRight}{ArrowUp}');
+    expect(document.activeElement).toHaveAccessibleName('找週三 1 節的課');
+    await user.keyboard(' ');
+    expect(onFindSlot).toHaveBeenLastCalledWith(3, '1');
+    expect(onFindSlot).toHaveBeenCalledTimes(2);
+  });
+
+  test('a course block is a stop on the way: arrows land on it, Enter opens it, and Down jumps past its periods', async () => {
+    const { user } = keyboardSetup();
+    await tabIn(user);
+    await user.keyboard('{ArrowDown}');
+    const stats = within(grid()).getByRole('button', { name: /統計學/ });
+    expect(document.activeElement).toBe(stats);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('group', { name: '統計學 的操作' })).toBeInTheDocument();
+    // 統計學佔 2、3、4 節：往下一格就到 C 節，不會在同一門課上停三次。
+    stats.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toHaveAccessibleName('找週一 C 節的課');
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(stats);
+  });
+
+  test('two clashing courses side by side are both reachable', async () => {
+    const { user } = keyboardSetup();
+    await tabIn(user);
+    // 週二 3 節往左：會計學（並排在右邊）先到，再往左是統計學。
+    await user.keyboard('{ArrowRight}{ArrowDown}{ArrowDown}{ArrowLeft}');
+    expect(document.activeElement).toHaveAccessibleName(/會計學/);
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toHaveAccessibleName(/統計學/);
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toHaveAccessibleName(/會計學/);
+  });
+
+  test('Home and End go to the first and last day of the row, and the edges do not wrap', async () => {
+    const { user } = keyboardSetup();
+    await tabIn(user);
+    await user.keyboard('{ArrowLeft}{ArrowUp}');
+    expect(document.activeElement).toHaveAccessibleName('找週一 1 節的課');
+    await user.keyboard('{End}');
+    expect(document.activeElement).toHaveAccessibleName('找週五 1 節的課');
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toHaveAccessibleName('找週一 1 節的課');
+  });
+
+  test('leaving and coming back returns to the last cell, and clicking a course moves the Tab stop there', async () => {
+    const { user } = keyboardSetup();
+    await tabIn(user);
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    await user.tab();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toHaveAccessibleName('找週三 1 節的課');
+    await user.click(within(grid()).getByRole('button', { name: /夜間課/ }));
+    expect(focusables()).toEqual([within(grid()).getByRole('button', { name: /夜間課/ })]);
+  });
+
+  test('cells under a course are not separate buttons', () => {
+    keyboardSetup();
+    expect(within(grid()).queryByRole('button', { name: '找週一 3 節的課' })).toBeNull();
+    expect(within(grid()).getByRole('button', { name: '找週一 1 節的課' })).toBeInTheDocument();
+  });
+});
+
 describe('course actions', () => {
   test('selecting a course shows its actions', async () => {
     const user = userEvent.setup();
@@ -169,6 +276,47 @@ describe('course panel', () => {
     expect(swap).toHaveTextContent('統計二');
     await user.click(within(swap).getByRole('button', { name: '換這班：林合成 週二 D56' }));
     expect(onSwap).toHaveBeenCalledWith(stats.course.key, otherStats.key);
+  });
+
+  // 易用性審查 #7：桌機點課或「換這班」時，面板接在課表下面又捲過去，課表被捲走，看不到換班的結果。
+  // 有右欄可放時面板放到右欄，課表不動；捲動只發生在右欄。
+  test('on a computer with a side area the panel opens there, so the grid is never scrolled away', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    // 記下每次捲動時，被捲進畫面的元素在不在右欄裡。
+    const scrolled: boolean[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) { scrolled.push(host.contains(this)); });
+    try {
+      const user = userEvent.setup();
+      const onSwap = vi.fn();
+      withDetails({ detailsHost: host, onSwap });
+      await user.click(within(grid()).getByRole('button', { name: /統計學/ }));
+      const panel = screen.getByRole('group', { name: '統計學 的操作' });
+      expect(host).toContainElement(panel);
+      expect(screen.getByRole('region', { name: '課表' })).not.toContainElement(panel);
+      expect(scrolled.length).toBeGreaterThan(0);
+      expect(scrolled.every(Boolean)).toBe(true);
+      await user.click(within(panel).getByRole('button', { name: '換這班：林合成 週二 D56' }));
+      expect(onSwap).toHaveBeenCalledWith(stats.course.key, otherStats.key);
+      expect(scrolled.every(Boolean)).toBe(true);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+      host.remove();
+    }
+  });
+
+  test('without a side area the panel stays under the grid and does not scroll the grid away', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      const user = userEvent.setup();
+      withDetails();
+      await user.click(within(grid()).getByRole('button', { name: /統計學/ }));
+      expect(screen.getByRole('region', { name: '課表' })).toContainElement(screen.getByRole('group', { name: '統計學 的操作' }));
+      expect(scrolled).not.toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 
   test('says when no other section fits, and a locked course cannot be swapped', async () => {
@@ -246,6 +394,20 @@ describe('free stretches in the agenda', () => {
   });
 });
 
+// 易用性審查 #6b：375px 手機設了系級、標題變長後，「行程／方格」被擠成兩行。切換鈕不換行也不縮，長標題改成截斷。
+test('the 行程／方格 toggle keeps to one line and never shrinks next to a long title', () => {
+  setup({ lead: <span>很長很長的系級名稱</span> });
+  const toggle = screen.getByRole('group', { name: '課表檢視' });
+  expect(toggle.className).toMatch(/(^| )shrink-0( |$)/);
+  expect(toggle.className).toMatch(/(^| )whitespace-nowrap( |$)/);
+});
+
+// 易用性審查 #10：給了 note（手機看備案時和主方案的差別）就放在標題那一列下面。
+test('a note is shown under the title row', () => {
+  setup({ note: <p>和「主方案」比：課都一樣</p> });
+  expect(screen.getByText('和「主方案」比：課都一樣')).toBeInTheDocument();
+});
+
 // 2026-12-13 使用者核可：桌機的系級鈕、右側小山與搜課框都已在畫面上，空課表只留一行提示，不再重複三個起點。
 test('on a desktop an empty timetable shows one line of hint, without repeating the quick-start buttons', () => {
   render(<Timetable entries={[]} conflicts={[]} newKeys={new Set()} onFocusClass={vi.fn()} onOpenAi={vi.fn()} onStartSearch={vi.fn()} onFindSlot={vi.fn()} onToggleLock={vi.fn()} onStatus={vi.fn()} onAttendance={vi.fn()} onRemove={vi.fn()} />);
@@ -277,6 +439,9 @@ test('on a phone the empty state keeps the three quick-start choices', async () 
       />,
     );
     const start = screen.getByRole('group', { name: '快速開始' });
+    // 易用性審查 #6c：第一行原本貼著卡片上緣（py-0），上下留和其他卡片一樣的空間。
+    expect(start.className).not.toMatch(/(^| )py-0( |$)/);
+    expect(start.className).toMatch(/(^| )py-2( |$)/);
     await user.click(within(start).getByRole('button', { name: '設系級排必修' }));
     expect(onFocusClass).toHaveBeenCalledTimes(1);
     await user.click(within(start).getByRole('button', { name: '問小山・玩示範' }));
@@ -292,7 +457,7 @@ test('on a phone the empty state keeps the three quick-start choices', async () 
 test('an empty timetable still draws the grid, so a free cell can be clicked before the first course', async () => {
   const onFindSlot = vi.fn();
   render(<Timetable entries={[]} conflicts={[]} newKeys={new Set()} onStartSearch={vi.fn()} onFindSlot={onFindSlot} onToggleLock={vi.fn()} onStatus={vi.fn()} onAttendance={vi.fn()} onRemove={vi.fn()} />);
-  const grid = screen.getByRole('group', { name: '每週課表' });
+  const grid = screen.getByRole('grid', { name: '每週課表' });
   await userEvent.setup().click(within(grid).getByRole('button', { name: '找週一 D 節的課' }));
   expect(onFindSlot).toHaveBeenCalledWith(1, 'D');
   expect(screen.getByText(/點空格找那段時間排得進去的課/)).toBeInTheDocument();

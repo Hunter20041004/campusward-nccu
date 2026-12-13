@@ -16,6 +16,7 @@ import {
 } from '@campusward/engine';
 import { ArrowLeftRight, CalendarDays, ChevronDown, GraduationCap, LayoutGrid, Lock, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CourseDetails } from './CourseDetails.tsx';
 import { DAY_LABELS, formatCredits } from './labels.ts';
 import { usePhone } from '../hooks/usePhone.ts';
@@ -23,6 +24,8 @@ import { usePhone } from '../hooks/usePhone.ts';
 export interface TimetableProps {
   /** 放在檢視切換鈕左邊的東西（手機的系級・方案・學分摘要）。 */
   lead?: React.ReactNode;
+  /** 標題那一列下面的一行說明（手機看備案時，和主方案差在哪）。 */
+  note?: React.ReactNode;
   entries: readonly ScheduleEntry[];
   conflicts: readonly Conflict[];
   /** 最近一次修改加入的課，標示「新」。 */
@@ -53,6 +56,8 @@ export interface TimetableProps {
   onSelect?: (key: string | null) => void;
   /** 從外面打開某門課的面板（例如沒有金鑰時按小山的衝堂提醒）；nonce 變了就再打開一次。 */
   focus?: { key: string; nonce: number } | null;
+  /** 桌機：課程面板放到這個元素裡（右欄）。點課或換班時課表不動，看得到換班的結果；沒給就接在課表下面。手機一律是底部小卡。 */
+  detailsHost?: HTMLElement | null;
 }
 
 const DAY_CHARS = ['', '一', '二', '三', '四', '五', '六', '日'];
@@ -135,7 +140,7 @@ function SwapSections({ entry, sections, onSwap, detailsOf, compact = false }: {
   );
 }
 
-function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle = false, onToggleLock, onStatus, onAttendance, onRemove, onClose }: {
+function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle = false, docked = false, onToggleLock, onStatus, onAttendance, onRemove, onClose }: {
   entry: ScheduleEntry;
   details: Course | undefined;
   sections: readonly ScheduleCourse[] | undefined;
@@ -143,6 +148,8 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   courseOf: TimetableProps['courseOf'];
   /** 剛換班時把焦點放到新面板的標題，鍵盤與報讀器使用者不會掉到頁面最上方。 */
   focusTitle?: boolean;
+  /** 桌機放在右欄：捲動只發生在右欄，課表不會被捲走。 */
+  docked?: boolean;
   onClose: () => void;
 } & Pick<TimetableProps, 'onToggleLock' | 'onStatus' | 'onAttendance' | 'onRemove'>) {
   const { course, item } = entry;
@@ -154,10 +161,10 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   useEffect(() => {
     if (focusTitle) title.current?.focus();
   }, [focusTitle]);
-  // 點課卡後把面板捲進畫面（桌機；手機是固定在底部的小卡，不用捲）。
+  // 點課卡後把右欄的面板捲進畫面。接在課表下面時不捲（易用性審查 #7：會把課表捲走）；手機是固定在底部的小卡，不用捲。
   useEffect(() => {
-    if (!phone) ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-  }, [course.key, phone]);
+    if (!phone && docked) ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [course.key, docked, phone]);
   const heading = (
     <div className="flex items-start gap-2">
       <h3 ref={title} tabIndex={-1} className="min-w-0 flex-1 break-words pt-2 text-base font-bold leading-snug outline-none">{course.title}</h3>
@@ -236,7 +243,7 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   }
 
   return (
-    <div ref={ref} role="group" aria-label={`${course.title} 的操作`} className="raised mt-3 scroll-mt-24 scroll-mb-44 space-y-3 rounded-2xl px-4 py-3 max-md:mx-3 md:scroll-mb-6">
+    <div ref={ref} role="group" aria-label={`${course.title} 的操作`} className={`raised ${docked ? 'mb-4' : 'mt-3'} scroll-mt-24 scroll-mb-44 space-y-3 rounded-2xl px-4 py-3 max-md:mx-3 md:scroll-mb-6`}>
       {heading}
       <div className="flex flex-wrap items-center gap-2">
         {lock}
@@ -266,7 +273,7 @@ function EmptyHint({ onStartSearch, onFocusClass, onOpenAi, canFindSlot, phone =
     <div
       role="group"
       aria-label="快速開始"
-      className="well flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl px-2.5 py-0 text-xs max-md:mx-3 max-md:mt-2 max-md:mb-1"
+      className="well flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl px-2.5 py-2 text-xs max-md:mx-3 max-md:mt-2 max-md:mb-1"
     >
       <p className="font-semibold text-base-content/80">
         {agenda ? '還沒有排任何課，快速開始或按下方「找課」：' : canFindSlot ? '還沒有排任何課，快速開始或點空格找課：' : '還沒有排任何課，快速開始：'}
@@ -291,6 +298,76 @@ function EmptyHint({ onStartSearch, onFocusClass, onOpenAi, canFindSlot, phone =
       </div>
     </div>
   );
+}
+
+const blockId = (block: Block) => `${block.entry.course.key}-${block.day}-${block.rowStart}`;
+const cellId = (row: number, column: number) => `cell-${row}-${column}`;
+
+/** 鍵盤停在課表的哪裡：第幾節（row）、星期幾那一欄（col），以及那一格上的哪一個（空格或某門課）。 */
+interface GridSpot {
+  row: number;
+  col: number;
+  id: string;
+}
+type GridTargets = readonly (readonly (readonly string[])[])[];
+const GRID_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
+/** 記住的那一格還在就用它；課被移走了就用同一格上的第一個；都沒有就從左上角第一個可以停的開始。 */
+function resolveSpot(targets: GridTargets, spot: GridSpot | null): GridSpot | null {
+  const list = spot ? targets[spot.row]?.[spot.col] : undefined;
+  if (spot && list?.includes(spot.id)) return spot;
+  if (spot && list?.length) return { ...spot, id: list[0]! };
+  for (const [row, cells] of targets.entries()) {
+    for (const [col, ids] of cells.entries()) if (ids.length) return { row, col, id: ids[0]! };
+  }
+  return null;
+}
+
+/** 方向鍵：左右換一天（並排的兩門課先在彼此之間換），上下換一節（同一門課佔好幾節就直接跳過），Home／End 到這一節的第一天／最後一天（加 Ctrl 到整張表的頭尾）。到邊緣就停住，不繞回去。 */
+function moveSpot(targets: GridTargets, { row, col, id }: GridSpot, key: string, ctrl: boolean): GridSpot | null {
+  const at = (r: number, c: number) => targets[r]?.[c] ?? [];
+  const here = at(row, col);
+  const index = here.indexOf(id);
+  const columns = targets[0]?.length ?? 0;
+  const firstIn = (r: number, from: number, step: number): GridSpot | null => {
+    for (let c = from; c >= 0 && c < columns; c += step) {
+      const ids = at(r, c);
+      if (ids.length) return { row: r, col: c, id: step > 0 ? ids[0]! : ids.at(-1)! };
+    }
+    return null;
+  };
+  switch (key) {
+    case 'ArrowRight':
+      return index >= 0 && index < here.length - 1 ? { row, col, id: here[index + 1]! } : firstIn(row, col + 1, 1);
+    case 'ArrowLeft':
+      return index > 0 ? { row, col, id: here[index - 1]! } : firstIn(row, col - 1, -1);
+    case 'ArrowDown':
+    case 'ArrowUp': {
+      const step = key === 'ArrowDown' ? 1 : -1;
+      for (let r = row + step; r >= 0 && r < targets.length; r += step) {
+        const ids = at(r, col);
+        if (!ids.length || ids.includes(id)) continue;
+        return { row: r, col, id: ids[Math.min(Math.max(index, 0), ids.length - 1)]! };
+      }
+      return null;
+    }
+    case 'Home':
+      if (!ctrl) return firstIn(row, 0, 1);
+      for (let r = 0; r < targets.length; r += 1) {
+        const spot = firstIn(r, 0, 1);
+        if (spot) return spot;
+      }
+      return null;
+    case 'End':
+      if (!ctrl) return firstIn(row, columns - 1, -1);
+      for (let r = targets.length - 1; r >= 0; r -= 1) {
+        const spot = firstIn(r, columns - 1, -1);
+        if (spot) return spot;
+      }
+      return null;
+    default:
+      return null;
+  }
 }
 
 export function Timetable(props: TimetableProps) {
@@ -346,6 +423,51 @@ export function Timetable(props: TimetableProps) {
     });
   }, [agenda.days, entries, freeDays, props.noEarly, props.onFindStretch]);
 
+  // 鍵盤：整張課表一個 Tab 停留點（roving tabindex）。每一格（節次 × 星期）可以停的地方：蓋在上面的課（並排時由左到右），沒有課就是空格本身。
+  const targets = useMemo(() => {
+    const covering = periods.map(() => days.map(() => [] as { id: string; lane: number }[]));
+    for (const block of blocks) {
+      const column = days.indexOf(block.day);
+      for (let row = block.rowStart - 2; row < block.rowStart - 2 + block.span; row += 1) covering[row]?.[column]?.push({ id: blockId(block), lane: block.lane });
+    }
+    return covering.map((cells, row) => cells.map((list, column) => (list.length
+      ? list.sort((first, second) => first.lane - second.lane).map(({ id }) => id)
+      : props.onFindSlot ? [cellId(row, column)] : [])));
+  }, [blocks, days, periods, props.onFindSlot]);
+  const blocksAt = useMemo(() => {
+    const map = new Map<string, Block[]>();
+    for (const block of blocks) {
+      const at = `${block.rowStart - 2}-${days.indexOf(block.day)}`;
+      map.set(at, [...(map.get(at) ?? []), block]);
+    }
+    return map;
+  }, [blocks, days]);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const navElements = useRef(new Map<string, HTMLElement>());
+  const navRef = (id: string) => (element: HTMLElement | null) => {
+    if (element) navElements.current.set(id, element);
+    else navElements.current.delete(id);
+  };
+  const [nav, setNavState] = useState<GridSpot | null>(null);
+  const navNow = useRef<GridSpot | null>(null);
+  const setNav = (next: GridSpot) => {
+    navNow.current = next;
+    setNavState(next);
+  };
+  const active = resolveSpot(targets, nav);
+  // 滑鼠點或 Tab 進來時記住停在哪一格；方向鍵移動時已經先記好（多節的課記住是從哪一節進來的）。
+  const focusedAt = (spot: GridSpot) => {
+    if (navNow.current?.id !== spot.id) setNav(spot);
+  };
+  const onGridKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!active || !GRID_KEYS.has(event.key)) return;
+    event.preventDefault();
+    const next = moveSpot(targets, active, event.key, event.ctrlKey || event.metaKey);
+    if (!next) return;
+    setNav(next);
+    navElements.current.get(next.id)?.focus();
+  };
+
   // 名稱由看得到的文字組成（WCAG 2.5.3），星期與衝堂、鎖定等狀態以只給螢幕閱讀器的文字接在後面。
   const blockExtra = (block: Block) => [
     DAY_LABELS[block.day],
@@ -361,7 +483,8 @@ export function Timetable(props: TimetableProps) {
         {props.lead}
         <span className="flex-1" />
         {(entries.length > 0 || agendaWhenEmpty) && (
-          <div className="well flex rounded-full p-1 md:hidden" role="group" aria-label="課表檢視">
+          // 不換行、不縮：手機上標題變長時改由標題截斷（易用性審查 #6b）。
+          <div className="well flex shrink-0 whitespace-nowrap rounded-full p-1 md:hidden" role="group" aria-label="課表檢視">
             <button type="button" aria-pressed={mobileMode === 'agenda'} className={`flex min-h-11 items-center gap-1 rounded-full px-3 text-sm font-bold ${mobileMode === 'agenda' ? 'tab-selected text-mist-ink' : 'text-base-content/80'}`} onClick={() => setMobileMode('agenda')}>
               <CalendarDays className="size-4" aria-hidden="true" />行程
             </button>
@@ -371,6 +494,7 @@ export function Timetable(props: TimetableProps) {
           </div>
         )}
       </div>
+      {props.note && <div className="max-md:bg-base-100 max-md:px-3 max-md:pb-1.5 md:hidden">{props.note}</div>}
 
       {entries.length === 0 && (
         <EmptyHint
@@ -385,75 +509,95 @@ export function Timetable(props: TimetableProps) {
         <>
           <div className={`${mobileMode === 'grid' ? '' : 'hidden md:block'} well mt-1.5 overflow-x-auto rounded-2xl p-1.5 max-md:mx-1 max-md:mt-2 max-md:p-1`}>
             <div
-              role="group"
+              ref={gridRef}
+              role="grid"
               aria-label="每週課表"
               // 週一到週五不設最小寬度，手機上五天都看得到；有週末課（六、七欄）才保留最小寬度，由外框左右捲。
               className={`grid gap-px ${days.length > 5 ? 'min-w-[22rem]' : ''}`}
               style={{ gridTemplateColumns: `2.5rem repeat(${days.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${periods.length}, minmax(2.45rem, auto))` }}
+              onKeyDown={onGridKey}
             >
-              {days.map((day, index) => (
-                <div key={day} data-day-header className="py-0.5 text-center text-xs font-medium" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
-              ))}
-              {periods.map((code, index) => {
+              {/* 表頭一列、每一節一列（role="row" 用 display: contents，不影響方格排版）。 */}
+              <div role="row" className="contents">
+                <div role="columnheader" style={{ gridColumnStart: 1, gridRowStart: 1 }}><span className="sr-only">節次</span></div>
+                {days.map((day, index) => (
+                  <div key={day} role="columnheader" data-day-header className="py-0.5 text-center text-xs font-medium" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
+                ))}
+              </div>
+              {periods.map((code, row) => {
                 const period = NCCU_PERIODS[indexOf(code)]!;
                 return (
-                  <div key={code} data-period={code} className="flex flex-col items-center justify-center border-t border-base-300 text-xs" style={{ gridColumnStart: 1, gridRowStart: index + 2 }}>
-                    <span className="font-semibold leading-tight">{code}</span>
-                    <span className="tabular text-[0.625rem] leading-tight text-base-content/70">{formatClock(period.start)}</span>
+                  <div key={code} role="row" className="contents">
+                    <div role="rowheader" data-period={code} className="flex flex-col items-center justify-center border-t border-base-300 text-xs" style={{ gridColumnStart: 1, gridRowStart: row + 2 }}>
+                      <span className="font-semibold leading-tight">{code}</span>
+                      <span className="tabular text-[0.625rem] leading-tight text-base-content/70">{formatClock(period.start)}</span>
+                    </div>
+                    {days.map((day, column) => {
+                      const covered = (targets[row]?.[column] ?? []).some((id) => id !== cellId(row, column));
+                      const cellStyle = { gridColumnStart: column + 2, gridRowStart: row + 2 };
+                      const id = cellId(row, column);
+                      return (
+                        <div key={day} role="gridcell" className="contents">
+                          {/* 空格可以點：把那一天、那一節帶進搜課。整張課表只有一個 Tab 停留點，方向鍵在格子間移動（roving tabindex）。 */}
+                          {props.onFindSlot && !covered ? (
+                            <button
+                              ref={navRef(id)}
+                              type="button"
+                              tabIndex={active?.id === id ? 0 : -1}
+                              aria-label={`找${DAY_LABELS[day]} ${code} 節的課`}
+                              title={`找${DAY_LABELS[day]} ${code} 節的課`}
+                              className="cursor-pointer border-t border-base-300 bg-base-200/40 transition-colors duration-150 hover:bg-mint-wash"
+                              style={cellStyle}
+                              onFocus={() => focusedAt({ row, col: column, id })}
+                              onClick={() => props.onFindSlot?.(day, code)}
+                            />
+                          ) : (
+                            <div aria-hidden="true" className="border-t border-base-300 bg-base-200/40" style={cellStyle} />
+                          )}
+                          {(blocksAt.get(`${row}-${column}`) ?? []).map((block) => {
+                            const { course, item } = block.entry;
+                            const isConflict = conflicted.has(course.key);
+                            const isSelected = selected === course.key;
+                            const blockKey = blockId(block);
+                            return (
+                              <button
+                                key={blockKey}
+                                ref={navRef(blockKey)}
+                                type="button"
+                                tabIndex={active?.id === blockKey ? 0 : -1}
+                                aria-pressed={isSelected}
+                                data-conflict={isConflict ? 'true' : undefined}
+                                title={course.title}
+                                onFocus={() => focusedAt({ row, col: column, id: blockKey })}
+                                onClick={() => setSelected(isSelected ? null : course.key)}
+                                className={`relative z-10 m-0.5 flex flex-col items-start overflow-hidden rounded-lg px-1.5 py-1 text-left text-xs leading-tight transition-shadow duration-150 max-md:px-1 ${
+                                  isConflict ? 'course-conflict' : course.official?.requirementKind === '必修' ? 'course-mist' : 'course-apricot'
+                                } ${isSelected ? 'ring-2 ring-mist-ink ring-offset-1' : ''}`}
+                                style={{
+                                  gridColumnStart: column + 2,
+                                  gridRowStart: block.rowStart,
+                                  gridRowEnd: `span ${block.span}`,
+                                  width: `calc(${100 / block.lanes}% - 0.25rem)`,
+                                  marginLeft: `calc(${(100 / block.lanes) * block.lane}% + 0.125rem)`,
+                                }}
+                              >
+                                {/* 並排（衝堂）時欄位很窄：課名照字換行、不截斷，才看得出是哪兩門。 */}
+                                {/* 課塊有幾節高就給幾行：三節課的課塊不會只顯示兩行、下面卻空著。 */}
+                                <span className={`font-medium ${block.lanes > 1 ? '[overflow-wrap:anywhere]' : 'line-clamp-2'}`} style={block.lanes > 1 ? undefined : { WebkitLineClamp: Math.max(2, block.span * 2 - 1) }}>{course.title}</span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                                  <span className="tabular">{block.codes}</span>
+                                  {newKeys.has(course.key) && <span className="rounded-full bg-base-100/90 px-1.5 font-bold text-mist-ink">新</span>}
+                                  {item.status !== 'planned' && <span className="rounded-full bg-base-100/90 px-1.5 font-bold text-secondary-content">{STATUS_LABELS[item.status]}</span>}
+                                  {item.locked && <Lock className="size-3" aria-hidden="true" />}
+                                </span>
+                                <span className="sr-only">，{blockExtra(block)}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
-              {/* 空格可以點：把那一天、那一節帶進搜課。不放進 Tab 順序（50 格太多），鍵盤改用多條件搜尋的星期與時段。 */}
-              {periods.map((code, row) => days.map((day, column) => (
-                props.onFindSlot ? (
-                  <button
-                    key={`${code}-${day}`}
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={`找${DAY_LABELS[day]} ${code} 節的課`}
-                    title={`找${DAY_LABELS[day]} ${code} 節的課`}
-                    className="cursor-pointer border-t border-base-300 bg-base-200/40 transition-colors duration-150 hover:bg-mint-wash"
-                    style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }}
-                    onClick={() => props.onFindSlot?.(day, code)}
-                  />
-                ) : (
-                  <div key={`${code}-${day}`} aria-hidden="true" className="border-t border-base-300 bg-base-200/40" style={{ gridColumnStart: column + 2, gridRowStart: row + 2 }} />
-                )
-              )))}
-              {blocks.map((block) => {
-                const { course, item } = block.entry;
-                const isConflict = conflicted.has(course.key);
-                const isSelected = selected === course.key;
-                return (
-                  <button
-                    key={`${course.key}-${block.day}-${block.rowStart}`}
-                    type="button"
-                    aria-pressed={isSelected}
-                    data-conflict={isConflict ? 'true' : undefined}
-                    title={course.title}
-                    onClick={() => setSelected(isSelected ? null : course.key)}
-                    className={`relative z-10 m-0.5 flex flex-col items-start overflow-hidden rounded-lg px-1.5 py-1 text-left text-xs leading-tight transition-shadow duration-150 max-md:px-1 ${
-                      isConflict ? 'course-conflict' : course.official?.requirementKind === '必修' ? 'course-mist' : 'course-apricot'
-                    } ${isSelected ? 'ring-2 ring-mist-ink ring-offset-1' : ''}`}
-                    style={{
-                      gridColumnStart: days.indexOf(block.day) + 2,
-                      gridRowStart: block.rowStart,
-                      gridRowEnd: `span ${block.span}`,
-                      width: `calc(${100 / block.lanes}% - 0.25rem)`,
-                      marginLeft: `calc(${(100 / block.lanes) * block.lane}% + 0.125rem)`,
-                    }}
-                  >
-                    {/* 並排（衝堂）時欄位很窄：課名照字換行、不截斷，才看得出是哪兩門。 */}
-                    {/* 課塊有幾節高就給幾行：三節課的課塊不會只顯示兩行、下面卻空著。 */}
-                    <span className={`font-medium ${block.lanes > 1 ? '[overflow-wrap:anywhere]' : 'line-clamp-2'}`} style={block.lanes > 1 ? undefined : { WebkitLineClamp: Math.max(2, block.span * 2 - 1) }}>{course.title}</span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-1">
-                      <span className="tabular">{block.codes}</span>
-                      {newKeys.has(course.key) && <span className="rounded-full bg-base-100/90 px-1.5 font-bold text-mist-ink">新</span>}
-                      {item.status !== 'planned' && <span className="rounded-full bg-base-100/90 px-1.5 font-bold text-secondary-content">{STATUS_LABELS[item.status]}</span>}
-                      {item.locked && <Lock className="size-3" aria-hidden="true" />}
-                    </span>
-                    <span className="sr-only">，{blockExtra(block)}</span>
-                  </button>
                 );
               })}
             </div>
@@ -529,22 +673,27 @@ export function Timetable(props: TimetableProps) {
             </div>
           )}
 
-          {selectedEntry && (
-            <CourseActions
-              key={selectedEntry.course.key}
-              entry={selectedEntry}
-              details={props.courseOf?.(selectedEntry.course.key)}
-              courseOf={props.courseOf}
-              sections={props.otherSections?.(selectedEntry.course.key)}
-              focusTitle={swappedTo === selectedEntry.course.key}
-              onSwap={props.onSwap && ((from, to) => { props.onSwap?.(from, to); setSwappedTo(to); setSelected(phone ? null : to); })}
-              onToggleLock={props.onToggleLock}
-              onStatus={props.onStatus}
-              onAttendance={props.onAttendance}
-              onRemove={(key) => { props.onRemove(key); setSelected(null); }}
-              onClose={() => setSelected(null)}
-            />
-          )}
+          {selectedEntry && (() => {
+            const docked = !phone && Boolean(props.detailsHost);
+            const actions = (
+              <CourseActions
+                key={selectedEntry.course.key}
+                entry={selectedEntry}
+                details={props.courseOf?.(selectedEntry.course.key)}
+                courseOf={props.courseOf}
+                sections={props.otherSections?.(selectedEntry.course.key)}
+                focusTitle={swappedTo === selectedEntry.course.key}
+                docked={docked}
+                onSwap={props.onSwap && ((from, to) => { props.onSwap?.(from, to); setSwappedTo(to); setSelected(phone ? null : to); })}
+                onToggleLock={props.onToggleLock}
+                onStatus={props.onStatus}
+                onAttendance={props.onAttendance}
+                onRemove={(key) => { props.onRemove(key); setSelected(null); }}
+                onClose={() => setSelected(null)}
+              />
+            );
+            return docked && props.detailsHost ? createPortal(actions, props.detailsHost) : actions;
+          })()}
         </>
     </section>
   );

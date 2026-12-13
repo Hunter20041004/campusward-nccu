@@ -10,6 +10,7 @@ import {
 } from '@campusward/engine';
 import { Check, Shuffle, TriangleAlert, WandSparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { outcomeMessage, type ChangeOutcome } from './ChangeOutcome.ts';
 import { DAY_LABELS, formatCredits } from './labels.ts';
 
@@ -23,6 +24,10 @@ export interface FillPlannerProps {
   catalog: ReadonlyMap<string, ScheduleCourse>;
   /** 挑一份當目前方案，其餘另存成備案（一筆可復原的修改）；回報有沒有真的套用（自動備案滿了要等確認視窗）。 */
   onApply: (chosen: FillPlan, others: FillPlan[], target: number) => ChangeOutcome | Promise<ChangeOutcome>;
+  /** 桌機：打開後的面板放進這個元素（右欄），課表 1–8 節不被擠出畫面（易用性審查 #15c）；「幫我排滿」鈕留在原處，再按一次收起。沒給就接在原處（手機的排課工具面板）。 */
+  panelHost?: HTMLElement | null;
+  /** 打開或收起時通知外層（桌機：小山佔著右欄時先讓位）。 */
+  onOpenChange?: (open: boolean) => void;
 }
 
 const SOURCE_LABELS: Record<FillSource, string> = { required: '本班必修', candidate: '候選', department: '本系選修', general: '通識' };
@@ -40,8 +45,12 @@ export function targetOptions(credits: number, limits: { minimum: number; maximu
  * 「幫我排滿」（2026-11-01 易用性審查第 5 名，使用者核可）：選目標學分，本機排出 2–3 份完整方案並排比較；
  * 偏好（空堂日、不要早八）、本班必修、候選都沿用，不用金鑰、不送任何資料出去。
  */
-export function FillPlanner({ context, className, candidateKeys, credits, limits, catalog, onApply }: FillPlannerProps) {
-  const [open, setOpen] = useState(false);
+export function FillPlanner({ context, className, candidateKeys, credits, limits, catalog, onApply, panelHost, onOpenChange }: FillPlannerProps) {
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const [target, setTarget] = useState<number | null>(null);
   // 每份方案「換一門」換掉過的課，換掉就不再換回來。
   const [swaps, setSwaps] = useState<Record<string, { plan: FillPlan; exclude: string[] }>>({});
@@ -86,19 +95,20 @@ export function FillPlanner({ context, className, candidateKeys, credits, limits
     setMessage('');
   };
 
-  if (!open) {
-    return (
-      <button
-        ref={trigger}
-        type="button"
-        title="選想修幾學分，幫你排 2–3 份課表來比"
-        className="btn btn-sm min-h-11 shrink-0 gap-1 px-2.5 text-xs"
-        onClick={() => setOpen(true)}
-      >
-        <WandSparkles className="size-3.5 text-mist-ink" aria-hidden="true" />幫我排滿
-      </button>
-    );
-  }
+  const button = (
+    <button
+      ref={trigger}
+      type="button"
+      title="選想修幾學分，幫你排 2–3 份課表來比"
+      aria-expanded={open}
+      {...(open ? { 'aria-controls': 'fill-panel' } : {})}
+      className={`btn btn-sm min-h-11 shrink-0 gap-1 px-2.5 text-xs ${open ? 'tab-selected text-mist-ink' : ''}`}
+      onClick={() => (open ? close() : setOpen(true))}
+    >
+      <WandSparkles className="size-3.5 text-mist-ink" aria-hidden="true" />幫我排滿
+    </button>
+  );
+  if (!open) return button;
 
   const unplaced = result?.required.unplaced ?? [];
   const titleOf = (key: string) => catalog.get(key)?.title ?? '課程';
@@ -111,8 +121,8 @@ export function FillPlanner({ context, className, candidateKeys, credits, limits
       `課表上已有「${clashesWith.map(titleOf).join('」「')}」，和本班必修同名或同科目，沒有重複排；要換成本班那一班，可以在「我的系級」那裡排。`
     )),
   ].filter(Boolean);
-  return (
-    <section aria-labelledby="fill-title" className="well w-full space-y-3 rounded-2xl p-3 text-sm">
+  const panel = (
+    <section id="fill-panel" aria-labelledby="fill-title" className={`well w-full space-y-3 rounded-2xl p-3 text-sm ${panelHost ? 'mb-4' : ''}`}>
       <div className="flex items-start gap-2">
         <h3 ref={title} id="fill-title" tabIndex={-1} className="flex flex-1 items-center gap-1.5 text-base font-bold text-mist-ink">
           <WandSparkles className="size-4" aria-hidden="true" />幫我排滿
@@ -182,6 +192,7 @@ export function FillPlanner({ context, className, candidateKeys, credits, limits
       )}
     </section>
   );
+  return panelHost ? <>{button}{createPortal(panel, panelHost)}</> : panel;
 }
 
 function PlanCard({ plan, letter, credits, target, catalog, entries, onSwap, onChoose, titleOf }: {

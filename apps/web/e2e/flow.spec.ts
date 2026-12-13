@@ -20,8 +20,14 @@ async function addCourse(page: Page, title: string) {
  * 手機（2026-11-18 改版）：系級、方案、幫我排滿、標記選課結果在課表上方那一行點開的「排課工具」面板裡。
  * 桌機這些一直在課表上方，這個函式什麼都不做。
  */
+/**
+ * 手機課表上方那一行摘要（打開「排課工具」）。沒設系級時名稱就是「排課工具…」；設了系級或年級後先念看得到的系級，
+ * 再接「，排課工具：」（易用性審查 #25：名稱要和畫面上看得到的字一致）。
+ */
+const toolsSummary = (page: Page) => page.getByRole('button', { name: /^排課工具|，排課工具：/ });
+
 async function openTools(page: Page) {
-  const summary = page.getByRole('button', { name: /^排課工具/ });
+  const summary = toolsSummary(page);
   if (await summary.isVisible() && await summary.getAttribute('aria-expanded') === 'false') await summary.click();
 }
 
@@ -90,7 +96,7 @@ test.describe('desktop', () => {
     await expect(page.getByRole('status', { name: '最近的修改' })).toContainText('已加入「統計學」');
     await addCourse(page, '會計學');
 
-    const grid = page.getByRole('group', { name: '每週課表' });
+    const grid = page.getByRole('grid', { name: '每週課表' });
     await expect(grid.getByRole('button', { name: /統計學.*衝堂/ })).toBeVisible();
     await expect(page.getByRole('list', { name: '提醒' })).toContainText('統計學 與 會計學 每週時段重疊');
     await expect(page.getByText('共 6 學分')).toBeVisible();
@@ -222,7 +228,7 @@ test.describe('mobile', () => {
     await addCourse(page, '會計學');
     await nav.getByRole('button', { name: '課表' }).click();
     await page.getByRole('button', { name: '方格' }).click();
-    await expect(page.getByRole('group', { name: '每週課表' })).toBeVisible();
+    await expect(page.getByRole('grid', { name: '每週課表' })).toBeVisible();
     for (const width of [375, 390]) {
       await page.setViewportSize({ width, height: 844 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
@@ -231,7 +237,7 @@ test.describe('mobile', () => {
       expect(box.width).toBe(width);
       expect(box.y + box.height).toBeLessThanOrEqual(844);
       // 五天都在方格自己的框裡，不用左右捲；每一欄仍夠寬可以點（至少 44px）。
-      const fit = await page.getByRole('group', { name: '每週課表' }).evaluate((grid) => {
+      const fit = await page.getByRole('grid', { name: '每週課表' }).evaluate((grid) => {
         const box = grid.parentElement!;
         const headers = [...grid.querySelectorAll('[data-day-header]')].map((cell) => cell.getBoundingClientRect());
         return { scrolls: box.scrollWidth > box.clientWidth, days: headers.length, lastRight: Math.round(headers.at(-1)!.right), boxRight: Math.round(box.getBoundingClientRect().right), narrowest: Math.round(Math.min(...headers.map((cell) => cell.width))) };
@@ -373,7 +379,7 @@ test.describe('usage guide and quick start', () => {
     await expect(page.getByText(/還沒有排任何課/)).toContainText('在右邊搜課');
 
     // 1280×800 首屏量化驗收：課表起點 y <= 210px，1–8 節（含 C、D）共 10 列完整落在 800px 首屏內。
-    const gridBox = (await page.getByRole('group', { name: '每週課表' }).boundingBox())!;
+    const gridBox = (await page.getByRole('grid', { name: '每週課表' }).boundingBox())!;
     expect(gridBox.y).toBeLessThanOrEqual(210);
     expect(gridBox.y + gridBox.height).toBeLessThanOrEqual(800);
 
@@ -548,6 +554,8 @@ test.describe('candidates and copy preview', () => {
     const plans = page.getByRole('list', { name: '排好的方案' });
     await expect(plans.locator(':scope > li')).toHaveCount(2);
     await expect(plans.locator(':scope > li').first()).toContainText('統計學');
+    // 易用性審查 #15c：桌機的幫我排滿打開在右欄，課表 1–8 節不被擠出畫面。
+    if (!isMobile) await expect(page.getByRole('grid', { name: '每週課表' }).locator('[data-period="8"]')).toBeInViewport();
     await expectNoAxeViolations(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     if (isMobile) expect(await smallTargets(page)).toEqual([]);
@@ -577,7 +585,7 @@ test.describe('candidates and copy preview', () => {
     if (!isMobile) await page.getByRole('button', { name: /^系級設定/ }).click();
     await page.getByRole('radiogroup', { name: '年級' }).getByRole('radio', { name: '大二' }).click();
     // 手機：範圍寫在課表上方那一行摘要裡；桌機：方案列的學分旁邊。
-    if (isMobile) await expect(page.getByRole('button', { name: /^排課工具/ })).toContainText('0 學分（12–25）');
+    if (isMobile) await expect(toolsSummary(page)).toContainText('0 學分（12–25）');
     else await expect(page.getByText('共 0 學分（12–25）')).toBeVisible();
   });
 });
@@ -724,7 +732,7 @@ test.describe('timetable course panel', () => {
       await nav.getByRole('button', { name: '課表' }).click();
       await page.getByRole('list', { name: '每日行程' }).getByRole('button', { name: /民法概要/ }).click();
     } else {
-      const grid = page.getByRole('group', { name: '每週課表' });
+      const grid = page.getByRole('grid', { name: '每週課表' });
       // 衝堂並排的兩張卡，課名完整看得到（不被截斷）。
       for (const title of ['統計學', '民法概要']) {
         const card = grid.getByRole('button', { name: new RegExp(`${title}.*衝堂`) });
@@ -755,6 +763,8 @@ test.describe('timetable course panel', () => {
     await expect(page.getByRole('button', { name: /個衝堂，要我幫忙看看嗎？/ })).toHaveCount(0);
     // 點了之後面板自己捲進畫面：標題不被頂列、底部分頁列或小山蓋住。
     await expect.poll(() => notCovered(panel.getByRole('heading', { name: '民法概要' }))).toBe('ok');
+    // 易用性審查 #7：桌機的面板在右欄，課表 1–8 節一直看得到，換班時看得到課換了位置。
+    if (!isMobile) await expect(page.getByRole('grid', { name: '每週課表' }).locator('[data-period="8"]')).toBeInViewport();
     if (isMobile) await panel.getByRole('button', { name: '換一班' }).click();
     const swap = panel.getByRole('button', { name: '換這班：吳範例 週四 34' });
     await swap.scrollIntoViewIfNeeded();
@@ -766,16 +776,17 @@ test.describe('timetable course panel', () => {
     await swap.click();
     const toast = page.getByRole('status', { name: '最近的修改' });
     await expect(toast).toContainText('已把「民法概要」換成吳範例 週四 34 那一班');
+    if (!isMobile) await expect(page.getByRole('grid', { name: '每週課表' }).locator('[data-period="8"]')).toBeInViewport();
     // 手機：換完小卡自己收起來，看得到換好的課表。
     if (isMobile) await expect(panel).toHaveCount(0);
     // 換班不另存自動備案：方案列還是只有主方案（手機的方案列在「排課工具」面板裡）。
     await openTools(page);
     await expect(page.getByRole('group', { name: '方案' }).getByRole('button')).toHaveText(['主方案', '備案']);
     if (isMobile) await page.getByRole('button', { name: '關閉排課工具' }).click();
-    if (!isMobile) await expect(page.getByRole('group', { name: '每週課表' }).getByRole('button', { name: /衝堂/ })).toHaveCount(0);
+    if (!isMobile) await expect(page.getByRole('grid', { name: '每週課表' }).getByRole('button', { name: /衝堂/ })).toHaveCount(0);
     await toast.getByRole('button', { name: '復原' }).click();
     if (isMobile) await expect(page.getByRole('list', { name: '每日行程' })).toContainText('衝堂');
-    else await expect(page.getByRole('group', { name: '每週課表' }).getByRole('button', { name: /民法概要.*衝堂/ })).toBeVisible();
+    else await expect(page.getByRole('grid', { name: '每週課表' }).getByRole('button', { name: /民法概要.*衝堂/ })).toBeVisible();
   });
 });
 
@@ -964,7 +975,8 @@ test.describe('phone week strip, folding filters, marking results, plan differen
     await addCourse(page, '統計學');
     await nav(page).getByRole('button', { name: '課表' }).click();
     // 有課之後：系級卡收起來，第一屏就是課表。
-    const tools = page.getByRole('button', { name: /^排課工具/ });
+    const tools = toolsSummary(page);
+    await expect(tools).toHaveAccessibleName(/^大二\s*，排課工具：/);
     await expect(tools).toHaveAttribute('aria-expanded', 'false');
     await expect(tools).toContainText('大二');
     await expect(tools).toContainText('3 學分（12–25）');
@@ -1174,7 +1186,7 @@ test('the new layout keeps the original soft-relief look: raised panels and cont
   const card = page.getByRole('article');
   expect(await card.evaluate((element) => getComputedStyle(element).borderLeftWidth)).toBe('4px');
   await addCourse(page, '統計學');
-  const course = page.getByRole('group', { name: '每週課表' }).getByRole('button', { name: /統計學/ });
+  const course = page.getByRole('grid', { name: '每週課表' }).getByRole('button', { name: /統計學/ });
   const block = await course.evaluate((element) => { const style = getComputedStyle(element); return { shadow: style.boxShadow, left: style.borderLeftWidth }; });
   expect(block.shadow).toContain('inset');
   expect(block.left).not.toBe('3.5px');

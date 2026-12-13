@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Plan, ScheduleCourse } from '@campusward/engine';
 import { describe, expect, test, vi } from 'vitest';
-import { PlanBar } from './PlanBar.tsx';
+import { PlanBar, PlanDiffLine } from './PlanBar.tsx';
 
 const course = (key: string, credits: number): ScheduleCourse => ({
   key, title: `課${key}`, credits, itemType: 'course', meetings: [], events: [], eligibility: {},
@@ -94,6 +94,32 @@ describe('automatic comparison', () => {
     const list: Plan[] = [plans[0]!, { ...plans[1]!, items: ['c', 'd', 'e', 'f', 'g'].map(item) }];
     render(<PlanBar plans={list} activePlanId="plan-2" credits={7} catalog={many} onSwitch={vi.fn()} onCreate={vi.fn()} />);
     expect(screen.getByRole('region', { name: '方案比較' })).toHaveTextContent('多了課c、課d、課e 等 5 門');
+  });
+});
+
+// 易用性審查 #10：手機要比備案和主方案得先打開排課工具面板；看備案時直接在課表標題下面用一行講差在哪。
+describe('one-line difference from the main plan (phone)', () => {
+  test('on a backup it says in one line what differs from the main plan', () => {
+    render(<PlanDiffLine plans={plans} activePlanId="plan-2" catalog={catalog} />);
+    const line = screen.getByText(/和「主方案」比/);
+    expect(line).toHaveTextContent('和「主方案」比：+多了課c，−少了課b，5→6 學分');
+    expect(line.className).toMatch(/truncate/);
+  });
+
+  test('an automatic backup is compared with the main plan too', () => {
+    render(<PlanDiffLine plans={plans} activePlanId="plan-3" catalog={catalog} />);
+    expect(screen.getByText(/和「主方案」比/)).toHaveTextContent('和「主方案」比：−少了課b，5→3 學分');
+  });
+
+  test('says so when the courses are the same', () => {
+    const same: Plan[] = [plans[0]!, { ...plans[1]!, items: plans[0]!.items }];
+    render(<PlanDiffLine plans={same} activePlanId="plan-2" catalog={catalog} />);
+    expect(screen.getByText(/和「主方案」比/)).toHaveTextContent('和「主方案」比：課都一樣');
+  });
+
+  test('shows nothing on the main plan', () => {
+    const { container } = render(<PlanDiffLine plans={plans} activePlanId="plan-1" catalog={catalog} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
