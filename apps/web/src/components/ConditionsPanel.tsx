@@ -12,7 +12,7 @@ import {
   type StudentRecord,
 } from '@campusward/engine';
 import { StudentRecordCard } from './StudentRecordCard.tsx';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { DAY_LABELS } from './labels.ts';
 
 export interface ConditionsPanelProps {
@@ -27,6 +27,8 @@ export interface ConditionsPanelProps {
   onRecord?: (record: StudentRecord | null) => void;
   /** 本學期所有課程（擋修條件比對用）。 */
   allCourses?: readonly Course[];
+  /** 有「畢業缺口」分頁時給：全人系統匯入說明只在那裡完整寫一次，這裡留一行指引。 */
+  onShowRecordHelp?: () => void;
 }
 
 const without = (values: readonly string[] | undefined, value: string) => (values ?? []).filter((item) => item !== value);
@@ -42,12 +44,13 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   );
 }
 
-export function ConditionsPanel({ profile, courses, entries, preferences, onProfile, onPreferences, record = null, onRecord, allCourses = [] }: ConditionsPanelProps) {
+export function ConditionsPanel({ profile, courses, entries, preferences, onProfile, onPreferences, record = null, onRecord, allCourses = [], onShowRecordHelp }: ConditionsPanelProps) {
   const definitions = buildConditionDefinitions(courses.map(({ eligibility }) => eligibility));
   const impacts = buildConditionImpacts(courses.map(({ key, title, eligibility }) => ({ ...eligibility, id: key, title })), definitions, profile);
   const [targetDraft, setTargetDraft] = useState(String(preferences.internship.targetDays));
   const [targetError, setTargetError] = useState<string | null>(null);
   const internship = calculateInternshipPlan(entries, preferences.internship);
+  const freeDaysCaption = useId();
 
   const setCondition = (id: string, state: 'accepted' | 'rejected' | 'unknown') => onProfile({
     ...profile,
@@ -67,7 +70,7 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
     <div className="space-y-4 overflow-y-auto">
       {onRecord && (
         <Section title="全人系統資料">
-          <StudentRecordCard record={record} onRecord={onRecord} courses={allCourses} profile={profile} onProfile={onProfile} />
+          <StudentRecordCard record={record} onRecord={onRecord} courses={allCourses} profile={profile} onProfile={onProfile} {...(onShowRecordHelp ? { onShowHelp: onShowRecordHelp } : {})} />
         </Section>
       )}
       <Section title="我的身分" note="只有你自己能改；AI 不會改這些設定。">
@@ -108,7 +111,9 @@ export function ConditionsPanel({ profile, courses, entries, preferences, onProf
       )}
 
       <Section title="偏好" note="設一次，之後找課、排課都會避開。">
-        <div role="group" aria-label="想空下來的日子" className="flex flex-wrap gap-1.5">
+        {/* 和多條件搜尋的星期鈕（只找這天）長得一樣，意思相反：寫一行看得到的說明。 */}
+        <p id={freeDaysCaption} className="text-sm">想整天空著的日子（這天不排課）</p>
+        <div role="group" aria-labelledby={freeDaysCaption} className="flex flex-wrap gap-1.5">
           {[1, 2, 3, 4, 5, 6, 7].map((day) => {
             const pressed = preferences.freeDays.includes(day);
             return (

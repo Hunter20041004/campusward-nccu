@@ -1,8 +1,8 @@
 import { offeringLine } from './offering.ts';
 import {
   candidateScheduleSummary,
+  departmentChoices,
   NCCU_PERIODS,
-  offeringDepartments,
   parseTargetGroup,
   searchCourses,
   toScheduleCourse,
@@ -54,6 +54,12 @@ export interface SearchPreferences {
   noEarly?: boolean;
 }
 
+/** 改偏好：和「條件」裡的同一份設定（App 存在方案的偏好裡）。 */
+export type PreferenceChange = { freeDays?: number[]; noEarly?: boolean };
+
+// 手機頂列加迷你週條約 140px：捲到結果時把結果頂端停在它下面。
+const PHONE_TOP_BAR = 140;
+
 type SlotScope = 'ge' | 'department' | 'all';
 const SLOT_SCOPES: readonly { id: SlotScope; label: string }[] = [
   { id: 'ge', label: '通識' },
@@ -81,6 +87,8 @@ export interface SearchPanelProps {
   slot?: SearchSlot | null;
   /** 偏好的空堂日與不要早八：自動套用，結果上方寫藏了幾門，可以一鍵顯示全部。 */
   preferences?: SearchPreferences;
+  /** 有給才在多條件搜尋裡放「不要早八」和空堂日（改的是同一份偏好，條件那邊也會跟著變）。 */
+  onPreferences?: (change: PreferenceChange) => void;
   /** 學生系級的系所（例「資訊」）：空堂找課的「本系」。 */
   identityDepartment?: string;
   /** 畢業缺口還缺的通識類別：排在前面。 */
@@ -133,7 +141,7 @@ export function groupCoursesByTitle(
 
 const CODE_QUERY = /^\d{5,9}$/;
 
-export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, identityDepartment, priorityCategories }: SearchPanelProps) {
+export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, onPreferences, identityDepartment, priorityCategories }: SearchPanelProps) {
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [dayparts, setDayparts] = useState<string[]>([]);
   const [within, setWithin] = useState<SearchSlot | null>(null);
@@ -154,8 +162,12 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     if (open) setFiltersUsed(true);
   };
   const listRef = useRef<HTMLUListElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const chosenRef = useRef<HTMLDivElement>(null);
   // 手機上是整頁在捲：收起篩選區時把結果留在原本的位置，不會整片往上跳。
   const anchor = useRef<number | null>(null);
+  // 手機按「看 N 門結果」：收起篩選區後捲到結果。
+  const jumpToResults = useRef(false);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -218,15 +230,14 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     () => [...new Set(courses.map(({ official }) => official.generalEducation).filter(Boolean))].sort(),
     [courses],
   );
-  const departments = useMemo(
-    () => offeringDepartments(courses).sort((first, second) => first.label.localeCompare(second.label, 'zh-Hant-TW')),
-    [courses],
-  );
+  // 選單寫全名（查證過的才換，引擎 departmentChoices）；課卡上的「經濟系 必修」維持簡稱。
+  const departments = useMemo(() => departmentChoices(courses), [courses]);
   const departmentLabels = useMemo(() => new Map(departments.map(({ department: key, label }) => [key, label])), [departments]);
+  const departmentNames = useMemo(() => new Map(departments.map(({ department: key, name }) => [key, name])), [departments]);
   const grades = departments.find(({ department: key }) => key === department)?.grades ?? [];
   const filterCount = weekdays.length + dayparts.length + (stretch ? 1 : 0)
     + [generalEducation, department, degree, emi].filter(Boolean).length;
-  const departmentLabel = department ? `${departmentLabels.get(department) ?? department}${grade ? ` ${gradeLabel(grade)}` : ''}` : '';
+  const departmentLabel = department ? `${departmentNames.get(department) ?? department}${grade ? ` ${gradeLabel(grade)}` : ''}` : '';
   const chosen: { id: string; label: string; remove: () => void }[] = [
     ...weekdays.map((day) => ({ id: `day-${day}`, label: DAY_LABELS[day]!, remove: () => setWeekdays(weekdays.filter((value) => value !== day)) })),
     ...DAYPARTS.filter(({ id }) => dayparts.includes(id)).map(({ id, label }) => ({ id: `part-${id}`, label, remove: () => setDayparts(dayparts.filter((value) => value !== id)) })),
@@ -242,7 +253,15 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     setFiltersOpen(false);
   };
   useLayoutEffect(() => {
-    if (filtersOpen || anchor.current === null) return;
+    if (filtersOpen) return;
+    if (jumpToResults.current) {
+      jumpToResults.current = false;
+      // 收起後那一行已選條件也留在畫面上（看得到、改得到），結果緊接在下面。
+      const top = (chosenRef.current ?? resultsRef.current)?.getBoundingClientRect().top;
+      if (top !== undefined) window.scrollBy?.(0, top - PHONE_TOP_BAR);
+      return;
+    }
+    if (anchor.current === null) return;
     const before = anchor.current;
     anchor.current = null;
     const after = listRef.current?.getBoundingClientRect().top;
@@ -254,7 +273,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     const onScroll = () => {
       const list = listRef.current;
       if (!list || list.scrollHeight > list.clientHeight + 1) return;
-      if (list.getBoundingClientRect().top < 140) fold(true);
+      if (list.getBoundingClientRect().top < PHONE_TOP_BAR) fold(true);
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -264,6 +283,12 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   const freeDays = preferences?.freeDays ?? [];
   const noEarly = Boolean(preferences?.noEarly);
   const hasPreferences = freeDays.length > 0 || noEarly;
+  // 在搜尋裡改偏好：照新的偏好重新藏課（剛才按過「顯示全部」也一樣），回到第一頁。
+  const changePreference = (change: PreferenceChange) => {
+    onPreferences?.(change);
+    setIgnorePreferences(false);
+    resetPaging();
+  };
   const excluded = useMemo(() => new Set(within?.exclude ?? []), [within]);
   const { fits, clashing, allClash, results, hiddenCount, hiddenReasons, clashCount } = useMemo(() => {
     if (!filtering) return { fits: [], clashing: [], allClash: false, results: [], hiddenCount: 0, hiddenReasons: [], clashCount: 0 };
@@ -603,6 +628,26 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             <Chip pressed={emi} onClick={() => { setEmi(!emi); resetPaging(); }}>英語授課</Chip>
           </div>
         </div>
+        {onPreferences && (
+          // 偏好（和「條件」同一份）：這裡改，條件那邊也會變，之後每次找課都套用。
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="偏好">
+            <span className="text-sm font-bold">空堂日</span>
+            {WEEKDAYS.map((day) => {
+              const free = freeDays.includes(day);
+              return (
+                <Chip
+                  key={day}
+                  label={`${DAY_LABELS[day]}空下來`}
+                  pressed={free}
+                  onClick={() => changePreference({ freeDays: free ? freeDays.filter((value) => value !== day) : [...freeDays, day].sort() })}
+                >
+                  {DAY_LABELS[day]!.slice(1)}
+                </Chip>
+              );
+            })}
+            <Chip className="ml-1.5" pressed={noEarly} onClick={() => changePreference({ noEarly: !noEarly })}>不要早八</Chip>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <label className="flex items-center gap-2 text-sm font-bold">
             <span>通識類別</span>
@@ -636,7 +681,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
                 onChange={(event) => { setDepartment(event.target.value); setGrade(''); resetPaging(); }}
               >
                 <option value="">全部系所</option>
-                {departments.map(({ department: key, label }) => <option key={key} value={key}>{label}</option>)}
+                {departments.map(({ department: key, name }) => <option key={key} value={key}>{name}</option>)}
               </select>
             </label>
             {department && grades.length > 0 && (
@@ -654,11 +699,25 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             )}
           </div>
         </div>
+        {phone && filtering && results.length > 0 && (
+          // 手機：條件展開時結果被推到很下面；按這顆收起條件、直接看結果。
+          <button
+            type="button"
+            className="btn btn-primary btn-sm min-h-11 w-full"
+            onClick={() => {
+              jumpToResults.current = true;
+              setFiltersOpen(false);
+            }}
+          >
+            看 {results.length} 門結果
+          </button>
+        )}
       </fieldset>
 
       {!filtersOpen && filtersUsed && chosen.length > 0 && (
         // 整行都可以點來展開（滑鼠、觸控）；鍵盤用最後的「展開條件」。
         <div
+          ref={chosenRef}
           role="group"
           aria-label="已選條件"
           className="well flex cursor-pointer flex-wrap items-center gap-1.5 rounded-2xl px-2 py-1"
@@ -714,7 +773,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         );
       })()}
 
-      <div className={`well flex min-h-48 flex-1 flex-col overflow-hidden rounded-2xl max-md:-mx-3 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none ${results.length > 0 ? 'md:min-h-[21rem]' : ''}`}>
+      <div ref={resultsRef} className={`well flex min-h-48 flex-1 flex-col overflow-hidden rounded-2xl max-md:-mx-3 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none ${results.length > 0 ? 'md:min-h-[21rem]' : ''}`}>
         {!filtering ? (
           <p className="p-4 text-sm text-base-content/80">打課名、老師、課號或系所，例如「經濟系」。</p>
         ) : (

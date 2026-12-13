@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { rowToCourse, toScheduleCourse, type Course } from '@campusward/engine';
+import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
 import { groupCoursesByTitle, SearchPanel } from './SearchPanel.tsx';
@@ -218,6 +219,24 @@ describe('finding the right section', () => {
     expect(titles()).toEqual(['計量經濟']);
   });
 
+  // 2026-12-13 #14：開課系所選單寫全名（查證過的），值還是官方簡稱，篩選照舊。
+  test('the department menu reads full names while filtering by the same value', async () => {
+    const user = userEvent.setup();
+    panel();
+    await openFilters(user);
+    const menu = screen.getByRole('combobox', { name: '開課系所' });
+    const option = (value: string) => within(menu).getAllByRole('option').find((item) => (item as HTMLOptionElement).value === value)!;
+    expect(option('經濟')).toHaveTextContent('經濟學系');
+    expect(option('應數')).toHaveTextContent('應用數學系');
+    // 查不到全名的照原文。
+    expect(option('教務處通識教育中心')).toHaveTextContent('教務處通識教育中心');
+    await user.selectOptions(menu, '經濟學系');
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+    // 收起後的已選條件小標籤也寫全名。
+    fireEvent.scroll(screen.getByRole('list', { name: '搜尋結果' }), { target: { scrollTop: 120 } });
+    expect(within(screen.getByRole('group', { name: '已選條件' })).getByRole('button', { name: '經濟學系，取消條件' })).toBeInTheDocument();
+  });
+
   test('offers 所有通識 in the general education selector', async () => {
     const user = userEvent.setup();
     panel();
@@ -257,6 +276,76 @@ describe('finding the right section', () => {
     expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
     await user.click(screen.getByRole('button', { name: '套用偏好' }));
     expect(titles()).toEqual(['個體經濟學']);
+  });
+
+  // 2026-12-13 #8：「不要早八」和空堂日也放進多條件搜尋，和「條件」裡的是同一份設定（改這裡，條件那邊也跟著變）。
+  test('多條件搜尋 offers 不要早八 and free days bound to the same saved preferences', async () => {
+    const user = userEvent.setup();
+    const onPreferences = vi.fn();
+    panel('經濟', { preferences: { freeDays: [2], noEarly: false }, onPreferences });
+    await openFilters(user);
+    const group = screen.getByRole('group', { name: '偏好' });
+    expect(within(group).getByRole('button', { name: '週二空下來' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: /不要早八/ })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(within(group).getByRole('button', { name: /不要早八/ }));
+    expect(onPreferences).toHaveBeenLastCalledWith({ noEarly: true });
+    await user.click(within(group).getByRole('button', { name: '週四空下來' }));
+    expect(onPreferences).toHaveBeenLastCalledWith({ freeDays: [2, 4] });
+    await user.click(within(group).getByRole('button', { name: '週二空下來' }));
+    expect(onPreferences).toHaveBeenLastCalledWith({ freeDays: [] });
+  });
+
+  test('the preference toggles in search change the results the same way as 條件 does', async () => {
+    const user = userEvent.setup();
+    // 模擬 App：同一份偏好，兩邊都讀它。
+    function Harness() {
+      const [preferences, setPreferences] = useState<{ freeDays: number[]; noEarly?: boolean }>({ freeDays: [] });
+      return (
+        <SearchPanel
+          courses={sections}
+          query="經濟"
+          scheduledKeys={new Set()}
+          candidateKeys={new Set()}
+          onAdd={vi.fn()}
+          onRemove={vi.fn()}
+          onCandidate={vi.fn()}
+          preferences={preferences}
+          onPreferences={(change) => setPreferences((current) => ({ ...current, ...change }))}
+        />
+      );
+    }
+    render(<Harness />);
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+    await openFilters(user);
+    const group = screen.getByRole('group', { name: '偏好' });
+    await user.click(within(group).getByRole('button', { name: '週二空下來' }));
+    await user.click(within(group).getByRole('button', { name: /不要早八/ }));
+    expect(titles()).toEqual(['個體經濟學']);
+    expect(screen.getByText(/依偏好隱藏 2 門/)).toHaveTextContent('週二空下來、不要早八');
+  });
+
+  test('turning a preference on after 顯示全部 applies the preferences again', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [preferences, setPreferences] = useState<{ freeDays: number[]; noEarly?: boolean }>({ freeDays: [2] });
+      return (
+        <SearchPanel courses={sections} query="經濟" scheduledKeys={new Set()} candidateKeys={new Set()} onAdd={vi.fn()} onRemove={vi.fn()} onCandidate={vi.fn()}
+          preferences={preferences} onPreferences={(change) => setPreferences((current) => ({ ...current, ...change }))} />
+      );
+    }
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: '顯示全部' }));
+    expect(titles()).toEqual(['個體經濟學', '經濟學', '計量經濟']);
+    await openFilters(user);
+    await user.click(within(screen.getByRole('group', { name: '偏好' })).getByRole('button', { name: /不要早八/ }));
+    expect(titles()).toEqual(['個體經濟學']);
+  });
+
+  test('without a way to save preferences the search shows no preference toggles', async () => {
+    const user = userEvent.setup();
+    panel('經濟');
+    await openFilters(user);
+    expect(screen.queryByRole('group', { name: '偏好' })).toBeNull();
   });
 
   test('without preferences nothing is hidden and no note is shown', () => {
@@ -547,12 +636,47 @@ describe('search results on a phone', () => {
     expect(screen.getByTestId('result-count')).toHaveTextContent('2 門');
   });
 
+  // 2026-12-13 #11：手機上條件展開時第一筆結果在很下面；條件區最後一顆「看 N 門結果」收起條件並捲到結果。
+  test('with the filters open, 看 N 門結果 folds them and scrolls to the results', async () => {
+    await phone('');
+    const user = userEvent.setup();
+    const scrollBy = vi.fn();
+    const original = window.scrollBy;
+    window.scrollBy = scrollBy as unknown as typeof window.scrollBy;
+    try {
+      await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+      await user.click(within(screen.getByRole('group', { name: '星期' })).getByRole('button', { name: '週三' }));
+      const jump = screen.getByRole('button', { name: '看 60 門結果' });
+      await user.click(jump);
+      expect(screen.queryByRole('group', { name: '星期' })).toBeNull();
+      expect(screen.getByRole('group', { name: '已選條件' })).toBeInTheDocument();
+      expect(scrollBy).toHaveBeenCalled();
+    } finally {
+      window.scrollBy = original;
+    }
+  });
+
+  test('看 N 門結果 waits until there is something to show', async () => {
+    await phone('');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    expect(screen.queryByRole('button', { name: /門結果$/ })).toBeNull();
+  });
+
   test('多條件搜尋 stays one tap away, and the quick row steps aside while it is open', async () => {
     await phone('');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
     expect(screen.queryByRole('group', { name: '常用條件' })).toBeNull();
     expect(screen.getByRole('group', { name: '星期' })).toBeVisible();
+  });
+
+  test('on a computer the filters have no 看 N 門結果 button (the results sit right beside them)', async () => {
+    setup('');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+    await user.click(screen.getByRole('button', { name: '週三' }));
+    expect(screen.queryByRole('button', { name: /門結果$/ })).toBeNull();
   });
 
   test('on a computer the row is unchanged: code on the row, heart next to 加入', () => {

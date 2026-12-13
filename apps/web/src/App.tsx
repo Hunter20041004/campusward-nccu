@@ -752,6 +752,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                   slot={slot}
                   {...(planner.profile.level ? { defaultDegree: planner.profile.level } : {})}
                   preferences={planner.planner.preferences}
+                  onPreferences={(change) => applyChange([{ type: 'setPreference', ...change }], '已更新偏好')}
                   {...(identityClass ? { identityDepartment: identityClass.department } : {})}
                   {...(gapCategories.length ? { priorityCategories: gapCategories } : {})}
                   {...(passedAs ? { passedAs } : {})}
@@ -782,6 +783,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                   record={record}
                   onRecord={importRecord}
                   allCourses={courses}
+                  {...(tools.includes('graduation') ? { onShowRecordHelp: () => showTool('graduation') } : {})}
                 />
               </div>
               <div hidden={tool !== 'data'}>
