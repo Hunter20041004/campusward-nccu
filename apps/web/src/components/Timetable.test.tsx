@@ -119,6 +119,10 @@ describe('keyboard: the whole grid is one Tab stop', () => {
     keyboardSetup();
     expect(within(grid()).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['節次', '一', '二', '三', '四', '五']);
     expect(within(grid()).getAllByRole('rowheader').map((cell) => cell.getAttribute('data-period'))).toEqual(['1', '2', '3', '4', 'C', 'D', '5', '6', '7', '8', 'E', 'F']);
+    // 2026-12-13 #15：左邊時間軸的時刻和節次一樣用 12px（text-xs），不再用 10px。
+    const clock = within(grid()).getAllByRole('rowheader')[0]!.querySelector('.tabular')!;
+    expect(clock).toHaveTextContent('08:10');
+    expect(clock).toHaveClass('text-xs');
     // 表頭一列加上每一節一列；每一列有五天的格子。
     const rows = within(grid()).getAllByRole('row');
     expect(rows).toHaveLength(13);

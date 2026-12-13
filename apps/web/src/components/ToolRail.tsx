@@ -89,7 +89,7 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
               className={`btn relative flex min-h-14 w-16 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1.5 ${assistant.open ? 'tab-selected text-mist-ink' : 'text-base-content/80'}`}
             >
               <Xiaoshan size={28} role="orb" seed={2} />
-              <span className="text-[11px] leading-none font-bold">小山</span>
+              <span className="text-xs leading-none font-bold">小山</span>
               {showDot && (
                 <span data-nudge-dot aria-hidden="true" className="absolute top-1.5 right-1.5 size-2.5 rounded-full border-2 border-base-100 bg-coral-ink" />
               )}
@@ -125,10 +125,10 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
                 className={`btn relative flex min-h-14 w-16 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1.5 ${active ? 'tab-selected text-mist-ink' : 'text-base-content/75'}`}
               >
                 {icon}
-                <span className="text-[11px] leading-none font-medium">{shortLabel}</span>
+                <span className="text-xs leading-none font-medium">{shortLabel}</span>
               </button>
                 {badge > 0 && (
-                  <span aria-hidden="true" className="tabular pointer-events-none absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-bold text-primary-content">
+                  <span aria-hidden="true" className="tabular pointer-events-none absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs leading-none font-bold text-primary-content">
                     {badge > 99 ? '99+' : badge}
                   </span>
                 )}

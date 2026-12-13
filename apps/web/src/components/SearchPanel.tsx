@@ -413,7 +413,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               onClick={() => setExpanded(open ? null : key)}
               className="flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1 text-left"
             >
-              <h3 className={`break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
+              <h3 className={`break-words text-base font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
               <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-snug text-base-content/75">
                 {scheduled && <span className="font-bold text-mist-ink">已在課表</span>}
                 <span className="tabular">{[course.teacher || '教師未定', candidateScheduleSummary(toScheduleCourse(course), DAY_LABELS), formatCredits(course.credits)].filter(Boolean).join('・')}</span>
@@ -431,11 +431,12 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             ) : (
               <button
                 type="button"
-                className={`btn btn-circle size-11 min-h-11 shrink-0 ${clashing ? '' : 'btn-primary'}`}
+                // 一般凸起圓鈕（2026-12-13）；衝堂的不換主色，＋號用珊瑚色。
+                className={`btn btn-circle size-11 min-h-11 shrink-0 ${clashing ? '' : 'btn-add'}`}
                 data-schedule-action aria-label={`加入課表：${course.title}`}
                 onClick={() => changeSchedule(course, false)}
               >
-                <Plus className="size-5" aria-hidden="true" />
+                <Plus className={`size-5 ${clashing ? 'text-coral-ink' : ''}`} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -491,7 +492,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               onClick={() => setExpanded(open ? null : key)}
               className="flex min-h-11 min-w-0 flex-1 items-center text-left"
             >
-              <h3 title={course.title} className={`line-clamp-2 break-words text-[0.9375rem] font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
+              <h3 title={course.title} className={`line-clamp-2 break-words text-base font-bold leading-snug ${clashing ? 'text-base-content/75' : ''}`}>{course.title}</h3>
               <span className="sr-only">{open ? '，收起詳細資料' : '，看詳細資料'}</span>
             </button>
           </div>
@@ -517,12 +518,13 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             ) : (
               <button
                 type="button"
-                className={`btn btn-sm min-h-11 gap-1 px-3 ${clashing ? '' : 'btn-primary'}`}
+                // 一般凸起按鈕，滑過或鍵盤聚焦才換主色（2026-12-13）；衝堂的不換主色，＋號用珊瑚色。
+                className={`btn btn-sm min-h-11 gap-1 px-3 ${clashing ? '' : 'btn-add'}`}
                 data-schedule-action aria-label={`加入課表：${course.title}`}
                 title={clashing ? `會與${quoteTitles(clashes)}衝堂` : undefined}
                 onClick={() => changeSchedule(course, false)}
               >
-                <Plus className="size-4" aria-hidden="true" />
+                <Plus className={`size-4 ${clashing ? 'text-coral-ink' : ''}`} aria-hidden="true" />
                 加入
               </button>
             )}

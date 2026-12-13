@@ -676,10 +676,10 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                     <span className="min-w-0">
                       {/* 還沒設系級時不寫「未設系級」（沒有資訊量，卻是畫面上最大的字），直接叫這一行的用途。 */}
                       {identityLabel === '未設系級' ? (
-                        <span className="flex items-center gap-1 text-[1.0625rem] leading-tight font-bold"><span>排課工具</span><ChevronDown className="size-4 shrink-0 text-base-content/60" aria-hidden="true" /></span>
+                        <span className="flex items-center gap-1 text-lg leading-tight font-bold"><span>排課工具</span><ChevronDown className="size-4 shrink-0 text-base-content/60" aria-hidden="true" /></span>
                       ) : (
                         // 名稱先念看得到的系級，再講這一行的用途（易用性審查 #25）；系級太長就截斷，不把右邊的「行程／方格」擠成兩行（#6b）。
-                        <span className="flex min-w-0 items-center gap-1 text-[1.0625rem] leading-tight font-bold">
+                        <span className="flex min-w-0 items-center gap-1 text-lg leading-tight font-bold">
                           <span className="truncate">{identityLabel}</span><span className="sr-only">，排課工具：</span>
                           <ChevronDown className="size-4 shrink-0 text-base-content/60" aria-hidden="true" />
                         </span>

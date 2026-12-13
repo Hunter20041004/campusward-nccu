@@ -50,3 +50,11 @@ test('an empty timetable says so', () => {
   render(<WeekStrip entries={[]} conflicts={[]} newKeys={new Set()} onOpen={vi.fn()} />);
   expect(screen.getByRole('button', { name: /看完整課表/ })).toHaveAccessibleName(expect.stringContaining('還沒有排課'));
 });
+
+// 2026-12-13 #15：週條上的星期字用 12px（text-xs），不再用 11px。
+test('day letters use the 12px label size', () => {
+  render(<WeekStrip entries={[law]} conflicts={[]} newKeys={new Set()} onOpen={vi.fn()} />);
+  const monday = document.querySelector('[data-strip-day="1"] > span')!;
+  expect(monday).toHaveTextContent('一');
+  expect(monday).toHaveClass('text-xs');
+});
