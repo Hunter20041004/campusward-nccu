@@ -44,15 +44,18 @@ export function PlanDiffLine({ plans, activePlanId, catalog }: Pick<PlanBarProps
   const { onlyInFirst, onlyInSecond, firstCredits, secondCredits } = comparePlans(main, active, catalog);
   const same = onlyInFirst.length === 0 && onlyInSecond.length === 0;
   return (
-    <p data-plan-diff="" className="truncate text-xs text-base-content/80">
-      和「{main.name}」比：
-      {same ? '課都一樣' : (
-        <>
-          {onlyInSecond.length > 0 && <><span aria-hidden="true" className="font-bold text-mist-ink">+</span><span className="sr-only">多了</span>{titleList(onlyInSecond, catalog)}，</>}
-          {onlyInFirst.length > 0 && <><span aria-hidden="true" className="font-bold text-coral-ink">−</span><span className="sr-only">少了</span>{titleList(onlyInFirst, catalog)}，</>}
-          <span className="tabular">{firstCredits}→{secondCredits} 學分</span>
-        </>
-      )}
+    // 一行放不下時只截斷課名，學分的變化放在截斷範圍外、不縮小，手機 375px 也一定看得到。
+    <p data-plan-diff="" className="flex min-w-0 text-xs text-base-content/80">
+      <span className="min-w-0 truncate">
+        和「{main.name}」比：
+        {same ? '課都一樣' : (
+          <>
+            {onlyInSecond.length > 0 && <><span aria-hidden="true" className="font-bold text-mist-ink">+</span><span className="sr-only">多了</span>{titleList(onlyInSecond, catalog)}，</>}
+            {onlyInFirst.length > 0 && <><span aria-hidden="true" className="font-bold text-coral-ink">−</span><span className="sr-only">少了</span>{titleList(onlyInFirst, catalog)}，</>}
+          </>
+        )}
+      </span>
+      {!same && <span className="tabular shrink-0 whitespace-nowrap">{firstCredits}→{secondCredits} 學分</span>}
     </p>
   );
 }

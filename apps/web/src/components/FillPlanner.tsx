@@ -28,6 +28,8 @@ export interface FillPlannerProps {
   panelHost?: HTMLElement | null;
   /** 打開或收起時通知外層（桌機：小山佔著右欄時先讓位）。 */
   onOpenChange?: (open: boolean) => void;
+  /** 桌機：右欄暫時被小山佔住、面板看不到。按鈕不標成打開，再按一次是把面板叫回來（不是收起），選到一半的內容保留。 */
+  panelHidden?: boolean;
 }
 
 const SOURCE_LABELS: Record<FillSource, string> = { required: '本班必修', candidate: '候選', department: '本系選修', general: '通識' };
@@ -45,7 +47,7 @@ export function targetOptions(credits: number, limits: { minimum: number; maximu
  * 「幫我排滿」（2026-11-01 易用性審查第 5 名，使用者核可）：選目標學分，本機排出 2–3 份完整方案並排比較；
  * 偏好（空堂日、不要早八）、本班必修、候選都沿用，不用金鑰、不送任何資料出去。
  */
-export function FillPlanner({ context, className, candidateKeys, credits, limits, catalog, onApply, panelHost, onOpenChange }: FillPlannerProps) {
+export function FillPlanner({ context, className, candidateKeys, credits, limits, catalog, onApply, panelHost, onOpenChange, panelHidden = false }: FillPlannerProps) {
   const [open, setOpenState] = useState(false);
   const setOpen = (next: boolean) => {
     setOpenState(next);
@@ -87,6 +89,14 @@ export function FillPlanner({ context, className, candidateKeys, credits, limits
     else if (returnFocus.current) trigger.current?.focus();
     returnFocus.current = false;
   }, [open]);
+  // 面板被蓋住時按了按鈕：外層讓出右欄、面板重新露出來後，焦點移到標題。
+  const reshow = useRef(false);
+  useEffect(() => {
+    if (panelHidden || !reshow.current) return;
+    reshow.current = false;
+    title.current?.focus();
+  }, [panelHidden]);
+  const shown = open && !panelHidden;
   const close = () => {
     returnFocus.current = true;
     setOpen(false);
@@ -100,10 +110,16 @@ export function FillPlanner({ context, className, candidateKeys, credits, limits
       ref={trigger}
       type="button"
       title="選想修幾學分，幫你排 2–3 份課表來比"
-      aria-expanded={open}
-      {...(open ? { 'aria-controls': 'fill-panel' } : {})}
-      className={`btn btn-sm min-h-11 shrink-0 gap-1 px-2.5 text-xs ${open ? 'tab-selected text-mist-ink' : ''}`}
-      onClick={() => (open ? close() : setOpen(true))}
+      aria-expanded={shown}
+      {...(shown ? { 'aria-controls': 'fill-panel' } : {})}
+      className={`btn btn-sm min-h-11 shrink-0 gap-1 px-2.5 text-xs ${shown ? 'tab-selected text-mist-ink' : ''}`}
+      onClick={() => {
+        if (shown) close();
+        else {
+          if (open) reshow.current = true;
+          setOpen(true);
+        }
+      }}
     >
       <WandSparkles className="size-3.5 text-mist-ink" aria-hidden="true" />幫我排滿
     </button>

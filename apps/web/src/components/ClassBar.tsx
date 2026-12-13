@@ -67,6 +67,10 @@ export function ClassBar(props: ClassBarProps) {
     setSettingsOpen(false);
     trigger.current?.focus();
   }, [props.entries]);
+  // 面板不管怎麼收起來（Escape、點外面、按系級鈕），都忘掉這次「全部排入」：之後別處改課表不會把焦點搶回系級鈕。
+  useEffect(() => {
+    if (!settingsOpen) closeAfterAdd.current = null;
+  }, [settingsOpen]);
   useEffect(() => {
     if (!props.compact) return;
     const outside = (event: PointerEvent) => {

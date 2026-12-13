@@ -58,6 +58,8 @@ export interface TimetableProps {
   focus?: { key: string; nonce: number } | null;
   /** 桌機：課程面板放到這個元素裡（右欄）。點課或換班時課表不動，看得到換班的結果；沒給就接在課表下面。手機一律是底部小卡。 */
   detailsHost?: HTMLElement | null;
+  /** 桌機：右欄暫時被別的東西佔住（小山開著），面板看不到。這時課不顯示成選著，再點一次是把面板叫回來（onSelect 會再收到這門課），不是取消。 */
+  detailsHidden?: boolean;
 }
 
 const DAY_CHARS = ['', '一', '二', '三', '四', '五', '六', '日'];
@@ -150,6 +152,7 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   focusTitle?: boolean;
   /** 桌機放在右欄：捲動只發生在右欄，課表不會被捲走。 */
   docked?: boolean;
+  /** 「關閉操作」或 Escape。 */
   onClose: () => void;
 } & Pick<TimetableProps, 'onToggleLock' | 'onStatus' | 'onAttendance' | 'onRemove'>) {
   const { course, item } = entry;
@@ -192,6 +195,12 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
       {item.attendance === 'async' ? '改為同步上課' : '改為非同步上課'}
     </button>
   );
+  // Escape 關掉面板（焦點由外層送回那門課）；輸入法選字中的 Escape 不算。
+  const closeOnEscape = (event: React.KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+    event.stopPropagation();
+    onClose();
+  };
   const lockedNote = <span className="text-sm text-base-content/80">已鎖定，解鎖後才能移出或換班</span>;
   const swap = !item.locked && sections && onSwap && <SwapSections entry={entry} sections={sections} onSwap={onSwap} detailsOf={(key) => courseOf?.(key)} compact={phone} />;
   const more = details && <CourseDetails course={details} id={`timetable-details-${course.key}`} withBasics {...(phone ? { omit: ['教師', '時間', '教室'] } : {})} />;
@@ -208,6 +217,7 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
           role="group"
           aria-label={`${course.title} 的操作`}
           data-sheet="course"
+          onKeyDown={closeOnEscape}
           className="sheet-up fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 max-h-[70dvh] space-y-3 overflow-y-auto rounded-t-3xl bg-base-100 px-4 pb-6 pt-2 shadow-[0_-8px_24px_rgb(0_0_0/0.18)]"
         >
           <div>
@@ -243,7 +253,7 @@ function CourseActions({ entry, details, sections, onSwap, courseOf, focusTitle 
   }
 
   return (
-    <div ref={ref} role="group" aria-label={`${course.title} 的操作`} className={`raised ${docked ? 'mb-4' : 'mt-3'} scroll-mt-24 scroll-mb-44 space-y-3 rounded-2xl px-4 py-3 max-md:mx-3 md:scroll-mb-6`}>
+    <div ref={ref} role="group" aria-label={`${course.title} 的操作`} onKeyDown={closeOnEscape} className={`raised ${docked ? 'mb-4' : 'mt-3'} scroll-mt-24 scroll-mb-44 space-y-3 rounded-2xl px-4 py-3 max-md:mx-3 md:scroll-mb-6`}>
       {heading}
       <div className="flex flex-wrap items-center gap-2">
         {lock}
@@ -375,22 +385,45 @@ export function Timetable(props: TimetableProps) {
   const [selected, setSelectedState] = useState<string | null>(null);
   const [swappedTo, setSwappedTo] = useState<string | null>(null);
   const phone = usePhone();
-  const { onSelect } = props;
+  // 外層的 onSelect 可能每次換一個新函式（例：跨過手機與桌機的寬度）；用 ref 拿最新的，下面的 effect 才不會因此重跑、把關掉的面板又打開。
+  const onSelectRef = useRef(props.onSelect);
+  useEffect(() => {
+    onSelectRef.current = props.onSelect;
+  });
+  // 用鍵盤（或報讀器）打開面板時：焦點移到面板標題；關掉時回到打開它的那門課。
+  const [focusOnOpen, setFocusOnOpen] = useState<string | null>(null);
+  const opener = useRef<{ element: HTMLElement; keyboard: boolean } | null>(null);
   const setSelected = (key: string | null) => {
     setSelectedState(key);
-    onSelect?.(key);
+    if (key === null) setFocusOnOpen(null);
+    onSelectRef.current?.(key);
+  };
+  /** 點課卡、行程或「沒有固定時間」的課。detail 為 0 表示不是滑鼠點的（Enter、空白鍵或報讀器）。 */
+  const openFrom = (key: string, event: React.MouseEvent<HTMLElement>) => {
+    const keyboard = event.detail === 0;
+    opener.current = { element: event.currentTarget, keyboard };
+    setFocusOnOpen(keyboard ? key : null);
+    setSelected(key);
+  };
+  const closePanel = () => {
+    setSelected(null);
+    const from = opener.current;
+    opener.current = null;
+    if (from?.element.isConnected) from.element.focus(from.keyboard ? undefined : { preventScroll: true });
   };
   const focus = props.focus;
   useEffect(() => {
     if (!focus) return;
     setSelectedState(focus.key);
-    onSelect?.(focus.key);
-  }, [focus, onSelect]);
+    onSelectRef.current?.(focus.key);
+  }, [focus]);
   // 面板關掉（例如課被移出、換班）時也告訴外層。
   const selectedEntry = entries.find(({ course }) => course.key === selected);
   useEffect(() => {
-    if (selected && !selectedEntry) onSelect?.(null);
-  }, [onSelect, selected, selectedEntry]);
+    if (selected && !selectedEntry) onSelectRef.current?.(null);
+  }, [selected, selectedEntry]);
+  // 右欄被佔住時，面板看不到：課不顯示成選著。
+  const shownSelected = !phone && props.detailsHost && props.detailsHidden ? null : selected;
   const [chosenMode, setMobileMode] = useState<'agenda' | 'grid'>('agenda');
   // 沒有課時：手機的行程會列出每天的空檔和「找課」，所以照樣用行程（加了第一門課後畫面不會自己換一種）；
   // 沒有空檔找課的地方（或桌機）行程是空的，才直接顯示方格。
@@ -442,6 +475,13 @@ export function Timetable(props: TimetableProps) {
     }
     return map;
   }, [blocks, days]);
+  // 被前面幾節開始的課蓋住、這一節自己又沒有課開始的格子：不算一格（報讀器不會讀到空格），由上面那一格用 aria-rowspan 跨過來。
+  const continued = (row: number, column: number) => !blocksAt.has(`${row}-${column}`) && (targets[row]?.[column] ?? []).some((id) => id !== cellId(row, column));
+  const rowSpanAt = (row: number, column: number) => {
+    let span = 1;
+    while (row + span < periods.length && continued(row + span, column)) span += 1;
+    return span;
+  };
   const gridRef = useRef<HTMLDivElement>(null);
   const navElements = useRef(new Map<string, HTMLElement>());
   const navRef = (id: string) => (element: HTMLElement | null) => {
@@ -519,16 +559,16 @@ export function Timetable(props: TimetableProps) {
             >
               {/* 表頭一列、每一節一列（role="row" 用 display: contents，不影響方格排版）。 */}
               <div role="row" className="contents">
-                <div role="columnheader" style={{ gridColumnStart: 1, gridRowStart: 1 }}><span className="sr-only">節次</span></div>
+                <div role="columnheader" aria-colindex={1} style={{ gridColumnStart: 1, gridRowStart: 1 }}><span className="sr-only">節次</span></div>
                 {days.map((day, index) => (
-                  <div key={day} role="columnheader" data-day-header className="py-0.5 text-center text-xs font-medium" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
+                  <div key={day} role="columnheader" aria-colindex={index + 2} data-day-header className="py-0.5 text-center text-xs font-medium" style={{ gridColumnStart: index + 2, gridRowStart: 1 }}>{DAY_CHARS[day]}</div>
                 ))}
               </div>
               {periods.map((code, row) => {
                 const period = NCCU_PERIODS[indexOf(code)]!;
                 return (
                   <div key={code} role="row" className="contents">
-                    <div role="rowheader" data-period={code} className="flex flex-col items-center justify-center border-t border-base-300 text-xs" style={{ gridColumnStart: 1, gridRowStart: row + 2 }}>
+                    <div role="rowheader" aria-colindex={1} data-period={code} className="flex flex-col items-center justify-center border-t border-base-300 text-xs" style={{ gridColumnStart: 1, gridRowStart: row + 2 }}>
                       <span className="font-semibold leading-tight">{code}</span>
                       <span className="tabular text-[0.625rem] leading-tight text-base-content/70">{formatClock(period.start)}</span>
                     </div>
@@ -536,8 +576,10 @@ export function Timetable(props: TimetableProps) {
                       const covered = (targets[row]?.[column] ?? []).some((id) => id !== cellId(row, column));
                       const cellStyle = { gridColumnStart: column + 2, gridRowStart: row + 2 };
                       const id = cellId(row, column);
+                      if (continued(row, column)) return <div key={day} aria-hidden="true" className="border-t border-base-300 bg-base-200/40" style={cellStyle} />;
+                      const rowSpan = rowSpanAt(row, column);
                       return (
-                        <div key={day} role="gridcell" className="contents">
+                        <div key={day} role="gridcell" aria-colindex={column + 2} {...(rowSpan > 1 ? { 'aria-rowspan': rowSpan } : {})} className="contents">
                           {/* 空格可以點：把那一天、那一節帶進搜課。整張課表只有一個 Tab 停留點，方向鍵在格子間移動（roving tabindex）。 */}
                           {props.onFindSlot && !covered ? (
                             <button
@@ -557,7 +599,7 @@ export function Timetable(props: TimetableProps) {
                           {(blocksAt.get(`${row}-${column}`) ?? []).map((block) => {
                             const { course, item } = block.entry;
                             const isConflict = conflicted.has(course.key);
-                            const isSelected = selected === course.key;
+                            const isSelected = shownSelected === course.key;
                             const blockKey = blockId(block);
                             return (
                               <button
@@ -569,7 +611,7 @@ export function Timetable(props: TimetableProps) {
                                 data-conflict={isConflict ? 'true' : undefined}
                                 title={course.title}
                                 onFocus={() => focusedAt({ row, col: column, id: blockKey })}
-                                onClick={() => setSelected(isSelected ? null : course.key)}
+                                onClick={(event) => (isSelected ? setSelected(null) : openFrom(course.key, event))}
                                 className={`relative z-10 m-0.5 flex flex-col items-start overflow-hidden rounded-lg px-1.5 py-1 text-left text-xs leading-tight transition-shadow duration-150 max-md:px-1 ${
                                   isConflict ? 'course-conflict' : course.official?.requirementKind === '必修' ? 'course-mist' : 'course-apricot'
                                 } ${isSelected ? 'ring-2 ring-mist-ink ring-offset-1' : ''}`}
@@ -639,7 +681,7 @@ export function Timetable(props: TimetableProps) {
                         <button
                           type="button"
                           data-agenda="class"
-                          onClick={() => setSelected(agendaItem.courseKey)}
+                          onClick={(event) => openFrom(agendaItem.courseKey, event)}
                           className={`flex min-h-14 w-full items-center gap-3 rounded-xl py-2 pr-3 pl-3 text-left ${isConflict ? 'course-conflict' : 'border-l-4 border-primary bg-base-100 shadow-[0_1px_2px_rgb(0_0_0/0.08)]'}`}
                         >
                           <span className="tabular w-11 shrink-0 text-xs leading-snug text-base-content/75"><span className="block">{formatClock(agendaItem.start)}</span><span className="block">{formatClock(agendaItem.end)}</span></span>
@@ -663,7 +705,7 @@ export function Timetable(props: TimetableProps) {
               <ul aria-label="沒有固定時間" className="mt-1.5 flex flex-wrap gap-2">
                 {unscheduled.map(({ course, item }) => (
                   <li key={course.key}>
-                    <button type="button" onClick={() => setSelected(course.key)} className="raised flex min-h-11 items-center gap-2 rounded-2xl px-3 text-sm">
+                    <button type="button" onClick={(event) => openFrom(course.key, event)} className="raised flex min-h-11 items-center gap-2 rounded-2xl px-3 text-sm">
                       <span className="font-medium">{course.title}</span>
                       <span className="text-base-content/75">{item.attendance === 'async' ? '非同步' : '時間未定'}</span>
                     </button>
@@ -682,14 +724,14 @@ export function Timetable(props: TimetableProps) {
                 details={props.courseOf?.(selectedEntry.course.key)}
                 courseOf={props.courseOf}
                 sections={props.otherSections?.(selectedEntry.course.key)}
-                focusTitle={swappedTo === selectedEntry.course.key}
+                focusTitle={swappedTo === selectedEntry.course.key || focusOnOpen === selectedEntry.course.key}
                 docked={docked}
                 onSwap={props.onSwap && ((from, to) => { props.onSwap?.(from, to); setSwappedTo(to); setSelected(phone ? null : to); })}
                 onToggleLock={props.onToggleLock}
                 onStatus={props.onStatus}
                 onAttendance={props.onAttendance}
                 onRemove={(key) => { props.onRemove(key); setSelected(null); }}
-                onClose={() => setSelected(null)}
+                onClose={closePanel}
               />
             );
             return docked && props.detailsHost ? createPortal(actions, props.detailsHost) : actions;

@@ -248,6 +248,38 @@ describe('searching and adding', () => {
     expect(document.activeElement?.tagName).toBe('H3');
   });
 
+  // 審查 c：桌機選了課再打開小山，右欄被小山佔住、面板看不到；下一次點同一門課要把面板叫回來（收起小山），不能變成取消選取。
+  test('on a computer, a course opened before 小山 comes back on the next click instead of being silently deselected; so does 幫我排滿', async () => {
+    const user = userEvent.setup();
+    const rows = [officialRow({ subNum: '900001001', subNam: '統計學', teaNam: '陳合成', subTime: '一234' })];
+    render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
+    await screen.findByText('115-1');
+    await user.type(screen.getByRole('searchbox', { name: '搜課' }), '900001001');
+    await user.click(await screen.findByRole('button', { name: '加入課表：統計學' }));
+    const block = within(screen.getByRole('grid', { name: '每週課表' })).getByRole('button', { name: /統計學/ });
+    await user.click(block);
+    expect(screen.getByRole('group', { name: '統計學 的操作' })).toBeInTheDocument();
+    const rail = screen.getByRole('navigation', { name: '工具' });
+    await user.click(within(rail).getByRole('button', { name: '小山' }));
+    expect(screen.getByRole('region', { name: '小山' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '統計學 的操作' })).toBeNull();
+    expect(block).toHaveAttribute('aria-pressed', 'false');
+    await user.click(block);
+    expect(screen.queryByRole('region', { name: '小山' })).toBeNull();
+    expect(screen.getByRole('group', { name: '統計學 的操作' })).toBeInTheDocument();
+    expect(block).toHaveAttribute('aria-pressed', 'true');
+
+    const fill = screen.getByRole('button', { name: '幫我排滿' });
+    await user.click(fill);
+    expect(screen.getByRole('region', { name: '幫我排滿' })).toBeInTheDocument();
+    await user.click(within(rail).getByRole('button', { name: '小山' }));
+    expect(fill).toHaveAttribute('aria-expanded', 'false');
+    await user.click(fill);
+    expect(screen.queryByRole('region', { name: '小山' })).toBeNull();
+    expect(screen.getByRole('region', { name: '幫我排滿' })).toBeInTheDocument();
+    expect(fill).toHaveAttribute('aria-expanded', 'true');
+  });
+
   // 易用性審查第 3 名（2026-11-01）：點空格列出整段空堂裡排得進去、碰到那一節的課，預設通識，可以切「全部」。
   test('clicking an empty timetable cell lists courses that fit that free stretch and shows search', async () => {
     const user = userEvent.setup();
@@ -1340,7 +1372,8 @@ describe('on a phone, the undo toast stays out of the way of the open assistant'
     await user.click(screen.getByRole('button', { name: '另存為新備案' }));
     await user.click(within(screen.getByRole('grid', { name: '每週課表' })).getByRole('button', { name: /機率論/ }));
     await user.click(within(screen.getByRole('group', { name: '機率論 的操作' })).getByRole('button', { name: '移出課表' }));
-    expect(within(timetable).getByText(/和「主方案」比/)).toHaveTextContent('和「主方案」比：−少了機率論，6→3 學分');
+    // 學分放在截斷範圍外（審查 d），整行要用 data-plan-diff 取。
+    expect(timetable.querySelector('[data-plan-diff]')).toHaveTextContent('和「主方案」比：−少了機率論，6→3 學分');
     await user.click(within(screen.getByRole('group', { name: '方案' })).getByRole('button', { name: '主方案' }));
     expect(within(timetable).queryByText(/和「主方案」比/)).toBeNull();
   });

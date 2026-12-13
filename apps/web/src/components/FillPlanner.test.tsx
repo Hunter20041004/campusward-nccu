@@ -166,6 +166,35 @@ test('on a computer it opens beside the timetable, and its button stays to show 
   }
 });
 
+// 審查 c：桌機打開幫我排滿後再打開小山，右欄被佔住、面板看不到。按鈕不能還標成打開，再按一次要把面板叫回來（不是收起）。
+test('while its side area is covered, the button does not claim to be open and the next press brings the panel back', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onApply = vi.fn<FillPlannerProps['onApply']>(() => Promise.resolve({ status: 'applied' } as ChangeOutcome));
+    const view = (panelHidden: boolean) => <FillPlanner context={context} className={parseClassName('資訊二')} candidateKeys={[]} credits={0} limits={{ minimum: 12, maximum: 25 }} catalog={catalog} onApply={onApply} panelHost={host} onOpenChange={onOpenChange} panelHidden={panelHidden} />;
+    const { rerender } = render(view(false));
+    const trigger = screen.getByRole('button', { name: '幫我排滿' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('radio', { name: '18' }));
+    rerender(view(true));
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    onOpenChange.mockClear();
+    await user.click(trigger);
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    rerender(view(false));
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    // 選過的目標學分還在。
+    expect(screen.getByRole('radio', { name: '18' })).toBeChecked();
+    expect(screen.getByRole('heading', { name: '幫我排滿' })).toHaveFocus();
+  } finally {
+    host.remove();
+  }
+});
+
 // 2026-11-18 UI/UX 審查：排法的細節收進「怎麼排的？」，平常只講一句；收合時不放常駐長說明字。
 test('stays compact while closed and explains the rules behind 怎麼排的？ once opened', async () => {
   setup();
