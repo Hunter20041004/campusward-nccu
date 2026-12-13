@@ -7,7 +7,7 @@ import { pickDemoBatch, pickDemoClash, pickDemoCourse } from '../ai/demo.ts';
 import { AnswerText } from './AnswerText.tsx';
 import { httpSyllabusSource, type SyllabusSource } from '../qa/syllabusSource.ts';
 import { FEATURES, type Features } from '../features.ts';
-import type { Briefing } from '../ai/briefing.ts';
+import type { Briefing, LocalAsk } from '../ai/briefing.ts';
 import type { ClashFix } from './ClashFix.ts';
 import { CareerSection } from './CareerSection.tsx';
 import { useBuddyHub } from '../buddy/BuddyContext.tsx';
@@ -45,6 +45,10 @@ export interface AiPanelProps {
   visible?: boolean;
   /** 本學期學分上限（示範挑選課程時避開超修）。 */
   maximumCredits?: number;
+  /** 沒金鑰時，用固定條件就查得到的建議直接交給 App 搜尋（不用 AI、不跳金鑰設定）。 */
+  onLocalAsk?: (ask: LocalAsk) => void;
+  /** 回覆卡上正顯示「復原」的那次修改（標籤）；看不到卡片時是 null。App 用來避免底部提示條同時再放一顆復原。 */
+  onCardUndo?: (label: string | null) => void;
 }
 
 type Outcome =
@@ -64,7 +68,7 @@ const MODES: { id: Mode; label: string; Icon: typeof Sparkles }[] = [
 ];
 const DEMO_SCENARIOS = [
   { id: 'pick', label: '看示範', note: '依空堂與偏好自動排一門通識，可一鍵復原', primary: true },
-  { id: 'clash', label: '試試衝堂攔截', note: '模擬 AI 誤排衝堂課，看確定性規則當場擋下', primary: false },
+  { id: 'clash', label: '試試衝堂攔截', note: '模擬 AI 排了衝堂的課，看它照固定規則先被擋下', primary: false },
   { id: 'batch', label: '試試一次補 2 門', note: '一次排入兩門不衝堂課，體驗多門修改與復原', primary: false },
 ] as const;
 const cardAction = 'btn btn-sm min-h-11 gap-1.5';
@@ -75,7 +79,7 @@ const demoBadge = 'chip mr-1';
  * 上方一排模式（排課／問課綱／職涯／截圖），中間是對話紀錄，底部一個輸入框；
  * 年齡確認與金鑰不再擋在最上面，第一次真的要用 AI 時才在對話裡問，設定好就把剛才那句送出。
  */
-export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits }: AiPanelProps) {
+export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo }: AiPanelProps) {
   const [accepted, setAccepted] = useState(false);
   const [hasKey, setHasKey] = useState(() => client.hasKey());
   const [keyError, setKeyError] = useState('');
@@ -256,7 +260,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     finish(result, answer, [], changes, '示範：AI 已修改課表', true);
   };
 
-  // 示範 2（衝堂護欄）：模擬 AI 提出衝堂的變更，實際交給確定性規則當場擋下，課表維持原樣。
+  // 示範 2（衝堂護欄）：模擬 AI 提出衝堂的變更，實際交給固定規則先擋下，課表維持原樣。
   const demoClash = () => {
     if (busy) return;
     setMode('plan');
@@ -268,8 +272,8 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     }
     const changes: Change[] = clash.keys.map((key) => ({ type: 'addToSchedule', key }));
     const answer = clash.keys.length === 1
-      ? `（示範）模擬 AI 試著加一門與「${titleOf(clash.clashWith)}」衝堂的「${titleOf(clash.keys[0]!)}」，已被確定性規則當場攔下，課表沒有被亂改。`
-      : `（示範）模擬 AI 同時排入衝堂的「${titleOf(clash.keys[0]!)}」與「${titleOf(clash.keys[1]!)}」，已被確定性規則當場攔下，課表沒有被亂改。`;
+      ? `（示範）模擬 AI 試著加一門與「${titleOf(clash.clashWith)}」衝堂的「${titleOf(clash.keys[0]!)}」，已照固定規則先擋下，課表沒有被亂改。`
+      : `（示範）模擬 AI 同時排入衝堂的「${titleOf(clash.keys[0]!)}」與「${titleOf(clash.keys[1]!)}」，已照固定規則先擋下，課表沒有被亂改。`;
     finish(onApply(changes, '示範：衝堂攔截'), answer, [], changes, '示範：衝堂攔截', true);
   };
 
@@ -301,6 +305,14 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     markUndone((message) => message.id === id);
     onUndo?.();
   };
+  // 回覆卡上看得到「復原」時告訴 App（2026-12-13 UX 審查 #24：桌機底部提示條不要同時再放一顆）。
+  const cardUndo = visible && mode === 'plan' && onUndo && lastApplied?.from === 'buddy' && lastApplied.outcome.kind === 'applied' && !lastApplied.undone && undoLabel === lastApplied.outcome.label
+    ? lastApplied.outcome.label
+    : null;
+  const reportCardUndo = useRef(onCardUndo);
+  reportCardUndo.current = onCardUndo;
+  useEffect(() => { reportCardUndo.current?.(cardUndo); }, [cardUndo]);
+  useEffect(() => () => reportCardUndo.current?.(null), []);
   // 從底部提示復原時，把最新一則已套用、標籤相同的回覆標成已復原。
   useEffect(() => {
     if (!undone) return;
@@ -452,6 +464,12 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   };
 
   const demoHandlers = { pick: demo, clash: demoClash, batch: demoBatch } as const;
+  // 沒金鑰（2026-12-13 UX 審查 #9）：固定條件查得到的建議直接搜尋；要 AI 的建議放到示範後面，寫明要金鑰。有金鑰時照舊全部帶進輸入框。
+  const localFirst = !hasKey && Boolean(onLocalAsk);
+  const suggestions = briefing?.suggestions ?? [];
+  const quickAsks = localFirst ? suggestions.filter(({ local }) => local) : suggestions;
+  const keyAsks = localFirst && features.orb ? suggestions.filter(({ local }) => !local) : [];
+  const fillComposer = (text: string) => { setRequest(text); composer.current?.focus(); };
   const needsAi = mode === 'career' || mode === 'screenshot';
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5 text-sm">
@@ -493,18 +511,21 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                     </button>
                   </div>
                 )}
-                <div className="mt-2.5 flex flex-wrap gap-1.5 pl-10" role="group" aria-label="可以這樣問">
-                  {briefing.suggestions.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      className="btn btn-sm min-h-11 text-xs"
-                      onClick={() => { setRequest(suggestion); composer.current?.focus(); }}
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
+                {quickAsks.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 pl-10" role="group" aria-label="可以這樣問">
+                    {quickAsks.map(({ text, local }) => (
+                      <button
+                        key={text}
+                        type="button"
+                        className="btn btn-sm min-h-11 text-xs"
+                        disabled={localFirst && !ready}
+                        onClick={() => { if (localFirst && local) onLocalAsk?.(local); else fillComposer(text); }}
+                      >
+                        {localFirst && local ? local.label : text}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {features.demo && !hasKey && (
@@ -512,7 +533,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                 <div role="group" aria-label="免金鑰示範" className="raised space-y-1.5 rounded-2xl px-3 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                     <p className="text-xs font-bold text-mist-ink">免金鑰直接體驗</p>
-                    <span className="text-xs text-base-content/70">本機確定性示範・可一鍵復原</span>
+                    <span className="text-xs text-base-content/70">示範（不用金鑰、不連網）・可一鍵復原</span>
                   </div>
                   <ul className="space-y-2">
                     {DEMO_SCENARIOS.map(({ id, label, note, primary }) => (
@@ -546,6 +567,14 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                   ))}
                 </div>
               )
+            )}
+            {keyAsks.length > 0 && (
+              <div role="group" aria-label="設定金鑰後可以問" className="flex flex-wrap items-center gap-1.5 px-1">
+                <span className="mr-1 inline-flex items-center gap-1 text-xs text-base-content/75"><KeyRound className="size-3.5" aria-hidden="true" />設定金鑰後可以問：</span>
+                {keyAsks.map(({ text }) => (
+                  <button key={text} type="button" className="btn btn-sm min-h-11 text-xs" onClick={() => fillComposer(text)}>{text}</button>
+                ))}
+              </div>
             )}
             <div className="space-y-3">{messages.map(bubble)}</div>
             {busy && (

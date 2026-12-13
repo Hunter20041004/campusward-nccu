@@ -316,14 +316,10 @@ for (const viewport of ['desktop', 'mobile'] as const) {
       expect(stored).not.toContain(FAKE_KEY);
       expect(consoleText.join('\n')).not.toContain(FAKE_KEY);
 
-      if (viewport === 'mobile') {
-        // 手機上對話開著時不另外跳提示條（會壓在輸入框上）：回覆卡上就有「復原」。
-        await expect(page.getByRole('status', { name: '最近的修改' }).getByRole('button', { name: '復原' })).toHaveCount(0);
-        await page.getByRole('region', { name: '小山', exact: true }).getByRole('button', { name: '復原' }).click();
-        await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表' }).click();
-      } else {
-        await page.getByRole('status', { name: '最近的修改' }).getByRole('button', { name: '復原' }).click();
-      }
+      // 對話開著時不另外跳提示條：回覆卡上就有「復原」（手機會壓在輸入框上；桌機是同一次修改不放兩顆，2026-12-13 UX 審查 #24）。
+      await expect(page.getByRole('status', { name: '最近的修改' }).getByRole('button', { name: '復原' })).toHaveCount(0);
+      await page.getByRole('region', { name: '小山', exact: true }).getByRole('button', { name: '復原' }).click();
+      if (viewport === 'mobile') await page.getByRole('navigation', { name: '主要分頁' }).getByRole('button', { name: '課表' }).click();
       await expect(page.getByText(/還沒有排任何課/)).toBeVisible();
     });
 
@@ -342,8 +338,8 @@ for (const viewport of ['desktop', 'mobile'] as const) {
       const panel = page.getByRole('region', { name: '小山', exact: true });
       await expect(panel.getByText(/已幫你加入 1 門課/)).toBeVisible();
       const toast = page.getByRole('status', { name: '最近的修改' });
-      // 桌機：提示條 15 秒後收起。手機：對話開著時本來就不跳提示條。
-      if (viewport === 'desktop') await expect(toast.getByRole('button', { name: '復原' })).toBeVisible();
+      // 對話開著時不跳提示條（手機會壓在輸入框上；桌機回覆卡已有復原，不放兩顆）。
+      await expect(toast.getByRole('button', { name: '復原' })).toHaveCount(0);
 
       await page.clock.fastForward(60_000);
       await expect(toast.getByRole('button', { name: '復原' })).toHaveCount(0);

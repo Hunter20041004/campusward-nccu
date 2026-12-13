@@ -622,6 +622,22 @@ describe('timetable course panel and the conflict nudge', () => {
     expect(screen.queryByRole('button', { name: nudgeText })).toBeNull();
   });
 
+  // 2026-12-13 UX 審查 #15a：泡泡排進右欄底部的版面，不再浮在右欄標題與搜課框上。
+  test('on a desktop the nudge sits at the bottom of the right column instead of floating over its heading', async () => {
+    fakeClock();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} guide={false} />);
+    await addClash(user);
+    await waitOutToast();
+    const bubble = screen.getByRole('button', { name: nudgeText });
+    expect(bubble.closest('nav')).toBeNull();
+    const column = bubble.closest('section[aria-labelledby="tool-title"]');
+    expect(column).not.toBeNull();
+    // 排在右欄內容後面（版面裡），不是疊在標題上。
+    expect(column!.querySelector('#tool-title')!.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bubble.closest('[role="status"]')!.className).not.toMatch(/\b(absolute|fixed)\b/);
+  });
+
   test('a dismissed nudge stays dismissed after a reload until the clashes change, and clearing local data forgets it', async () => {
     fakeClock();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -1067,10 +1083,15 @@ describe('undo after an AI change', () => {
 
   test('the toast leaves after 15 seconds, but the reply card can still undo', async () => {
     const user = await start([add('900001001', '加了統計學。')]);
+    // 2026-12-13 UX 審查 #24：小山開著時復原在回覆卡上，提示條不重複放；關掉小山才出現。
+    expect(within(panel()).getByRole('button', { name: '復原' })).toBeInTheDocument();
+    expect(within(toast()).queryByRole('button', { name: '復原' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '關閉小山' }));
     expect(within(toast()).getByRole('button', { name: '復原' })).toBeInTheDocument();
     await act(async () => { vi.advanceTimersByTime(60_000); });
     expect(within(toast()).queryByRole('button', { name: '復原' })).toBeNull();
     expect(shown(screen.getAllByText(/共/))).toHaveTextContent('共 3 學分');
+    await user.click(screen.getByRole('button', { name: '小山' }));
     await user.click(within(panel()).getByRole('button', { name: '復原' }));
     expect(shown(screen.getAllByText(/共/))).toHaveTextContent('共 0 學分');
     expect(within(panel()).getByText('已復原這次修改。')).toBeInTheDocument();
@@ -1078,9 +1099,14 @@ describe('undo after an AI change', () => {
 
   test('a second AI change shows its own toast for a full 15 seconds', async () => {
     const user = await start([add('900001001', '加了統計學。'), add('900002001', '加了會計學。')]);
+    // 小山開著時提示條讓給回覆卡（#24）：關掉小山看提示條，再打開做第二次修改。
+    await user.click(screen.getByRole('button', { name: '關閉小山' }));
+    expect(within(toast()).getByRole('button', { name: '復原' })).toBeInTheDocument();
     await act(async () => { vi.advanceTimersByTime(10_000); });
+    await user.click(screen.getByRole('button', { name: '小山' }));
     await askAi(user, '再加會計學');
     await screen.findByText('加了會計學。');
+    await user.click(screen.getByRole('button', { name: '關閉小山' }));
     await act(async () => { vi.advanceTimersByTime(10_000); });
     expect(within(toast()).getByRole('button', { name: '復原' })).toBeInTheDocument();
     await act(async () => { vi.advanceTimersByTime(6_000); });
@@ -1293,5 +1319,44 @@ describe('demo safety and graduation sample isolation', () => {
     await user.click(screen.getByRole('button', { name: '小山' }));
     await user.click(within(screen.getByRole('region', { name: '小山' })).getByRole('button', { name: '看示範' }));
     expect(await screen.findByText(/我幫你加了「一學分通識」/)).toBeInTheDocument();
+  });
+});
+
+// 2026-12-13 UX 審查：小山面板沒金鑰也完整可用、同一次修改只放一顆「復原」。
+describe('小山 without a key and its undo', () => {
+  const rows = [
+    officialRow({ subNum: '900001001', subNam: '統計學', subTime: '一234' }),
+    officialRow({ subNum: '900002001', subNam: '週三下午通識', subTime: '三D5', lmtKind: '人文通識' }),
+    officialRow({ subNum: '900003001', subNam: '週三早上通識', subTime: '三12', lmtKind: '人文通識' }),
+    officialRow({ subNum: '900004001', subNam: '週三下午專業課', subTime: '三D' }),
+  ];
+  const noKey = () => ({ hasKey: () => false, setKey: vi.fn(), removeKey: vi.fn(), generate: vi.fn() });
+
+  test('#9 a suggestion a plain search can answer runs the search, without the key setup or the AI', async () => {
+    const user = userEvent.setup();
+    const ai = noKey();
+    render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} ai={ai} guide={false} />);
+    await screen.findByText('115-1');
+    await user.click(screen.getByRole('button', { name: '小山' }));
+    const panel = screen.getByRole('region', { name: '小山' });
+    await user.click(within(within(panel).getByRole('group', { name: '可以這樣問' })).getByRole('button', { name: '幫我找週三下午的通識' }));
+    expect(screen.queryByRole('checkbox', { name: /我已年滿 18 歲/ })).toBeNull();
+    expect(screen.getByRole('button', { name: '小山' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /^清除空堂：週三/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['週三下午通識']);
+    expect(ai.generate).not.toHaveBeenCalled();
+  });
+
+  test('#24 after a demo add only the reply card offers 復原; the bottom toast comes back once 小山 is closed', async () => {
+    const user = userEvent.setup();
+    render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} ai={noKey()} guide={false} />);
+    await screen.findByText('115-1');
+    await user.click(screen.getByRole('button', { name: '小山' }));
+    await user.click(within(screen.getByRole('region', { name: '小山' })).getByRole('button', { name: '看示範' }));
+    expect(await screen.findByText(/我幫你加了/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '復原' })).toHaveLength(1);
+    expect(within(screen.getByRole('region', { name: '小山' })).getByRole('button', { name: '復原' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '關閉小山' }));
+    expect(within(screen.getByRole('status', { name: '最近的修改' })).getByRole('button', { name: '復原' })).toBeInTheDocument();
   });
 });

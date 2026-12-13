@@ -54,7 +54,7 @@ import { BuddyProvider } from './buddy/BuddyContext.tsx';
 import { createBuddyHub, type BuddyHub, type CourseChange } from './buddy/hub.ts';
 import { usePhone } from './hooks/usePhone.ts';
 import { ORB_POSITION_KEY } from './buddy/orbPosition.ts';
-import { buildBriefing } from './ai/briefing.ts';
+import { buildBriefing, slotForAsk } from './ai/briefing.ts';
 import { Timetable } from './components/Timetable.tsx';
 import { ClassBar } from './components/ClassBar.tsx';
 import { FillPlanner } from './components/FillPlanner.tsx';
@@ -308,7 +308,9 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   // 點了從下面滑出「排課工具」面板（系級、方案、幫我排滿、標記選課結果）。課表還是空的時候，最上面先放系級這一張卡。
   const [phoneToolsOpen, setPhoneToolsOpen] = useState(false);
   // 手機：小山面板、課程小卡、「更多」選單或排課工具面板開著時（都貼在底列上方）提示條會蓋住它們的按鈕，先不顯示，關掉再回來。
-  const toastLabel = (planner.undoId !== null && planner.undoId === toastGone) || (phone && (aiOpen || cardOpen || menuOpen || phoneToolsOpen)) ? null : planner.undoLabel;
+  // 小山的回覆卡已經放了這次修改的「復原」：提示條就不重複放（2026-12-13 UX 審查 #24），關掉小山再出現。
+  const [cardUndo, setCardUndo] = useState<string | null>(null);
+  const toastLabel = (planner.undoId !== null && planner.undoId === toastGone) || (phone && (aiOpen || cardOpen || menuOpen || phoneToolsOpen)) || (aiOpen && cardUndo !== null && cardUndo === planner.undoLabel) ? null : planner.undoLabel;
   const undoLast = () => {
     const label = planner.undoLabel;
     planner.undo();
@@ -425,6 +427,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
     openCourseCard(key);
   };
   const conflictFix = conflictKeys.length ? clashFixFor(conflictKeys) : null;
+  const [nudgeSlot, setNudgeSlot] = useState<HTMLDivElement | null>(null);
   const nudgeHidden = cardOpen || menuOpen || copyPreviewOpen || resultsOpen || guideOpen || pendingBackup !== null;
   const nudge = conflictSignature && dismissedNudge !== conflictSignature
     ? `有 ${planner.conflicts.length} 個衝堂，要我幫忙看看嗎？`
@@ -852,6 +855,8 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 </div>
               )}
             </div>
+            {/* 桌機小山的衝堂提醒泡泡排在這裡（右欄底部），不浮在標題或按鈕上（2026-12-13 UX 審查 #15a）。 */}
+            <div ref={setNudgeSlot} />
           </section>
 
           {aiEnabled && (
@@ -886,6 +891,13 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 onUndo={undoLast}
                 undoLabel={planner.undoLabel}
                 undone={undone}
+                onCardUndo={setCardUndo}
+                // 沒金鑰時，固定條件查得到的建議直接搜尋（2026-12-13 UX 審查 #9）；手機上先收起對話，看得到結果。
+                onLocalAsk={(ask) => {
+                  if (ask.kind === 'candidates') showTool('candidates');
+                  else findInSlot(slotForAsk(ask));
+                  if (phone) setAiOpen(false);
+                }}
                 visible={aiOpen}
                 {...(maximumCredits !== undefined ? { maximumCredits } : {})}
                 onApply={(changes, label, replaceOldestAutoBackup) => planner.applyAi(changes, label, {
@@ -912,6 +924,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 nudgeHidden,
                 // 提示條已經附了換班按鈕：小山的衝堂提醒先等提示條消失再出現（同一件事不講兩次，手機上也不會互相蓋住）。
                 nudgeWaiting: toastAction !== null,
+                nudgeSlot,
               },
             } : {})}
           />

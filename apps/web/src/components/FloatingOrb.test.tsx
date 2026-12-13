@@ -94,6 +94,36 @@ describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
     expect(onDismissNudge).toHaveBeenCalledTimes(1);
   });
 
+  // 2026-12-13 UX 審查 #15a：泡泡原本浮在右欄標題上約 8 秒。給了右欄底部的位置就放進去，排在版面裡，不蓋任何標題或按鈕。
+  test('puts the nudge into the given spot in the right column instead of floating over it', async () => {
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    try {
+      const onNudge = vi.fn();
+      const onDismissNudge = vi.fn();
+      render(
+        <ToolRail
+          tool="search"
+          tools={ALL_TOOLS}
+          onTool={vi.fn()}
+          ai={{ open: false, onToggle: vi.fn(), nudge: '有 1 個衝堂，要我幫忙看看嗎？', onNudge, onDismissNudge, nudgeSlot: slot }}
+        />,
+      );
+      const bubble = screen.getByRole('button', { name: '有 1 個衝堂，要我幫忙看看嗎？' });
+      expect(slot.contains(bubble)).toBe(true);
+      expect(bubble.closest('nav')).toBeNull();
+      const box = within(slot).getByRole('status');
+      expect(box.className).not.toMatch(/\b(absolute|fixed)\b/);
+      const user = userEvent.setup();
+      await user.click(bubble);
+      expect(onNudge).toHaveBeenCalledTimes(1);
+      await user.click(within(slot).getByRole('button', { name: '不用了，關掉提醒' }));
+      expect(onDismissNudge).toHaveBeenCalledTimes(1);
+    } finally {
+      slot.remove();
+    }
+  });
+
   test('hides the nudge and clears active tool highlight while 小山 workspace is open', () => {
     render(
       <ToolRail

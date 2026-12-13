@@ -1,5 +1,6 @@
 import { Download, GraduationCap, Heart, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Xiaoshan } from '../buddy/Xiaoshan.tsx';
 import { usePhone } from '../hooks/usePhone.ts';
 
@@ -26,6 +27,11 @@ export interface ToolRailAi {
   nudgeHidden?: boolean;
   /** 提示條正附著同一個衝堂的換班按鈕時先等它結束。 */
   nudgeWaiting?: boolean;
+  /**
+   * 右欄底部留給泡泡的位置（2026-12-13 UX 審查 #15a：浮在右欄上會蓋住標題約 8 秒）。
+   * 給了就把泡泡排進右欄版面裡，不蓋任何標題或按鈕；沒給才浮在小山按鈕左邊（元件單獨使用時）。
+   */
+  nudgeSlot?: HTMLElement | null;
 }
 
 /**
@@ -57,6 +63,14 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
 
   const showBubble = Boolean(assistant && nudge) && !aiOpen && !nudgeHidden && !nudgeWaiting && folded !== nudge;
   const showDot = Boolean(assistant && nudge) && !aiOpen && (!nudgeWaiting || folded === nudge);
+  const nudgeContent = assistant && (
+    <>
+      <button type="button" className="min-h-11 flex-1 text-left font-bold" onClick={assistant.onNudge ?? assistant.onToggle}>{nudge}</button>
+      <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2" aria-label="不用了，關掉提醒" onClick={assistant.onDismissNudge}>
+        <X className="size-4" aria-hidden="true" />
+      </button>
+    </>
+  );
 
   return (
     <nav aria-label="工具" className="hidden md:block">
@@ -81,13 +95,17 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
               )}
               {showDot && !showBubble && <span id="ai-orb-nudge" className="sr-only">{nudge}</span>}
             </button>
-            {showBubble && (
+            {showBubble && !assistant.nudgeSlot && (
               <div role="status" className="raised absolute top-0 right-[calc(100%+0.75rem)] z-30 flex w-64 items-start gap-1 rounded-2xl rounded-tr-sm py-2 pr-1 pl-3 text-sm">
-                <button type="button" className="min-h-11 flex-1 text-left font-bold" onClick={assistant.onNudge ?? assistant.onToggle}>{nudge}</button>
-                <button type="button" className="btn btn-ghost btn-sm min-h-11 min-w-11 px-2" aria-label="不用了，關掉提醒" onClick={assistant.onDismissNudge}>
-                  <X className="size-4" aria-hidden="true" />
-                </button>
+                {nudgeContent}
               </div>
+            )}
+            {showBubble && assistant.nudgeSlot && createPortal(
+              <div role="status" className="raised mx-4 mb-3 flex items-center gap-2 rounded-2xl py-1 pr-1 pl-3 text-sm">
+                <Xiaoshan size={28} mood="worried" />
+                {nudgeContent}
+              </div>,
+              assistant.nudgeSlot,
             )}
           </li>
         )}

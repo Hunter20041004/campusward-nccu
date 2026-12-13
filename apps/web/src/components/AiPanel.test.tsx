@@ -329,7 +329,7 @@ describe('fixes from the review', () => {
 // 易用性審查第 4 名（2026-11-01）：小山的衝堂建議走本機換班，不用金鑰、不呼叫 AI。
 test('the briefing offers the local section swap for a clash, without a key or an AI call', async () => {
   const onClick = vi.fn();
-  const briefing = { lines: ['目前 2 門、6 學分。', '統計學和會計學衝堂。'], suggestions: ['幫我補一門不衝堂的通識'], mood: 'worried' as const };
+  const briefing = { lines: ['目前 2 門、6 學分。', '統計學和會計學衝堂。'], suggestions: [{ text: '幫我補一門不衝堂的通識' }], mood: 'worried' as const };
   const { user, fetchImpl } = setup([], { briefing, clashFix: { label: '換到週二 D56 那班', description: '把「會計學」換到週二 D56 那班', onClick } });
   await user.click(screen.getByRole('button', { name: '把「會計學」換到週二 D56 那班' }));
   expect(onClick).toHaveBeenCalled();
@@ -503,7 +503,7 @@ describe('no-key interactive demo suite', () => {
 describe('no-key demo experience cards', () => {
   const NOTES = {
     '看示範': '依空堂與偏好自動排一門通識，可一鍵復原',
-    '試試衝堂攔截': '模擬 AI 誤排衝堂課，看確定性規則當場擋下',
+    '試試衝堂攔截': '模擬 AI 排了衝堂的課，看它照固定規則先被擋下',
     '試試一次補 2 門': '一次排入兩門不衝堂課，體驗多門修改與復原',
   } as const;
 
@@ -539,5 +539,85 @@ describe('no-key demo experience cards', () => {
     const modes = screen.getByRole('group', { name: '小山能幫的事' });
     expect(within(modes).getAllByRole('button').map((button) => button.textContent)).toEqual(['排課', '問課綱', '職涯', '截圖']);
     expect(within(modes).getByRole('button', { name: '排課' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+// 2026-12-13 UX 審查：小山面板的用詞、沒金鑰時的建議、回覆卡上的復原。
+describe('2026-12-13 review of the 小山 panel', () => {
+  test('#3 says what the demo is in plain words, without 確定性', async () => {
+    const { user } = setup();
+    const group = screen.getByRole('group', { name: '免金鑰示範' });
+    expect(group).toHaveTextContent('示範（不用金鑰、不連網）');
+    expect(document.body.textContent).not.toContain('確定性');
+    await user.click(screen.getByRole('button', { name: '試試衝堂攔截' }));
+    expect(await screen.findByText(/照固定規則先擋下/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('確定性');
+  });
+
+  const briefing = {
+    lines: ['課表還是空的。'],
+    suggestions: [
+      { text: '幫我找週三下午的通識', local: { kind: 'slot' as const, label: '幫我找週三下午的通識', day: 3, daypart: 'afternoon' as const } },
+      { text: '週五不要有課，想修一門行銷相關的通識' },
+    ],
+    mood: 'idle' as const,
+  };
+
+  test('#9 without a key, a suggestion a plain search can answer runs that search instead of asking for a key', async () => {
+    const onLocalAsk = vi.fn();
+    const { user, fetchImpl } = setup([], { briefing, onLocalAsk });
+    await user.click(within(screen.getByRole('group', { name: '可以這樣問' })).getByRole('button', { name: '幫我找週三下午的通識' }));
+    expect(onLocalAsk).toHaveBeenCalledWith(briefing.suggestions[0]!.local);
+    expect(screen.queryByRole('checkbox', { name: /我已年滿 18 歲/ })).toBeNull();
+    expect(screen.getByLabelText('想怎麼排')).toHaveValue('');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('#9 without a key, suggestions that need AI come after the demo and say they need a key', async () => {
+    const { user } = setup([], { briefing, onLocalAsk: vi.fn() });
+    const quick = screen.getByRole('group', { name: '可以這樣問' });
+    expect(within(quick).queryByRole('button', { name: /行銷/ })).toBeNull();
+    const demo = screen.getByRole('group', { name: '免金鑰示範' });
+    const needsKey = screen.getByRole('group', { name: '設定金鑰後可以問' });
+    expect(demo.compareDocumentPosition(needsKey) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(needsKey).getByRole('button', { name: '週五不要有課，想修一門行銷相關的通識' }));
+    expect(screen.getByLabelText('想怎麼排')).toHaveValue('週五不要有課，想修一門行銷相關的通識');
+  });
+
+  test('#9 with a key, every suggestion still goes into the message box as before', async () => {
+    const onLocalAsk = vi.fn();
+    const { user } = setup([], { briefing, onLocalAsk });
+    await unlock(user);
+    expect(screen.queryByRole('group', { name: '設定金鑰後可以問' })).toBeNull();
+    const quick = screen.getByRole('group', { name: '可以這樣問' });
+    expect(within(quick).getAllByRole('button').map((button) => button.textContent)).toEqual(['幫我找週三下午的通識', '週五不要有課，想修一門行銷相關的通識']);
+    await user.click(within(quick).getByRole('button', { name: '幫我找週三下午的通識' }));
+    expect(screen.getByLabelText('想怎麼排')).toHaveValue('幫我找週三下午的通識');
+    expect(onLocalAsk).not.toHaveBeenCalled();
+  });
+
+  test('#24 tells the app which change the reply card can undo, so the bottom toast does not repeat 復原', async () => {
+    const onCardUndo = vi.fn();
+    const onUndo = vi.fn();
+    const { user } = setup([], { onUndo, undoLabel: '示範：AI 已修改課表', onCardUndo });
+    expect(onCardUndo).toHaveBeenLastCalledWith(null);
+    await user.click(screen.getByRole('button', { name: '看示範' }));
+    await screen.findByText(/我幫你加了/);
+    expect(onCardUndo).toHaveBeenLastCalledWith('示範：AI 已修改課表');
+    await user.click(screen.getByRole('button', { name: '復原' }));
+    expect(onCardUndo).toHaveBeenLastCalledWith(null);
+  });
+
+  test('#24 the card stops claiming the undo while it is out of sight', async () => {
+    const onCardUndo = vi.fn();
+    const features = { orb: true, demo: true, qa: false, career: true, screenshot: false, graduation: true, liveCheck: true };
+    const { user } = setup([], { onUndo: vi.fn(), undoLabel: '示範：AI 已修改課表', onCardUndo, features });
+    await user.click(screen.getByRole('button', { name: '看示範' }));
+    await screen.findByText(/我幫你加了/);
+    expect(onCardUndo).toHaveBeenLastCalledWith('示範：AI 已修改課表');
+    await user.click(screen.getByRole('button', { name: '職涯' }));
+    expect(onCardUndo).toHaveBeenLastCalledWith(null);
+    await user.click(screen.getByRole('button', { name: '排課' }));
+    expect(onCardUndo).toHaveBeenLastCalledWith('示範：AI 已修改課表');
   });
 });
