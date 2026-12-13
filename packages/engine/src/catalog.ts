@@ -1,5 +1,6 @@
 // 搜課：候選清單篩選（移植自舊 catalog-filters）與全校課程快照搜尋（新增）。
 
+import { departmentFullName } from './departmentNames.ts';
 import type { Course } from './official/course.ts';
 import { NCCU_PERIODS, periodsForRange, type Meeting } from './periods.ts';
 import type { Attendance, ScheduleCourse } from './schedule/selection.ts';
@@ -93,6 +94,21 @@ const UNDERGRAD_GRADE = /^[一二三四五六七1-7]$/;
 
 const canonicalDepartment = (name: string) => DEPARTMENT_ALIASES[name] ?? name;
 
+/**
+ * 官方偶爾把同一個單位的幾種寫法直接黏在一起、中間沒有年級可切（「生科學程」「生科程碩」「生科程學」→
+ * 「生科學程生科程碩生科程學」）。整段拆不開、而開頭兩個字在後面又出現時，從每次重複的地方切開；
+ * 每段都至少三個字才算，回傳第一段（就是單位名稱），否則 null。
+ */
+function gluedDepartment(value: string): string | null {
+  const head = value.slice(0, 2);
+  if (head.length < 2) return null;
+  const starts = [0];
+  for (let index = value.indexOf(head, 2); index > 0; index = value.indexOf(head, index + 2)) starts.push(index);
+  if (starts.length < 2) return null;
+  const pieces = starts.map((start, index) => value.slice(start, starts[index + 1]));
+  return pieces.every((piece) => piece.length >= 3) ? pieces[0]! : null;
+}
+
 // 全校約 600 種開課班級寫法，搜尋每打一個字都要比對，記下解析結果。
 const parsedGroups = new Map<string, readonly OfferingUnit[]>();
 
@@ -147,13 +163,14 @@ function splitTargetGroup(value: string): ClassUnit[] {
   }
   if (UNIT_PATTERN.lastIndex === value.length && units.length) return units;
   // 整段是系所名（「經濟系」「台史所」）或拆不開：去掉結尾的「系」「所」當系所，不分年級。
-  return [{ department: canonicalDepartment(value.replace(/(?<=..)[系所]$/, '')), grade: '', section: '' }];
+  const name = gluedDepartment(value) ?? value;
+  return [{ department: canonicalDepartment(name.replace(/(?<=..)[系所]$/, '')), grade: '', section: '' }];
 }
 
 /** 搜尋結果列用的簡短開課班級，例「經濟二、三」「法律碩一、博一」；整段系所名照原文。 */
 export function formatTargetGroup(text: string): string {
   const units = unitsOf(text);
-  if (units.every(({ grade }) => !grade)) return text.trim();
+  if (units.every(({ grade }) => !grade)) return gluedDepartment(text.trim()) ?? text.trim();
   const byDepartment = new Map<string, string[]>();
   units.forEach(({ department, grade }) => {
     const grades = byDepartment.get(department) ?? [];
@@ -193,7 +210,8 @@ export function offeringDepartments(courses: readonly Course[]): OfferingDepartm
       const entry = found.get(department) ?? { label: department, grades: new Set<string>(), count: 0 };
       entry.count += 1;
       units.filter((unit) => unit.department === department && unit.grade).forEach(({ grade }) => entry.grades.add(grade));
-      if (units.length === 1 && !units[0]!.grade && text !== department) entry.label = text;
+      // 「經濟系」「台史所」這種寫法當顯示名稱；黏在一起的長串（生科學程生科程碩生科程學）不當名稱。
+      if (units.length === 1 && !units[0]!.grade && text !== department && text.length <= department.length + 1) entry.label = text;
       found.set(department, entry);
     });
   });
@@ -203,6 +221,23 @@ export function offeringDepartments(courses: readonly Course[]): OfferingDepartm
     grades: [...grades].sort((first, second) => gradeRank(first) - gradeRank(second)),
     count,
   }));
+}
+
+export { DEPARTMENT_FULL_NAMES, departmentFullName } from './departmentNames.ts';
+
+export interface DepartmentChoice extends OfferingDepartment {
+  /** 選單上給人看的名稱：查證過的官方全名，否則同 label；兩項撞名時在後面加簡稱。 */
+  name: string;
+}
+
+/** 「開課系所」選單：全名（查不到就用原文），依名稱排序。值（department）不變，篩選照舊。 */
+export function departmentChoices(courses: readonly Course[]): DepartmentChoice[] {
+  const named = offeringDepartments(courses).map((entry) => ({ ...entry, name: departmentFullName(entry.department) ?? entry.label }));
+  const counts = new Map<string, number>();
+  named.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  return named
+    .map((entry) => ((counts.get(entry.name) ?? 0) > 1 && entry.name !== entry.label ? { ...entry, name: `${entry.name}（${entry.label}）` } : entry))
+    .sort((first, second) => first.name.localeCompare(second.name, 'zh-Hant-TW'));
 }
 
 function matchesUnit(units: readonly OfferingUnit[], department: string, grade: string): boolean {

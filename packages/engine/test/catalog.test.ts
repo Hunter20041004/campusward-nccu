@@ -171,6 +171,16 @@ describe('offering groups (開課班級)', () => {
     expect(parseTargetGroup('地一土管地一土資')).toEqual([{ department: '地政', grade: '一' }, { department: '地政', grade: '一' }]);
   });
 
+  // 2026-12-13 #14：官方把同一個學程的幾個班別直接黏在一起（「生科學程」「生科程碩」「生科程學」），
+  // 每段都沒有年級可切，原本整串變成一個叫「生科學程生科程碩生科程學」的系所。同一個開頭重複出現時視為同一個單位。
+  test('reads several glued spellings of one programme (生科學程生科程碩生科程學) as that programme', () => {
+    expect(parseTargetGroup('生科學程生科程碩生科程學')).toEqual([{ department: '生科學程', grade: '' }]);
+    expect(formatTargetGroup('生科學程生科程碩生科程學')).toBe('生科學程');
+    const course = rowToCourse(officialRow({ subNum: '934019001', subGde: '生科學程生科程碩生科程學' }), TERM).course!;
+    expect(offeringDepartments([course])).toEqual([{ department: '生科學程', label: '生科學程', grades: [], count: 1 }]);
+    expect(searchCourses([course], { department: '生科學程' })).toHaveLength(1);
+  });
+
   test('keeps text it cannot split as one unit without a grade', () => {
     expect(parseTargetGroup('教務處通識教育中心')).toEqual([{ department: '教務處通識教育中心', grade: '' }]);
     expect(parseTargetGroup('')).toEqual([]);

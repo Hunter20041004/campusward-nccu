@@ -9,6 +9,11 @@ export interface StudentRecordCardProps {
   courses: readonly Course[];
   profile: IdentityProfile;
   onProfile: (profile: IdentityProfile) => void;
+  /**
+   * 完整說明在別處（「畢業缺口」）時給：這裡不重複說明與步驟，只留一行指引，按了打開那一頁。
+   * 沒給就完整顯示（例如畢業缺口本身，或沒有畢業缺口分頁時）。
+   */
+  onShowHelp?: () => void;
 }
 
 const action = 'btn btn-sm min-h-11 gap-1.5';
@@ -18,7 +23,7 @@ const action = 'btn btn-sm min-h-11 gap-1.5';
  * 匯入時 App 自動帶入身分（提示列可復原，易用性審查第 6 名），這裡不再要學生按「套用」。
  * 原始檔讀完即丟，只留白名單解析結果；存在這台瀏覽器，不送 AI、不進匯出檔，清除本機資料時一起清掉。
  */
-export function StudentRecordCard({ record, onRecord, courses, profile, onProfile }: StudentRecordCardProps) {
+export function StudentRecordCard({ record, onRecord, courses, profile, onProfile, onShowHelp }: StudentRecordCardProps) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -48,9 +53,17 @@ export function StudentRecordCard({ record, onRecord, courses, profile, onProfil
 
   return (
     <div className="space-y-2 text-sm">
-      <p className="text-xs text-base-content/75">
-        匯入全人系統的檔案，自動標出修過的課和畢業還缺什麼。只留在這台裝置、不含分數，不送 AI。
-      </p>
+      {!onShowHelp && (
+        <p className="text-xs text-base-content/75">
+          匯入全人系統的檔案，自動標出修過的課和畢業還缺什麼。只留在這台裝置、不含分數，不送 AI。
+        </p>
+      )}
+      {onShowHelp && !record && (
+        <p className="flex flex-wrap items-center gap-x-1 text-xs text-base-content/75">
+          只留在這台裝置、不送 AI。
+          <button type="button" className="btn btn-ghost btn-xs min-h-11 px-2 text-mist-ink underline" onClick={onShowHelp}>怎麼取得檔案？看「畢業缺口」</button>
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <label className={`${action} cursor-pointer`}>
           <FileUp className="size-4" aria-hidden="true" />{record ? '重新匯入全人系統資料' : '匯入全人系統資料'}
@@ -62,7 +75,7 @@ export function StudentRecordCard({ record, onRecord, courses, profile, onProfil
           </button>
         )}
       </div>
-      {!record && (
+      {!record && !onShowHelp && (
         <div className="space-y-1 text-xs text-base-content/75">
           <p className="font-medium text-base-content/85">如何取得全人系統檔案：</p>
           <ol aria-label="取得全人系統檔案步驟" className="list-decimal space-y-0.5 pl-5">

@@ -71,6 +71,15 @@ describe('preferences', () => {
     expect(props.onPreferences).toHaveBeenLastCalledWith({ freeDays: [5] });
   });
 
+  // 2026-12-13 #4：這裡的星期鈕是「這天空著」，和多條件搜尋的「只找這天」長得一樣；上面寫一行看得到的說明。
+  test('the weekday buttons say on screen that they keep the day free', () => {
+    setup();
+    const caption = screen.getByText('想整天空著的日子（這天不排課）');
+    const group = screen.getByRole('group', { name: '想整天空著的日子（這天不排課）' });
+    expect(group).toHaveAttribute('aria-labelledby', caption.id);
+    expect(within(group).getAllByRole('button')).toHaveLength(7);
+  });
+
   test('toggles the no-early preference that every search uses', async () => {
     const user = userEvent.setup();
     const props = setup();
@@ -97,5 +106,23 @@ describe('preferences', () => {
     await user.clear(target);
     await user.type(target, '6');
     expect(screen.getByText('每週實習目標必須是 0 到 5 天，並以半天為單位。')).toBeInTheDocument();
+  });
+});
+
+// 2026-12-13 #15b：全人系統的匯入說明只在「畢業缺口」完整寫一次，條件這裡留匯入鈕和一行指引。
+describe('全人系統資料', () => {
+  test('points to 畢業缺口 for the import steps instead of repeating them', async () => {
+    const user = userEvent.setup();
+    const onShowRecordHelp = vi.fn();
+    setup({ onRecord: vi.fn(), onShowRecordHelp });
+    expect(screen.getByLabelText('上傳全人系統匯出檔')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: '取得全人系統檔案步驟' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '怎麼取得檔案？看「畢業缺口」' }));
+    expect(onShowRecordHelp).toHaveBeenCalledTimes(1);
+  });
+
+  test('without a 畢業缺口 page to point to, shows the full steps here', () => {
+    setup({ onRecord: vi.fn() });
+    expect(screen.getByRole('list', { name: '取得全人系統檔案步驟' })).toBeInTheDocument();
   });
 });
