@@ -570,7 +570,7 @@ export function Timetable(props: TimetableProps) {
                   <div key={code} role="row" className="contents">
                     <div role="rowheader" aria-colindex={1} data-period={code} className="flex flex-col items-center justify-center border-t border-base-300 text-xs" style={{ gridColumnStart: 1, gridRowStart: row + 2 }}>
                       <span className="font-semibold leading-tight">{code}</span>
-                      <span className="tabular text-[0.625rem] leading-tight text-base-content/70">{formatClock(period.start)}</span>
+                      <span className="tabular text-xs leading-tight text-base-content/70">{formatClock(period.start)}</span>
                     </div>
                     {days.map((day, column) => {
                       const covered = (targets[row]?.[column] ?? []).some((id) => id !== cellId(row, column));
@@ -649,7 +649,7 @@ export function Timetable(props: TimetableProps) {
           <ul aria-label="每日行程" className={`${mobileMode === 'agenda' ? '' : 'hidden'} space-y-2 px-3 pb-2 md:hidden`}>
             {agendaDays.map(({ day, rows, keptFree }) => (
               <li key={day}>
-                <h3 className="px-1 pt-2 pb-1 text-[0.9375rem] font-bold">{DAY_LABELS[day]}</h3>
+                <h3 className="px-1 pt-2 pb-1 text-base font-bold">{DAY_LABELS[day]}</h3>
                 <ul className="space-y-1.5">
                   {keptFree && <li data-agenda="free" className="px-3 text-sm text-base-content/70">依偏好空下來</li>}
                   {rows.map((row) => {
@@ -658,7 +658,7 @@ export function Timetable(props: TimetableProps) {
                       const span = stretch.codes.length > 1 ? `${stretch.codes[0]}–${stretch.codes.at(-1)}` : stretch.codes[0];
                       const where = stretch.wholeDay ? '整天' : `${span} 節`;
                       return (
-                        <li key={`free-${stretch.start}`} data-agenda="free" className="flex min-h-11 items-center gap-2 pl-3 text-[0.8125rem] text-base-content/70">
+                        <li key={`free-${stretch.start}`} data-agenda="free" className="flex min-h-11 items-center gap-2 pl-3 text-sm text-base-content/70">
                           {!stretch.wholeDay && <span className="tabular shrink-0">{formatClock(stretch.start)}–{formatClock(stretch.end)}</span>}
                           <span className="flex-1">{stretch.wholeDay ? '整天沒課' : `${span} 節空著`}</span>
                           <button
@@ -686,7 +686,7 @@ export function Timetable(props: TimetableProps) {
                         >
                           <span className="tabular w-11 shrink-0 text-xs leading-snug text-base-content/75"><span className="block">{formatClock(agendaItem.start)}</span><span className="block">{formatClock(agendaItem.end)}</span></span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-[0.9375rem] font-bold">{agendaItem.title}</span>
+                            <span className="block text-base font-bold">{agendaItem.title}</span>
                             <span className="block text-xs text-base-content/75">{codes} 節{credits !== undefined ? `・${formatCredits(credits)}` : ''}</span>
                           </span>
                           {isConflict && <span className="text-xs font-bold">衝堂</span>}

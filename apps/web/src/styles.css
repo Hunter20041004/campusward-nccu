@@ -96,6 +96,12 @@
   box-shadow: -5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);
 }
 
+/* 小膠囊（例如頂列學期）用的凸起：位移與模糊各取 raised 的一半，顏色與光線方向不變（2026-12-13）。 */
+@utility raised-sm {
+  background: var(--color-base-100);
+  box-shadow: -2.5px -2.5px 7.5px rgb(252 252 252), 3px 3px 9px -7px rgb(135 135 135 / 0.3), 3.5px 3px 3.5px -3px rgb(0 0 0 / 0.08);
+}
+
 @utility crater {
   background: var(--color-base-100);
   box-shadow:
@@ -163,7 +169,7 @@
   border-radius: 9999px;
 }
 /* 滑過：凸起按鈕稍微變亮、主色變深；幽靈按鈕淡淡一層底。元件自己寫 hover: 的不蓋掉。 */
-.btn:not(.btn-ghost):not(.btn-primary):not(:disabled):hover {
+.btn:not(.btn-ghost):not(.btn-primary):not(.btn-add):not(:disabled):hover {
   background: oklch(0.975 0 0);
 }
 .btn-primary:not(:disabled):hover {
@@ -172,10 +178,26 @@
 .btn:not(.tab-selected):not(.btn-ghost):not(:disabled):not(:active) {
   box-shadow: -5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);
 }
+/* 小按鈕（btn-sm、btn-xs、圓形與方形圖示鈕）陰影減半：位移與模糊各取一半，顏色、光線方向與按下的凹陷不變（2026-12-13）。 */
+.btn:is(.btn-sm, .btn-xs, .btn-circle, .btn-square):not(.tab-selected):not(.btn-ghost):not(:disabled):not(:active) {
+  box-shadow: -2.5px -2.5px 7.5px rgb(252 252 252), 3px 3px 9px -7px rgb(135 135 135 / 0.3), 3.5px 3px 3.5px -3px rgb(0 0 0 / 0.08);
+}
 .btn:not(.btn-ghost):active {
   box-shadow: inset 2px 3px 6px -1px rgb(0 0 0 / 0.22), inset -3px -3px 6px -2px rgb(255 255 255);
 }
 .btn-primary {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+/* 搜課結果的「加入」：平常是一般凸起按鈕，有滑鼠時滑過、或鍵盤聚焦時才換主色（2026-12-13，一屏不再有六到八顆主色鈕）。
+   觸控裝置不套滑過，免得點完一直停在主色。 */
+@media (hover: hover) {
+  .btn.btn-add:not(:disabled):hover {
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+}
+.btn.btn-add:not(:disabled):focus-visible {
   background: var(--color-primary);
   color: var(--color-primary-content);
 }

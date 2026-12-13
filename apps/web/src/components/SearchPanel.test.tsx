@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { rowToCourse, toScheduleCourse, type Course } from '@campusward/engine';
 import { useState } from 'react';
@@ -630,6 +630,22 @@ describe('search results on a phone', () => {
     expect(screen.getByRole('article')).toHaveTextContent('與「會計學」衝堂');
   });
 
+  // 2026-12-13 #13a：圓的加入鈕是一般凸起圓鈕（不是主色）；衝堂的那顆不會換主色，＋號用珊瑚色。
+  test('the round add button is a plain raised circle; a clashing one has a coral plus and never turns primary', async () => {
+    await phone('統計學');
+    const fits = screen.getByRole('button', { name: '加入課表：統計學' });
+    expect(fits).toHaveClass('btn', 'btn-circle', 'size-11', 'min-h-11', 'btn-add');
+    expect(fits).not.toHaveClass('btn-primary');
+    cleanup();
+    restore();
+    await phone('統計學', { clashesOf: () => ['會計學'], scheduledKeys: new Set<string>() });
+    const clashing = screen.getByRole('button', { name: '加入課表：統計學' });
+    expect(clashing).toHaveClass('btn', 'btn-circle', 'size-11');
+    expect(clashing).not.toHaveClass('btn-primary');
+    expect(clashing).not.toHaveClass('btn-add');
+    expect(clashing.querySelector('svg')).toHaveClass('text-coral-ink');
+  });
+
   // 獨立審查後對齊核可的對照圖：一列只有兩行（課名、一行重點加標籤），開課對象那行點開才看；搜課列不放左邊色條
   //（課表上的藍條是「你的課」，搜課整排藍條會被誤會）。
   test('a row is two lines: who it is offered to waits in the details, and there is no colour bar', async () => {
@@ -743,13 +759,15 @@ describe('compact desktop card', () => {
     setup('英文');
     const card = screen.getByRole('article');
     const heading = within(card).getByRole('heading');
-    expect(heading).toHaveClass('text-[0.9375rem]', 'font-bold', 'leading-snug');
+    expect(heading).toHaveClass('text-base', 'font-bold', 'leading-snug');
     const top = heading.closest('div.flex')!.parentElement!;
     expect(top).toContainElement(within(card).getByRole('button', { name: '加入候選：英文（一）' }));
     expect(top).toContainElement(within(card).getByRole('button', { name: '加入課表：英文（一）' }));
     expect(card).toHaveTextContent('外文通識');
     expect(card).toHaveTextContent('英語授課');
-    expect(within(card).getByRole('button', { name: '加入課表：英文（一）' })).toHaveClass('min-h-11', 'btn-primary');
+    // 2026-12-13 #13a：「加入」平常是一般凸起按鈕，滑過或鍵盤聚焦才換主色（btn-add），一屏不再有六到八顆主色鈕。
+    expect(within(card).getByRole('button', { name: '加入課表：英文（一）' })).toHaveClass('min-h-11', 'btn-add');
+    expect(within(card).getByRole('button', { name: '加入課表：英文（一）' })).not.toHaveClass('btn-primary');
     expect(within(card).getByRole('button', { name: '加入候選：英文（一）' })).toHaveClass('min-h-11', 'min-w-11');
     expect(card.innerHTML).not.toMatch(/grid-cols/);
   });
@@ -759,6 +777,22 @@ describe('compact desktop card', () => {
     const summary = screen.getByTestId('card-summary');
     expect(summary).toHaveClass('tabular');
     expect(summary.textContent).toMatch(/^王合成・週一 234（09:10–12:00）・3 學分・.*900001001$/);
+  });
+
+  // 2026-12-13 #13a：加入鈕都不是主色；衝堂的那顆不換主色，＋號用珊瑚色，和排得進去的分得出來。
+  test('the add button is a plain raised button that takes the primary colour on hover; a clashing one stays apart', () => {
+    setup('統計學');
+    const fits = screen.getByRole('button', { name: '加入課表：統計學' });
+    expect(fits).toHaveClass('btn', 'btn-sm', 'btn-add');
+    expect(fits).not.toHaveClass('btn-primary');
+    expect(fits.querySelector('svg')).not.toHaveClass('text-coral-ink');
+    cleanup();
+    setup('統計學', { clashesOf: () => ['會計學'] });
+    const clashing = screen.getByRole('button', { name: '加入課表：統計學' });
+    expect(clashing).toHaveClass('btn', 'btn-sm');
+    expect(clashing).not.toHaveClass('btn-primary');
+    expect(clashing).not.toHaveClass('btn-add');
+    expect(clashing.querySelector('svg')).toHaveClass('text-coral-ink');
   });
 
   test('a clash is one coral line, and the offering group is clamped to one line with the full text as a tooltip', () => {

@@ -61,7 +61,7 @@ export function WeekStrip({ entries, conflicts, newKeys, onOpen }: WeekStripProp
       <span aria-hidden="true" className="grid flex-1 gap-1.5" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
         {days.map((day) => (
           <span key={day} data-strip-day={day} className="flex min-w-0 flex-col items-center gap-0.5">
-            <span className="text-[0.6875rem] leading-none text-base-content/75">{DAY_CHARS[day]}</span>
+            <span className="text-xs leading-none text-base-content/75">{DAY_CHARS[day]}</span>
             <span className="flex w-full gap-px">
               {periods.map((code) => {
                 const value = cells(`${day}-${code}`);
