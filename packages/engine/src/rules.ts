@@ -1,8 +1,9 @@
 // 選課規則提醒：只提醒、不阻擋，也不改變選取。規則數字與出處來自 data/rules（選課須知），換版只換資料。
 
 import { z } from 'zod';
-import { normalizeSearchText } from './catalog.ts';
+import { normalizeSearchText, parseClassUnits } from './catalog.ts';
 import type { IdentityProfile } from './eligibility.ts';
+import { classUnitMatch, isClassAutoEnrolled, parseClassName, type ClassName } from './schedule/classPlan.ts';
 import type { ScheduleCourse, ScheduleEntry } from './schedule/selection.ts';
 import { totalCredits } from './schedule/selection.ts';
 
@@ -179,10 +180,60 @@ export function checkEnrollmentRules(
     if (official?.semesterSpan === '全學年科目') {
       remind('full-year', 'info', `${course.title} 是全學年課程，上學期未修或不及格，下學期會被擋修。`, keys);
     }
-    if (official?.enrollmentType === '必修灌檔') {
-      remind('auto-enrolled', 'info', `${course.title} 系上會直接幫你選上（灌檔）；灌檔不檢查衝堂，衝堂的話要自己退選。`, keys);
-    }
   });
 
+  autoEnrolledReminders(courses, profile.className ? parseClassName(profile.className) : null)
+    .forEach(({ message, courseKeys }) => remind('auto-enrolled', 'info', message, courseKeys));
+
   return reminders;
+}
+
+type AutoEnrolledKind = 'own' | 'other' | 'unsure';
+
+/**
+ * 灌檔提醒（UX 審查 #1、#12）：和複製課號清單同一套判斷（isClassAutoEnrolled），同一種合成一則。
+ * own＝系上會幫這個系級選上（已標「已灌檔」的課也算，仍要提醒衝堂要自己退選）；
+ * other＝開課班級寫明別的班（每個班都有年級、也對不上學生的系級），要自己登記；
+ * unsure＝還沒設系級、開課班級看不出年級（「外文中」「經濟系」），或學生沒選組而這門只開給部分組，只能說「若你是這班」。
+ * 已選上的課不用再提醒登記；只有本班灌檔的才留衝堂提醒。
+ */
+function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: ClassName | null): { message: string; courseKeys: string[] }[] {
+  const groups: Record<AutoEnrolledKind, ScheduleCourse[]> = { own: [], other: [], unsure: [] };
+  courses.forEach(({ course, item }) => {
+    const officialAuto = course.official?.enrollmentType === '必修灌檔';
+    if ((className && isClassAutoEnrolled(course, className)) || (item.status === 'registered' && officialAuto)) {
+      groups.own.push(course);
+      return;
+    }
+    if (item.status !== 'planned' || !officialAuto) return;
+    const targetGroup = course.official?.targetGroup ?? '';
+    const units = parseClassUnits(targetGroup);
+    const namesClasses = units.length > 0 && units.every(({ grade }) => grade);
+    groups[className && namesClasses && classUnitMatch(targetGroup, className) === null ? 'other' : 'unsure'].push(course);
+  });
+  const targetOf = (course: ScheduleCourse) => course.official?.targetGroup.trim() ?? '';
+  const withClass = (course: ScheduleCourse) => (targetOf(course) ? `${course.title}（${targetOf(course)}）` : course.title);
+  const result: { message: string; courseKeys: string[] }[] = [];
+  const add = (list: ScheduleCourse[], one: (course: ScheduleCourse) => string, many: (count: number, names: string) => string, label: (course: ScheduleCourse) => string) => {
+    if (!list.length) return;
+    const message = list.length === 1 ? one(list[0]!) : many(list.length, list.map(label).join('、'));
+    result.push({ message, courseKeys: list.map(({ key }) => key) });
+  };
+  const clash = '灌檔不檢查衝堂，衝堂的話要自己退選。';
+  add(groups.own,
+    (course) => `${course.title} 系上會直接幫你選上（灌檔）；${clash}`,
+    (count, names) => `${count} 門課系上會直接幫你選上（灌檔）：${names}；${clash}`,
+    ({ title }) => title);
+  add(groups.other,
+    (course) => `${course.title} 是給「${targetOf(course)}」灌檔的，你不在這班，要自己登記。`,
+    (count, names) => `這 ${count} 門是給別班灌檔的，你要自己登記：${names}。`,
+    withClass);
+  const setClass = className ? '' : '設好系級就能幫你判斷。';
+  add(groups.unsure,
+    (course) => (targetOf(course)
+      ? `${course.title} 是給「${targetOf(course)}」灌檔的：若你是這班，系上會直接幫你選上；不是的話要自己登記。${setClass}`
+      : `${course.title} 標示「必修灌檔」，但沒寫是哪一班：系上沒幫你選上的話要自己登記。`),
+    (count, names) => `${names}：這 ${count} 門只幫括號裡的班灌檔，若你是那班，系上會直接幫你選上；不是的話要自己登記。${setClass}`,
+    withClass);
+  return result;
 }

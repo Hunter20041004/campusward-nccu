@@ -8,7 +8,7 @@ import { normalizeSearchText, parseClassUnits } from '../catalog.ts';
 import { evaluateEligibility, type IdentityProfile } from '../eligibility.ts';
 import { periodsForRange } from '../periods.ts';
 import { courseCategory, type CourseCategory, type EnrollmentRules } from '../rules.ts';
-import { chooseSections, classNoteMatch, classNoteMatcher, classUnitMatch, freeStretch, type ClassName, type SectionChoice, type SectionPreferences } from './classPlan.ts';
+import { chooseSections, classNoteMatcher, classUnitMatch, freeStretch, type ClassName, type SectionChoice, type SectionPreferences } from './classPlan.ts';
 import { addCourse, findClashes, findOtherSections, totalCredits, type ScheduleCourse, type ScheduleEntry } from './selection.ts';
 
 export interface FillContext {
@@ -478,12 +478,8 @@ export function pickGapCourse(context: FillContext, gap: GapTarget): GapPick {
   return { status: 'none', reason: `${gap.type === 'title' ? '每一班' : '每一門'}都${union.map((problem) => PROBLEM_LABELS[problem]).join('或')}`, closest };
 }
 
-/** 複製課號預覽：官方「必修灌檔」而且開課班級是學生自己的系級（系所會灌進去，不必自己登記）。 */
-export function isClassAutoEnrolled(course: ScheduleCourse, className: ClassName): boolean {
-  if (course.official?.enrollmentType === '必修灌檔' && classUnitMatch(course.official.targetGroup, className) === 'class') return true;
-  // 外系開的班：官方備註寫明「這個年級灌檔」。
-  return classNoteMatch(course.restrictionText, className) === 'enrolled';
-}
+// 複製課號預覽與灌檔提醒共用同一套判斷（放在 classPlan，選課規則提醒也能用，不會循環引用）。
+export { isClassAutoEnrolled } from './classPlan.ts';
 
 /**
  * 初選沒選上的課的替補（2026-11-01 易用性審查第 10 名）：context.entries 是選上、留在課表上的課（沒選上的已移出）。

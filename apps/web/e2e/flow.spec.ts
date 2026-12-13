@@ -530,7 +530,8 @@ test.describe('candidates and copy preview', () => {
     await expect(page.getByRole('status', { name: '資料操作結果' })).toContainText('已複製 1 個課號（主方案）');
   });
 
-  // 易用性審查第 5、7 名：幫我排滿排出 2–3 份方案並排比較，挑一份、其餘另存備案；複製課號預設主方案，最上面可以切換。
+  // 易用性審查第 5、7 名：幫我排滿排出 2–3 份方案並排比較，挑一份、其餘另存備案；複製課號最上面可以切換方案。
+  // UX 審查 #2（2026-12-13）：複製預設正在看的方案，不是主方案時多說一行。
   test('幫我排滿 lays out plans side by side, and the copy preview names and switches the plan', async ({ page, isMobile }) => {
     await page.goto('/');
     await expect(page.getByRole('banner')).toContainText('115-1');
@@ -559,12 +560,13 @@ test.describe('candidates and copy preview', () => {
     await page.getByRole('group', { name: '方案' }).getByRole('button', { name: '排滿・換一批通識' }).click();
     await openView(page, isMobile, '匯出與資料');
     await page.getByRole('button', { name: '複製課號清單' }).click();
-    const preview = page.getByRole('region', { name: '複製課號清單：主方案' });
-    await expect(preview.getByRole('radio', { name: /^主方案・\d 門$/ })).toBeChecked();
+    const preview = page.getByRole('region', { name: '複製課號清單：排滿・換一批通識' });
+    await expect(preview.getByRole('radio', { name: /^排滿・換一批通識・\d 門$/ })).toBeChecked();
+    await expect(preview).toContainText('你正在看「排滿・換一批通識」，不是主方案。');
     await expectNoAxeViolations(page);
     if (isMobile) expect(await smallTargets(page)).toEqual([]);
-    await preview.getByText(/^排滿・換一批通識・/).click();
-    await expect(page.getByRole('region', { name: '複製課號清單：排滿・換一批通識' })).toBeVisible();
+    await preview.getByText(/^主方案・/).click();
+    await expect(page.getByRole('region', { name: '複製課號清單：主方案' })).toBeVisible();
   });
 
   // 易用性審查第 1 名：年級改在課表上方的系級列，按一下年級按鈕就有學分範圍。

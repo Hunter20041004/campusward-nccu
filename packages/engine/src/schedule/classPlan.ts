@@ -226,6 +226,15 @@ export function classNoteMatcher(className: ClassName): (text: string | undefine
 }
 
 /**
+ * 系上會不會直接幫這個系級選上（灌檔）：官方「必修灌檔」而且開課班級是這個系級；或外系開的班、官方備註寫明「這個年級灌檔」。
+ * 複製課號預覽（預設不勾）與選課規則的灌檔提醒都用它，兩邊說法才一致。
+ */
+export function isClassAutoEnrolled(course: ScheduleCourse, className: ClassName): boolean {
+  if (course.official?.enrollmentType === '必修灌檔' && classUnitMatch(course.official.targetGroup, className) === 'class') return true;
+  return classNoteMatch(course.restrictionText, className) === 'enrolled';
+}
+
+/**
  * 某系級本學期的必修（官方修別「必修」）。
  * required：開課班級寫了這個系級（有分班時班別也要對上；開課班級沒分班的都算）。
  * maybe：開課班級只寫系、不分年級（例「經濟系」）；不會自動排入，讓學生一門一門決定。
