@@ -235,8 +235,22 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   const departmentLabels = useMemo(() => new Map(departments.map(({ department: key, label }) => [key, label])), [departments]);
   const departmentNames = useMemo(() => new Map(departments.map(({ department: key, name }) => [key, name])), [departments]);
   const grades = departments.find(({ department: key }) => key === department)?.grades ?? [];
+  const freeDays = preferences?.freeDays ?? [];
+  const noEarly = Boolean(preferences?.noEarly);
+  const hasPreferences = freeDays.length > 0 || noEarly;
+  // 在搜尋裡改偏好：照新的偏好重新藏課（剛才按過「顯示全部」也一樣），回到第一頁。
+  const changePreference = (change: PreferenceChange) => {
+    onPreferences?.(change);
+    setIgnorePreferences(false);
+    resetPaging();
+  };
+  // 多條件搜尋裡改得到的偏好也算已選條件：收起來時看得到、取消得掉（改的是同一份偏好）。
+  const preferenceChips = onPreferences ? [
+    ...freeDays.map((day) => ({ id: `free-${day}`, label: `${DAY_LABELS[day]}空下來`, remove: () => changePreference({ freeDays: freeDays.filter((value) => value !== day) }) })),
+    ...(noEarly ? [{ id: 'no-early', label: '不要早八', remove: () => changePreference({ noEarly: false }) }] : []),
+  ] : [];
   const filterCount = weekdays.length + dayparts.length + (stretch ? 1 : 0)
-    + [generalEducation, department, degree, emi].filter(Boolean).length;
+    + [generalEducation, department, degree, emi].filter(Boolean).length + preferenceChips.length;
   const departmentLabel = department ? `${departmentNames.get(department) ?? department}${grade ? ` ${gradeLabel(grade)}` : ''}` : '';
   const chosen: { id: string; label: string; remove: () => void }[] = [
     ...weekdays.map((day) => ({ id: `day-${day}`, label: DAY_LABELS[day]!, remove: () => setWeekdays(weekdays.filter((value) => value !== day)) })),
@@ -245,6 +259,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
     ...(degree ? [{ id: 'degree', label: DEGREES.find(({ value }) => value === degree)!.label, remove: () => setDegree('') }] : []),
     ...(department ? [{ id: 'department', label: departmentLabel, remove: () => { setDepartment(''); setGrade(''); } }] : []),
     ...(emi ? [{ id: 'emi', label: '英語授課', remove: () => setEmi(false) }] : []),
+    ...preferenceChips,
   ];
   const canFold = filtersOpen && chosen.length > 0;
   const fold = (keepPlace: boolean) => {
@@ -259,6 +274,8 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
       // 收起後那一行已選條件也留在畫面上（看得到、改得到），結果緊接在下面。
       const top = (chosenRef.current ?? resultsRef.current)?.getBoundingClientRect().top;
       if (top !== undefined) window.scrollBy?.(0, top - PHONE_TOP_BAR);
+      // 按鈕跟著條件區藏起來了：焦點移到結果清單，不掉到 body（鍵盤、報讀從結果接著走）。
+      listRef.current?.focus({ preventScroll: true });
       return;
     }
     if (anchor.current === null) return;
@@ -280,15 +297,6 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   });
   // 學制只是縮小範圍，單獨開著不列出全校的課。
   const filtering = Boolean(query.trim() || weekdays.length || dayparts.length || stretch || generalEducation || department || emi);
-  const freeDays = preferences?.freeDays ?? [];
-  const noEarly = Boolean(preferences?.noEarly);
-  const hasPreferences = freeDays.length > 0 || noEarly;
-  // 在搜尋裡改偏好：照新的偏好重新藏課（剛才按過「顯示全部」也一樣），回到第一頁。
-  const changePreference = (change: PreferenceChange) => {
-    onPreferences?.(change);
-    setIgnorePreferences(false);
-    resetPaging();
-  };
   const excluded = useMemo(() => new Set(within?.exclude ?? []), [within]);
   const { fits, clashing, allClash, results, hiddenCount, hiddenReasons, clashCount } = useMemo(() => {
     if (!filtering) return { fits: [], clashing: [], allClash: false, results: [], hiddenCount: 0, hiddenReasons: [], clashCount: 0 };
@@ -645,7 +653,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
                 </Chip>
               );
             })}
-            <Chip className="ml-1.5" pressed={noEarly} onClick={() => changePreference({ noEarly: !noEarly })}>不要早八</Chip>
+            <Chip className="ml-1.5" pressed={noEarly} onClick={() => changePreference({ noEarly: !noEarly })}>不要早八（A、B、1 節）</Chip>
           </div>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -677,6 +685,8 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
               <span className="sr-only">開課系所</span>
               <select
                 className="select select-sm min-h-11 w-auto max-w-[13rem]"
+                // 手機上長的全名會被切掉：選好後滑過看得到全名（收起後的已選條件也寫全名）。
+                title={department ? departmentNames.get(department) ?? department : undefined}
                 value={department}
                 onChange={(event) => { setDepartment(event.target.value); setGrade(''); resetPaging(); }}
               >
@@ -815,6 +825,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             <ul
               ref={listRef}
               aria-label="搜尋結果"
+              tabIndex={-1}
               className={`relative min-h-0 flex-1 overflow-y-auto ${phone ? 'divide-y divide-base-300 px-0' : 'divide-y divide-base-300 px-2'}`}
               onScroll={(event) => { if (event.currentTarget.scrollTop > 16) fold(false); }}
             >
