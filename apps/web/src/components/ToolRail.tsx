@@ -62,8 +62,9 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
   }, [aiOpen, folded, nudge, nudgeHidden, nudgeWaiting]);
 
   const showBubble = Boolean(assistant && nudge) && !aiOpen && !nudgeHidden && !nudgeWaiting && folded !== nudge;
-  // 右欄底部那格：還沒收起前留著；收合動畫期間用最後一則提醒撐住高度，提醒沒了也不會突然跳。
-  const reserveSpot = Boolean(nudge) && !aiOpen && folded !== nudge;
+  // 右欄底部那格：泡泡出現才展開、還沒收起前留著；收合動畫期間用最後一則提醒撐住高度，提醒沒了也不會突然跳。
+  // 還在等提示條時先不展開，不然右欄底部會白白空著約 64px、最久 15 秒（審查 2026-12-13 S3）。
+  const reserveSpot = Boolean(nudge) && !aiOpen && folded !== nudge && !nudgeWaiting;
   const [spotText, setSpotText] = useState(nudge);
   if (nudge && nudge !== spotText) setSpotText(nudge);
   const showDot = Boolean(assistant && nudge) && !aiOpen && (!nudgeWaiting || folded === nudge);
@@ -106,7 +107,7 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
               </div>
             )}
             {/*
-              有提醒就先留好這格（等提示條、出現都在格子裡），右欄捲動區不跟著縮放、搜尋結果不跳；
+              有提醒就先排好這格裡看不見的佔位；等提示條時這格收著，泡泡出現才展開（200ms，減少動態時直接開）；
               收起（8 秒、課卡面板打開）或提醒沒了，這格慢慢收合讓出空間（減少動態時直接收）。
               role=status 一直都在，泡泡出現時才把內容放進去，報讀器才念得出來；佔位的那份不在報讀區裡。
             */}

@@ -120,9 +120,11 @@ export function CopyListPreview({ plans, defaultPlanId, mainPlanId, termLabel, c
             {warnings.map((warning) => <li key={warning}>{warning}</li>)}
           </ul>
           <p className="text-xs">可以先回課表調整。</p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn btn-primary btn-sm min-h-11" onClick={onBack}>回課表處理</button>
             <button type="button" className="btn btn-sm min-h-11" disabled={!chosen.length} onClick={() => onCopy(chosen, planName)}>仍要複製</button>
+            {/* 這時正是學生納悶課號怎麼變少的時候，「另 M 門不用登記」跟著「仍要複製」說（審查 2026-12-13 S6）。 */}
+            {autoLeftOut > 0 && <p className="text-sm">另 {autoLeftOut} 門不用登記</p>}
           </div>
         </div>
       )}

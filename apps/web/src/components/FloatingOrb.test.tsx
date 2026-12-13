@@ -128,7 +128,8 @@ describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
   // 有衝堂提醒就先留好同一個固定的位置：等提示條、出現都在這格裡，高度不變。
   // 後續審查：收起後這格要讓出來（慢慢收合，不讓搜尋結果跳；減少動態時直接收），
   // 報讀用的 role=status 一直都在，泡泡出現時才把文字放進去（不靠取消 aria-hidden 來念）。
-  test('keeps one fixed spot for the nudge from the start, and announces it through an always-present status region', () => {
+  // 審查（2026-12-13）S3：等提示條的那段時間這格先不展開，泡泡真的出現才打開。
+  test('keeps the nudge spot ready but closed while waiting, opens it with the bubble, and announces it through an always-present status region', () => {
     vi.useFakeTimers();
     const slot = document.createElement('div');
     document.body.append(slot);
@@ -136,19 +137,20 @@ describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
       const nudge = '有 1 個衝堂，要我幫忙看看嗎？';
       const rail = (ai: Partial<Parameters<typeof ToolRail>[0]['ai']>) => <ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={{ open: false, onToggle: vi.fn(), nudge, nudgeSlot: slot, ...ai }} />;
       const { rerender } = render(rail({ nudgeWaiting: true }));
-      // 還在等提示條：位置已經留好（看不見、報讀器也不念），泡泡還沒出現，報讀區是空的。
+      // 還在等提示條：泡泡還沒出現，報讀區是空的；這格先收著（審查 2026-12-13 S3：不然右欄底部白白空著約 64px、最久 15 秒），
+      // 看不見的佔位已經排好，泡泡出現時用同樣的高度展開。
       const status = within(slot).getByRole('status');
       expect(status).toBeEmptyDOMElement();
       expect(screen.queryByRole('button', { name: nudge })).toBeNull();
       const spot = slot.querySelector('[data-nudge-spot]') as HTMLElement;
-      expect(spot).toHaveClass('grid-rows-[1fr]');
+      expect(spot).toHaveClass('grid-rows-[0fr]');
       const placeholder = spot.querySelector('[data-nudge-placeholder]') as HTMLElement;
       expect(placeholder).toHaveClass('invisible');
       expect(placeholder).toHaveAttribute('aria-hidden', 'true');
       expect(placeholder).toHaveTextContent(nudge);
       expect(status.contains(placeholder)).toBe(false);
       rerender(rail({ nudgeWaiting: false }));
-      // 出現：同一個報讀區裡放進泡泡（文字是新插入的，不是取消隱藏），位置不變。
+      // 出現：同一個報讀區裡放進泡泡（文字是新插入的，不是取消隱藏），這格才展開（200ms，減少動態時直接開）。
       const bubble = screen.getByRole('button', { name: nudge });
       expect(within(slot).getByRole('status')).toBe(status);
       expect(status.contains(bubble)).toBe(true);

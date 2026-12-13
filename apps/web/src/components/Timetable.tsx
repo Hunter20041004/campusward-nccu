@@ -480,11 +480,8 @@ export function Timetable(props: TimetableProps) {
   }, [blocks, days]);
   // 被前面幾節開始的課蓋住、這一節自己又沒有課開始的格子：不算一格（報讀器不會讀到空格），由上面那一格用 aria-rowspan 跨過來。
   const continued = (row: number, column: number) => !blocksAt.has(`${row}-${column}`) && (targets[row]?.[column] ?? []).some((id) => id !== cellId(row, column));
-  const rowSpanAt = (row: number, column: number) => {
-    let span = 1;
-    while (row + span < periods.length && continued(row + span, column)) span += 1;
-    return span;
-  };
+  // 這一格要跨幾節：照從這一節開始的課自己佔的節數（衝堂時另一門課從中間開始，也不會把前一門截短，審查 2026-12-13 N1）；沒有課開始的空格只佔一節。
+  const rowSpanAt = (row: number, column: number) => Math.max(1, ...(blocksAt.get(`${row}-${column}`) ?? []).map((block) => block.span));
   const gridRef = useRef<HTMLDivElement>(null);
   const navElements = useRef(new Map<string, HTMLElement>());
   const navRef = (id: string) => (element: HTMLElement | null) => {
@@ -504,6 +501,8 @@ export function Timetable(props: TimetableProps) {
   };
   const onGridKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (!active || !GRID_KEYS.has(event.key)) return;
+    // Alt＋方向鍵、Cmd＋方向鍵（Mac 的上一頁／下一頁、行首行尾）留給瀏覽器，不攔（審查 2026-12-13 S1）。Cmd＋Home／End 仍是跳到表頭表尾。
+    if (event.altKey || (event.metaKey && event.key.startsWith('Arrow'))) return;
     event.preventDefault();
     const next = moveSpot(targets, active, event.key, event.ctrlKey || event.metaKey);
     if (!next) return;

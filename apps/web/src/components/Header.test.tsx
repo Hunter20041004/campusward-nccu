@@ -18,10 +18,10 @@ test('the not-official note is 12px on every screen', () => {
   expect(note.className).not.toMatch(/text-\[/);
 });
 
-// 2026-12-13 #13b：頂列學期小膠囊用減半的凸起陰影（raised-sm）。
-test('the term pill uses the small raised shadow', () => {
+// 審查（2026-12-13）M3：頂列學期小膠囊不是按鈕，不在小按鈕陰影減半的範圍內，維持原本的凸起陰影（raised）。
+test('the term pill keeps the original raised shadow', () => {
   render(<Header termLabel="測試學期" onGuide={vi.fn()} />);
   const pill = screen.getByText('測試學期');
-  expect(pill).toHaveClass('raised-sm');
-  expect(pill).not.toHaveClass('raised');
+  expect(pill).toHaveClass('raised');
+  expect(pill).not.toHaveClass('raised-sm');
 });

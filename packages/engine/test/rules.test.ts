@@ -325,6 +325,28 @@ test('several unsure 灌檔 courses: one reminder listing each with its class', 
   expect(reminders[0]?.message).toBe('這 2 門只幫特定的班灌檔，若你是那班，系上會直接幫你選上；不是的話要自己登記。「資訊一」：微積分；「外文中」：大學英文（一）。設好系級就能幫你判斷。');
 });
 
+// 審查（2026-12-13）S4：研究生不能用系級列設大學部的班（改了會變成大學部、學分上下限也跟著變），系級寫了卻看不懂也一樣：不叫他們去設系級。
+describe('the 設好系級 nudge on unsure 灌檔 courses', () => {
+  const unsure = [entry({ title: '微積分', official: { enrollmentType: '必修灌檔', targetGroup: '資訊一' } })];
+  const message = (profile: Parameters<typeof checkEnrollmentRules>[1]) => checkEnrollmentRules(unsure, profile, rules).find(({ id }) => id === 'auto-enrolled')?.message ?? '';
+
+  test('is offered to an undergraduate without a class', () => {
+    expect(message(undergrad(1))).toContain('設好系級就能幫你判斷。');
+  });
+
+  test('is not offered to a graduate student', () => {
+    const text = message({ level: 'graduate', year: 1 });
+    expect(text).toContain('微積分 是給「資訊一」灌檔的');
+    expect(text).not.toContain('設好系級');
+  });
+
+  test('is not offered when a class is set but cannot be read', () => {
+    const text = message({ ...undergrad(2), className: '某某學程' });
+    expect(text).toContain('微積分 是給「資訊一」灌檔的');
+    expect(text).not.toContain('設好系級');
+  });
+});
+
 // 審查 f1-c（2026-12-13）：合併的灌檔提醒不用「課名（班級）」：課名本身常有括號（大學英文（一）），同名同班的幾個班也不重複列。
 describe('merged 灌檔 reminders list courses by class', () => {
   const auto = (title: string, targetGroup: string, code?: string) => entry({ title, ...(code ? { code } : {}), official: { enrollmentType: '必修灌檔', targetGroup } });

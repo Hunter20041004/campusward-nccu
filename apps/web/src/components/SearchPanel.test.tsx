@@ -295,6 +295,34 @@ describe('finding the right section', () => {
     expect(onPreferences).toHaveBeenLastCalledWith({ freeDays: [] });
   });
 
+  // 審查（2026-12-13）M1：上排「只找這天」和下排「空堂日」長得一樣、意思相反，兩排都要有看得到、不一樣的說明；
+  // 一到日七顆不拆行（「日」不會單獨掉到下一行），「不要早八」自己一行。
+  test('the two weekday rows in 多條件搜尋 have visible, different labels and keep their seven days together', async () => {
+    const user = userEvent.setup();
+    panel('經濟', { preferences: { freeDays: [], noEarly: false }, onPreferences: vi.fn() });
+    await openFilters(user);
+    const only = screen.getByRole('group', { name: '星期' });
+    const keepFree = screen.getByRole('group', { name: '偏好' });
+    expect(within(only).getByText('只找這天')).toBeVisible();
+    expect(within(keepFree).getByText('想整天空著的日子（這天不排課）')).toBeVisible();
+    expect(within(only).queryByText('想整天空著的日子（這天不排課）')).toBeNull();
+    expect(within(keepFree).queryByText('只找這天')).toBeNull();
+    expect(within(keepFree).queryByText('空堂日')).toBeNull();
+    // 七顆星期鈕各自包在不換行的一組裡。
+    const days = (group: HTMLElement, name: RegExp) => within(group).getAllByRole('button', { name });
+    for (const buttons of [days(only, /^週[一二三四五六日]$/), days(keepFree, /^週[一二三四五六日]空下來$/)]) {
+      expect(buttons).toHaveLength(7);
+      const row = buttons[0]!.parentElement!;
+      expect(buttons.every((button) => button.parentElement === row)).toBe(true);
+      expect(row).toHaveClass('flex-nowrap');
+      expect(row.children).toHaveLength(7);
+    }
+    // 不要早八不和空堂日的七顆擠在同一行。
+    const noEarly = within(keepFree).getByRole('button', { name: /不要早八/ });
+    expect(noEarly.parentElement).not.toBe(days(keepFree, /空下來$/)[0]!.parentElement);
+    expect(noEarly.parentElement).not.toBe(days(keepFree, /空下來$/)[0]!.parentElement!.parentElement);
+  });
+
   test('the preference toggles in search change the results the same way as 條件 does', async () => {
     const user = userEvent.setup();
     // 模擬 App：同一份偏好，兩邊都讀它。
@@ -372,6 +400,9 @@ describe('finding the right section', () => {
     expect(menu).not.toHaveAttribute('title');
     await user.selectOptions(menu, '經濟學系');
     expect(menu).toHaveAttribute('title', '經濟學系');
+    // 審查（2026-12-13）S5：長全名不壓到右邊的下拉箭頭：字切在內容框（右邊留給箭頭的空間不放字）。
+    expect(menu).toHaveClass('overflow-clip');
+    expect(menu).toHaveClass('[overflow-clip-margin:content-box]');
   });
 
   test('without a way to save preferences the search shows no preference toggles', async () => {

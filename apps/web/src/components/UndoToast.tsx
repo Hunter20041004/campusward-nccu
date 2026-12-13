@@ -1,8 +1,12 @@
 import { ArrowLeftRight, TriangleAlert, Undo2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ClashFix } from './ClashFix.ts';
 
 const UNDO_WINDOW_MS = 15_000;
+
+/** 提示條外面、可以回去的那個元素（body 和提示條裡的按鈕不算）。 */
+const outside = (element: EventTarget | null, root: HTMLElement | null): HTMLElement | null =>
+  element instanceof HTMLElement && element !== document.body && !root?.contains(element) ? element : null;
 
 /** 每次修改後提示條顯示 15 秒（設計 6.1：做錯可以一鍵復原）；changeId 換了就重新計時（兩次修改的說明文字可能相同）。 */
 /** action：加了會衝堂的課時，旁邊直接放「換到不衝堂的班」（易用性審查第 4 名）。 */
@@ -18,7 +22,19 @@ export function UndoToast({ label, changeId = null, onUndo, onExpire, onClose, a
     const timer = window.setTimeout(onExpire, UNDO_WINDOW_MS);
     return () => window.clearTimeout(timer);
   }, [shown, changeId, onExpire]);
+  // 「關閉」按下後按鈕跟著消失，焦點會掉到 body（審查 2026-12-13 S2）：記住提示條出現時、或焦點進到提示條前在哪，關閉時回到那裡。
+  const root = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (shown) returnTo.current = outside(document.activeElement, root.current);
+  }, [shown, changeId]);
   const close = () => {
+    const active = document.activeElement;
+    if (active === document.body || root.current?.contains(active)) {
+      // 原本那裡不在了（例如「加入」換成「已加入」）：回到主要內容的標題。
+      const back = returnTo.current?.isConnected ? returnTo.current : document.querySelector<HTMLElement>('main :is(h1, h2)[tabindex="-1"]');
+      back?.focus();
+    }
     if (label) setClosed({ label, changeId });
     onClose?.();
   };
@@ -28,8 +44,13 @@ export function UndoToast({ label, changeId = null, onUndo, onExpire, onClose, a
     : undefined;
   return (
     <div
+      ref={root}
       role="status"
       aria-label="最近的修改"
+      onFocus={(event) => {
+        const spot = outside(event.relatedTarget, root.current);
+        if (spot) returnTo.current = spot;
+      }}
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 md:bottom-5 md:left-6 md:right-auto md:w-[calc((100vw-9.5rem)/2)] md:justify-center md:px-0 lg:left-[max(1.5rem,calc((100vw-1600px)/2+1.5rem))] lg:w-[calc((min(100vw,1600px)-10.5rem)*1.55/2.55)]"
     >

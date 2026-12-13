@@ -39,8 +39,16 @@ describe('soft-relief shadows', () => {
     expect(flat.match(/:active \{/g)).toHaveLength(1);
   });
 
-  test('small raised pills have a raised-sm utility with the same half shadow', () => {
-    expect(block('@utility raised-sm')).toContain(`box-shadow: ${RAISED_SMALL};`);
+  // 審查（2026-12-13）M3：頂列學期小膠囊不是按鈕，不在減半範圍內，用回原本的 raised；raised-sm 不再存在。
+  test('there is no separate raised-sm utility', () => {
+    expect(block('@utility raised-sm')).toBeUndefined();
+  });
+});
+
+// 審查（2026-12-13）M2：daisyUI 的 btn-xs 預設字級是 11px（0.6875rem），全站最小字 12px。
+describe('extra-small buttons', () => {
+  test('use at least 12px text', () => {
+    expect(block('.btn-xs')).toContain('--fontsize: 0.75rem;');
   });
 });
 

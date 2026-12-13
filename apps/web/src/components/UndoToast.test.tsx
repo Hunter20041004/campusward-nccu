@@ -88,3 +88,46 @@ test('aligns to the left timetable column on desktop instead of straddling the c
   expect(toast.className).toContain('md:right-auto');
   expect(toast.className).toContain('md:justify-center');
 });
+
+// 審查（2026-12-13）S2：按「關閉」後提示條連同按鈕一起消失，焦點不能掉到 body（鍵盤使用者要從頭 Tab）。
+test('after 關閉, focus goes back to where it was before the toast', async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <>
+      <button type="button">加入</button>
+      <UndoToast label={null} onUndo={vi.fn()} onExpire={vi.fn()} />
+    </>,
+  );
+  const origin = screen.getByRole('button', { name: '加入' });
+  origin.focus();
+  rerender(
+    <>
+      <button type="button">加入</button>
+      <UndoToast label="已加入「統計學」" changeId={1} onUndo={vi.fn()} onExpire={vi.fn()} />
+    </>,
+  );
+  await user.tab();
+  expect(document.activeElement).toHaveAccessibleName('復原');
+  await user.click(screen.getByRole('button', { name: '關閉' }));
+  expect(screen.queryByRole('button', { name: '關閉' })).toBeNull();
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement).toBe(origin);
+});
+
+test('after 關閉, when the earlier spot is gone, focus goes to the main heading', async () => {
+  const user = userEvent.setup();
+  const view = (withOrigin: boolean, label: string | null) => (
+    <>
+      <main><h2 tabIndex={-1}>課程搜尋</h2>{withOrigin && <button type="button">加入</button>}</main>
+      <UndoToast label={label} changeId={1} onUndo={vi.fn()} onExpire={vi.fn()} />
+    </>
+  );
+  const { rerender } = render(view(true, null));
+  screen.getByRole('button', { name: '加入' }).focus();
+  rerender(view(true, '已加入「統計學」'));
+  // 加入的那顆按鈕被換掉了（例如變成「已加入」）。
+  rerender(view(false, '已加入「統計學」'));
+  await user.click(screen.getByRole('button', { name: '關閉' }));
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: '課程搜尋' }));
+});

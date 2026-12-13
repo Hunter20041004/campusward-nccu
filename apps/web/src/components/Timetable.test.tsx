@@ -129,6 +129,14 @@ describe('keyboard: the whole grid is one Tab stop', () => {
     expect(within(rows[1]!).getAllByRole('gridcell')).toHaveLength(5);
   });
 
+  // 審查（2026-12-13）N1：衝堂時另一門課從中間那節開始，前一門課那格的 aria-rowspan 仍要是它自己佔的節數。
+  test('in a clash, the first course still spans all of its own periods', () => {
+    setup({ entries: [stats, accounting], conflicts: [conflict] });
+    const cellOf = (name: RegExp) => within(grid()).getByRole('button', { name }).closest('[role="gridcell"]')!;
+    expect(cellOf(/統計學/)).toHaveAttribute('aria-rowspan', '3');
+    expect(cellOf(/會計學/)).toHaveAttribute('aria-rowspan', '2');
+  });
+
   // 審查 f：佔好幾節的課，後面幾列原本是空的 gridcell，報讀器會讀到一堆空格。第一格標 aria-rowspan，被蓋住的那幾格不再算格子。
   test('a course over several periods spans its rows, so no empty cells are left under it, and every free slot is still clickable', () => {
     const onFindSlot = vi.fn();
@@ -225,6 +233,22 @@ describe('keyboard: the whole grid is one Tab stop', () => {
     expect(document.activeElement).toHaveAccessibleName('找週三 1 節的課');
     await user.click(within(grid()).getByRole('button', { name: /夜間課/ }));
     expect(focusables()).toEqual([within(grid()).getByRole('button', { name: /夜間課/ })]);
+  });
+
+  // 審查（2026-12-13）S1：Alt＋方向鍵、Cmd＋左右（瀏覽器上一頁／下一頁）是給瀏覽器的，課表不攔。
+  test('leaves Alt+Arrow and Cmd+Arrow to the browser', async () => {
+    const { user } = keyboardSetup();
+    await tabIn(user);
+    const before = document.activeElement;
+    for (const init of [{ key: 'ArrowRight', altKey: true }, { key: 'ArrowLeft', altKey: true }, { key: 'ArrowDown', altKey: true }, { key: 'ArrowRight', metaKey: true }, { key: 'ArrowLeft', metaKey: true }, { key: 'Home', altKey: true }]) {
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+      document.activeElement!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(before);
+    }
+    // 一般方向鍵照樣在格子間移動。
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).not.toBe(before);
   });
 
   test('cells under a course are not separate buttons', () => {

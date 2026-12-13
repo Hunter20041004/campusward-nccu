@@ -622,12 +622,16 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
 
       <fieldset id="search-filters" hidden={!filtersOpen} className="well space-y-1.5 rounded-2xl p-2.5">
         <legend className="sr-only">篩選</legend>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="星期">
-          {WEEKDAYS.map((day) => (
-            <Chip key={day} label={DAY_LABELS[day]} pressed={weekdays.includes(day)} onClick={() => { setWeekdays(toggle(weekdays, day)); resetPaging(); }}>
-              {DAY_LABELS[day]!.slice(1)}
-            </Chip>
-          ))}
+        {/* 兩排星期意思相反，各自寫清楚（審查 2026-12-13）：這排只找那天的課；下面偏好那排是「這天不排課」。七顆不拆行，「日」不會單獨掉下去。 */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="星期">
+          <span className="text-sm font-bold">只找這天</span>
+          <div className="flex flex-nowrap gap-1.5">
+            {WEEKDAYS.map((day) => (
+              <Chip key={day} label={DAY_LABELS[day]} pressed={weekdays.includes(day)} onClick={() => { setWeekdays(toggle(weekdays, day)); resetPaging(); }}>
+                {DAY_LABELS[day]!.slice(1)}
+              </Chip>
+            ))}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="時段">
@@ -641,22 +645,28 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         </div>
         {onPreferences && (
           // 偏好（和「條件」同一份）：這裡改，條件那邊也會變，之後每次找課都套用。
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="偏好">
-            <span className="text-sm font-bold">空堂日</span>
-            {WEEKDAYS.map((day) => {
-              const free = freeDays.includes(day);
-              return (
-                <Chip
-                  key={day}
-                  label={`${DAY_LABELS[day]}空下來`}
-                  pressed={free}
-                  onClick={() => changePreference({ freeDays: free ? freeDays.filter((value) => value !== day) : [...freeDays, day].sort() })}
-                >
-                  {DAY_LABELS[day]!.slice(1)}
-                </Chip>
-              );
-            })}
-            <Chip className="ml-1.5" pressed={noEarly} onClick={() => changePreference({ noEarly: !noEarly })}>不要早八（A、B、1 節）</Chip>
+          <div className="space-y-1.5" role="group" aria-label="偏好">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-sm font-bold">想整天空著的日子（這天不排課）</span>
+              <div className="flex flex-nowrap gap-1.5">
+                {WEEKDAYS.map((day) => {
+                  const free = freeDays.includes(day);
+                  return (
+                    <Chip
+                      key={day}
+                      label={`${DAY_LABELS[day]}空下來`}
+                      pressed={free}
+                      onClick={() => changePreference({ freeDays: free ? freeDays.filter((value) => value !== day) : [...freeDays, day].sort() })}
+                    >
+                      {DAY_LABELS[day]!.slice(1)}
+                    </Chip>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex">
+              <Chip pressed={noEarly} onClick={() => changePreference({ noEarly: !noEarly })}>不要早八（A、B、1 節）</Chip>
+            </div>
           </div>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -687,8 +697,10 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
             <label className="min-w-0">
               <span className="sr-only">開課系所</span>
               <select
-                className="select select-sm min-h-11 w-auto max-w-[13rem]"
+                className="select select-sm min-h-11 w-auto max-w-[13rem] overflow-clip [overflow-clip-margin:content-box]"
                 // 手機上長的全名會被切掉：選好後滑過看得到全名（收起後的已選條件也寫全名）。
+                // 放不下時字切在內容框，不壓到右邊的下拉箭頭（審查 2026-12-13 S5）：Chrome 的新式選單（base-select）不吃 text-overflow，
+                // 字會一路排到框邊；其他瀏覽器照 daisyUI 顯示刪節號。右邊留給箭頭的 2.25rem 在 styles.css。
                 title={department ? departmentNames.get(department) ?? department : undefined}
                 value={department}
                 onChange={(event) => { setDepartment(event.target.value); setGrade(''); resetPaging(); }}

@@ -182,7 +182,7 @@ export function checkEnrollmentRules(
     }
   });
 
-  autoEnrolledReminders(courses, profile.className ? parseClassName(profile.className) : null)
+  autoEnrolledReminders(courses, profile.className ? parseClassName(profile.className) : null, profile)
     .forEach(({ message, courseKeys }) => remind('auto-enrolled', 'info', message, courseKeys));
 
   return reminders;
@@ -201,7 +201,7 @@ type AutoEnrolledKind = 'own' | 'clash' | 'other' | 'unsure' | 'blank';
  * 合併時依班級分組列課名（「外文中」：大學英文（一）），不用「課名（班級）」：課名常有括號；同名同班的幾個班只列一次（審查 f1-c）。
  * own、clash 兩則只列課名，所以同名不同班也只算一門（不會出現「經濟學、經濟學」）。
  */
-function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: ClassName | null): { message: string; courseKeys: string[] }[] {
+function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: ClassName | null, profile: IdentityProfile): { message: string; courseKeys: string[] }[] {
   const targetOf = (course: ScheduleCourse) => course.official?.targetGroup.trim() ?? '';
   const registerKind = (course: ScheduleCourse): Exclude<AutoEnrolledKind, 'own'> => {
     const targetGroup = targetOf(course);
@@ -256,7 +256,9 @@ function autoEnrolledReminders(courses: readonly ScheduleEntry[], className: Cla
   add(groups.other,
     (course) => `${course.title} 是給「${targetOf(course)}」灌檔的，你不在這班，要自己登記。`,
     (unique) => `這 ${unique.length} 門是給別班灌檔的，你要自己登記。${byClass(unique)}。`);
-  const setClass = className ? '' : '設好系級就能幫你判斷。';
+  // 只在大學部還沒設系級時提：研究生在系級列只能設大學部的班（改了會變成大學部、學分上下限也跟著變），
+  // 系級寫了卻看不懂也不叫他再設一次（審查 2026-12-13 S4）。
+  const setClass = className || profile.level === 'graduate' || profile.className ? '' : '設好系級就能幫你判斷。';
   add(groups.unsure,
     (course) => `${course.title} 是給「${targetOf(course)}」灌檔的：若你是這班，系上會直接幫你選上；不是的話要自己登記。${setClass}`,
     (unique) => `這 ${unique.length} 門只幫特定的班灌檔，若你是那班，系上會直接幫你選上；不是的話要自己登記。${byClass(unique)}。${setClass}`);

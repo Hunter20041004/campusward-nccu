@@ -258,8 +258,9 @@ describe('copy preview', () => {
     expect(dialog).not.toHaveTextContent(/另 \d+ 門不用登記/);
   });
 
-  // 審查 f1-b（2026-12-13）：「另 M 門不用登記」是說給「複製 N 個課號」按鈕聽的；有警告、按鈕收起來時不單獨出現。
-  test('hides the left-out note while warnings hide the copy button', async () => {
+  // 審查 f1-b（2026-12-13）：「另 M 門不用登記」是說給複製按鈕聽的；有警告、「複製 N 個課號」收起來時不在底下單獨出現。
+  // 審查（2026-12-13）S6：這時正是學生納悶課號怎麼變少的時候，改放在「仍要複製」旁邊。
+  test('moves the left-out note next to 仍要複製 while warnings hide the copy button', async () => {
     const user = userEvent.setup();
     const official = (targetGroup: string) => ({
       semesterSpan: '單學期科目', degreeLevel: '學士班', fee: '免費', targetGroup, requirementKind: '必修', generalEducation: '',
@@ -273,9 +274,41 @@ describe('copy preview', () => {
     });
     await user.click(screen.getByRole('button', { name: '複製課號清單' }));
     const dialog = screen.getByRole('region', { name: /複製課號清單/ });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('超過學分上限');
+    const alert = within(dialog).getByRole('alert');
+    expect(alert).toHaveTextContent('超過學分上限');
     expect(within(dialog).queryByRole('button', { name: /^複製 \d+ 個課號$/ })).toBeNull();
-    expect(dialog).not.toHaveTextContent(/另 \d+ 門不用登記/);
+    const note = within(dialog).getByText('另 2 門不用登記');
+    expect(alert).toContainElement(note);
+    expect(note.parentElement).toContainElement(within(alert).getByRole('button', { name: '仍要複製' }));
+    // 只說一次，不在底下另外再說。
+    expect(within(dialog).getAllByText(/另 \d+ 門不用登記/)).toHaveLength(1);
+  });
+
+  test('a clash also keeps the left-out note, next to 仍要複製', async () => {
+    const user = userEvent.setup();
+    const official = (targetGroup: string) => ({
+      semesterSpan: '單學期科目', degreeLevel: '學士班', fee: '免費', targetGroup, requirementKind: '必修', generalEducation: '',
+      language: '中文', enrollmentType: '必修灌檔', remoteMode: '', core: false, emi: false,
+    });
+    const withOfficial = (base: ScheduleEntry, targetGroup: string): ScheduleEntry => ({ ...base, course: { ...base.course, official: official(targetGroup) } });
+    setup({
+      entries: [withOfficial(entry('703007001'), '資訊二'), timed('042112001', '臺灣政治', 960, 1140), timed('000603001', '民法概要', 960, 1080)],
+      className: '資訊二',
+    });
+    await user.click(screen.getByRole('button', { name: '複製課號清單' }));
+    const dialog = screen.getByRole('region', { name: /複製課號清單/ });
+    const alert = within(dialog).getByRole('alert');
+    expect(alert).toHaveTextContent('「臺灣政治」與「民法概要」衝堂');
+    const note = within(alert).getByText('另 1 門不用登記');
+    expect(note.parentElement).toContainElement(within(alert).getByRole('button', { name: '仍要複製' }));
+    expect(within(dialog).getAllByText(/另 \d+ 門不用登記/)).toHaveLength(1);
+  });
+
+  test('says nothing about left-out courses next to 仍要複製 when none are left out', async () => {
+    const user = userEvent.setup();
+    setup({ entries: [timed('042112001', '臺灣政治', 960, 1140), timed('000603001', '民法概要', 960, 1080)] });
+    await user.click(screen.getByRole('button', { name: '複製課號清單' }));
+    expect(within(screen.getByRole('region', { name: /複製課號清單/ })).getByRole('alert')).not.toHaveTextContent(/不用登記/);
   });
 
   test('says nothing extra when no course is left out for being auto-enrolled', async () => {

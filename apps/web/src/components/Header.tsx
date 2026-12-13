@@ -12,7 +12,7 @@ export function Header({ termLabel, fetchedAt, onGuide }: { termLabel: string; f
           <span>Campusward<span className="max-md:hidden"> 排課</span></span>
         </a>
         <span
-          className="raised-sm shrink-0 rounded-full px-2 py-0.5 text-xs font-bold tabular md:px-3 md:py-1 md:text-sm"
+          className="raised shrink-0 rounded-full px-2 py-0.5 text-xs font-bold tabular md:px-3 md:py-1 md:text-sm"
           title={updatedDate ? `目前課程資料：${termLabel} 學期（更新日期 ${updatedDate}）` : undefined}
         >
           {termLabel}

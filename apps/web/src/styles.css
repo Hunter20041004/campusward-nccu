@@ -96,12 +96,6 @@
   box-shadow: -5px -5px 15px rgb(252 252 252), 6px 6px 18px -14px rgb(135 135 135 / 0.3), 7px 6px 7px -6px rgb(0 0 0 / 0.08);
 }
 
-/* 小膠囊（例如頂列學期）用的凸起：位移與模糊各取 raised 的一半，顏色與光線方向不變（2026-12-13）。 */
-@utility raised-sm {
-  background: var(--color-base-100);
-  box-shadow: -2.5px -2.5px 7.5px rgb(252 252 252), 3px 3px 9px -7px rgb(135 135 135 / 0.3), 3.5px 3px 3.5px -3px rgb(0 0 0 / 0.08);
-}
-
 @utility crater {
   background: var(--color-base-100);
   box-shadow:
@@ -181,6 +175,10 @@
 /* 小按鈕（btn-sm、btn-xs、圓形與方形圖示鈕）陰影減半：位移與模糊各取一半，顏色、光線方向與按下的凹陷不變（2026-12-13）。 */
 .btn:is(.btn-sm, .btn-xs, .btn-circle, .btn-square):not(.tab-selected):not(.btn-ghost):not(:disabled):not(:active) {
   box-shadow: -2.5px -2.5px 7.5px rgb(252 252 252), 3px 3px 9px -7px rgb(135 135 135 / 0.3), 3.5px 3px 3.5px -3px rgb(0 0 0 / 0.08);
+}
+/* daisyUI 的 btn-xs 預設字級 11px（0.6875rem）；全站最小字 12px（2026-12-13）。 */
+.btn-xs {
+  --fontsize: 0.75rem;
 }
 .btn:not(.btn-ghost):active {
   box-shadow: inset 2px 3px 6px -1px rgb(0 0 0 / 0.22), inset -3px -3px 6px -2px rgb(255 255 255);
