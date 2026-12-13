@@ -274,4 +274,55 @@ describe('wishlist-aware conflicts & add-drop guidance (§4.7, §9)', () => {
     const freeWait = guidance.cards.find((c) => c.situation === 'unconflicted-wait');
     expect(freeWait?.advice).toContain('自動補上');
   });
+
+  test('simulateWishlist in s2 clears rejected for retried Stage 1 lost course and respects interleaved priority', () => {
+    const s1Lost = makeCourse({ code: '306049001', title: '程式設計一', meetings: [{ day: 3, start: 970, end: 1080, label: '三78' }] });
+    // ge1 (Stage 2) placed BEFORE s1Lost (Stage 1 lost) -> ge1 must win over s1Lost in Stage 2!
+    const simInterleaved = simulateWishlist(
+      [entry(ge1), entry(s1Lost, { stage1Result: 'lost' })],
+      mis1bProfile,
+      rules,
+      { phase: 's2' },
+    );
+    expect(simInterleaved.got.map((e) => e.course.code)).toContain('090101001');
+    expect(simInterleaved.rejected[s1Lost.key]).toBeDefined();
+
+    // When s1Lost succeeds in Stage 2 (no conflict), it must NOT remain in sim.rejected!
+    const soloLost = makeCourse({ code: '306049001', title: '程式設計一', meetings: [{ day: 1, start: 850, end: 960, label: '一56' }] });
+    const simRetried = simulateWishlist(
+      [entry(soloLost, { stage1Result: 'lost' })],
+      mis1bProfile,
+      rules,
+      { phase: 's2' },
+    );
+    expect(simRetried.got.map((e) => e.course.code)).toContain('306049001');
+    expect(simRetried.rejected[soloLost.key]).toBeUndefined();
+  });
+
+  test('buildAddDropGuidance handles cross-stage same-slot backup-won, dropped-only slots, and first-lost backup-won', () => {
+    const s1Backup = makeCourse({ code: '306099001', title: '資料結構', meetings: [{ day: 3, start: 970, end: 1080, label: '三78' }] });
+    // Stage 2 GE (wait) ranked BEFORE Stage 1 backup (got) in same slot
+    const crossStage = buildAddDropGuidance(
+      [entry(ge1, { result: 'wait' }), entry(s1Backup, { result: 'got' })],
+      mis1bProfile,
+      rules,
+    );
+    expect(crossStage.cards).toHaveLength(1);
+    expect(crossStage.cards[0]!.situation).toBe('backup-won');
+    expect(crossStage.cards[0]!.advice).toContain('資料結構');
+    expect(crossStage.cards[0]!.advice).toContain('不保留');
+
+    // First choice lost, backup won -> still produces a card (first-won / backup-won settled) instead of vanishing
+    const firstLostBackupWon = buildAddDropGuidance(
+      [entry(ge1, { result: 'lost' }), entry(ge2, { result: 'got' })],
+      mis1bProfile,
+      rules,
+    );
+    expect(firstLostBackupWon.cards).toHaveLength(1);
+    expect(firstLostBackupWon.cards[0]!.situation).toBe('first-won');
+
+    // Single course marked dropped -> should NOT produce all-lost prompt
+    const onlyDropped = buildAddDropGuidance([entry(ge1, { result: 'dropped' })], mis1bProfile, rules);
+    expect(onlyDropped.cards).toHaveLength(0);
+  });
 });

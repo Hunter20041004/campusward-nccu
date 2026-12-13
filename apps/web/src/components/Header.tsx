@@ -52,7 +52,10 @@ export function Header({
 
   const choose = (action: MoreAction) => {
     setMenuOpen(false);
-    if (action === 'guide') onGuide();
+    if (action === 'guide') {
+      onGuide();
+      return;
+    }
     onSelectMore?.(action);
   };
 

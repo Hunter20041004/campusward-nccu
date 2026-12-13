@@ -424,7 +424,7 @@ export function loadStoredData(storage: StorageLike): LoadResult {
 
   if (mainV1 !== null) {
     const parsedV1 = parseEnvelope(mainV1, FORMAT);
-    if (parsedV1.ok) return { data: parsedV1.value, source: 'main' };
+    if (parsedV1.ok) return { data: parsedV1.value, source: 'main', ...(error ? { error } : {}) };
     preserveCorrupt(storage, CORRUPT_KEY, mainV1);
     error ??= parsedV1.code;
   }
@@ -439,6 +439,9 @@ export function loadStoredData(storage: StorageLike): LoadResult {
 }
 
 export function readPreImportCopy(storage: StorageLike): StoredData | null {
+  // 若舊版（v1）已透過「還原匯入前資料」把 PRE_IMPORT_KEY 清成空字串，不再回傳過期的 PRE_IMPORT_V2_KEY。
+  const rawV1 = storage.getItem(PRE_IMPORT_KEY);
+  if (rawV1 === '') return null;
   for (const key of [PRE_IMPORT_V2_KEY, PRE_IMPORT_KEY]) {
     const raw = storage.getItem(key);
     if (!raw) continue;
@@ -474,11 +477,18 @@ export function clearAllStoredKeys(storage: StorageLike): void {
   saveStoredData(storage, empty, STORAGE_KEY);
 }
 
-/** 另一個分頁寫入時（storage 事件）：監聽 v2 與 v1，以最後寫入為準並提示。 */
-export function readExternalChange(event: { key: string | null; newValue: string | null }): { data: StoredData; notice: string } | null {
+/** 另一個分頁寫入時（storage 事件）：監聽 v2 與 v1，收到 v1 事件時若提供現行 v2 資料會保留結果標記。 */
+export function readExternalChange(
+  event: { key: string | null; newValue: string | null },
+  currentV2?: StoredData,
+): { data: StoredData; notice: string } | null {
   if ((event.key !== STORAGE_V2_KEY && event.key !== STORAGE_KEY) || event.newValue === null) return null;
   const parsed = parseEnvelope(event.newValue, FORMAT);
-  return parsed.ok ? { data: parsed.value, notice: '另一個分頁更新了你的課表，已載入最新版本。' } : null;
+  if (!parsed.ok) return null;
+  const data = event.key === STORAGE_KEY && currentV2
+    ? reconcileV1WithV2Results(parsed.value, currentV2)
+    : parsed.value;
+  return { data, notice: '另一個分頁更新了你的課表，已載入最新版本。' };
 }
 
 // ---------- 匯出入 ----------

@@ -2,6 +2,7 @@ import {
   activeSeasonPhase,
   addToWishlistLayered,
   buildSlotGroups,
+  candidateScheduleSummary,
   classOptions,
   clearStudentRecord,
   creditLimits,
@@ -39,6 +40,7 @@ import {
   type StorageLike,
   type StudentRecord,
   type SyllabusInsights,
+  type VerifiedAiCourseSummary,
 } from '@campusward/engine';
 import enrollmentRules from '../../../data/rules/enrollment-11407.json' with { type: 'json' };
 import { ChevronLeft, GraduationCap } from 'lucide-react';
@@ -61,6 +63,7 @@ import { DataPanel } from './components/DataPanel.tsx';
 import { GraduationPanel } from './components/GraduationPanel.tsx';
 import { Guide } from './components/Guide.tsx';
 import { Header, type MoreAction } from './components/Header.tsx';
+import { DAY_LABELS, formatCredits } from './components/labels.ts';
 import { MobileNav, type MobileView } from './components/MobileNav.tsx';
 import { NowPanel } from './components/NowPanel.tsx';
 import { OrderPanel } from './components/OrderPanel.tsx';
@@ -132,6 +135,11 @@ export function App({
   const classList = useMemo(() => classOptions(courses), [courses]);
   const planner = usePlanner({ term: ready ? data.term : '', courses, storage: storageRef.current });
   const [buddyHub] = useState(() => givenHub ?? createBuddyHub({ storage: storageRef.current! }));
+  const [buddyQuiet, setBuddyQuiet] = useState(() => buddyHub.quiet);
+  useEffect(() => {
+    setBuddyQuiet(buddyHub.quiet);
+    return buddyHub.subscribe(() => setBuddyQuiet(buddyHub.quiet));
+  }, [buddyHub]);
   const phone = usePhone();
 
   // ── 選課季時程狀態 ──
@@ -153,10 +161,14 @@ export function App({
     return pickedCalendar?.isUpcomingPreview ? `${base}・可點階段預覽` : `${base}・可切換階段`;
   }, [pickedCalendar?.isUpcomingPreview, today]);
 
-  // ── 課綱預先整理洞察索引（延遲載入） ──
+  // ── 課綱預先整理洞察索引（延遲載入，同時接入規則洞察與選填 AI 摘要） ──
   const insightsMap = useMemo<ReadonlyMap<string, SyllabusInsights>>(() => {
     if (!ready || !data.insights) return new Map();
     return new Map(Object.entries(data.insights.syllabi));
+  }, [data, ready]);
+  const aiInsightsMap = useMemo<ReadonlyMap<string, VerifiedAiCourseSummary>>(() => {
+    if (!ready || !data.insights?.ai) return new Map();
+    return new Map(Object.entries(data.insights.ai));
   }, [data, ready]);
 
   // ── 右欄與手機頁面切換狀態 ──
@@ -368,6 +380,20 @@ export function App({
   };
 
   const removeFromWishlist = (key: string) => {
+    // 移出格子詳情裡正在看的主課（或最後一門）時，主動換成同格剩餘的下一門課，或退回「現在該做」避免空白面板。
+    if (panel === 'slot' && selectedSlotKey === key) {
+      const currentGroup = wishlistAnalysis.slotGroups.find((g) => g.entries.some((e) => e.course.key === key));
+      const nextEntry = currentGroup?.entries.find((e) => e.course.key !== key);
+      if (nextEntry) {
+        setSelectedSlotKey(nextEntry.course.key);
+      } else {
+        setSelectedSlotKey(null);
+        openPanel('now');
+      }
+    } else if (panel === 'course' && selectedCourseKey === key && !courseByKey.has(key)) {
+      setSelectedCourseKey(null);
+      openPanel('now');
+    }
     courseChange('remove', [{ type: 'removeFromSchedule', key }], `已移出「${titleOf(key)}」`);
   };
 
@@ -497,6 +523,8 @@ export function App({
     setPhaseOverride(nextPhase);
     setSelectedSlotKey(null);
     setDockNotice(null);
+    setMobileNotice(null);
+    clearTimeout(mobileNoticeTimer.current);
     setToastGone(planner.undoId);
     setPreviewCourses([]);
     openPanel('now');
@@ -544,7 +572,8 @@ export function App({
     clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashKeys(new Set()), 1600);
     setTimeout(() => {
-      const cell = document.querySelector<HTMLElement>(`[data-course-block="${CSS.escape(keys[0]!)}"]`);
+      const escaped = CSS.escape(keys[0]!);
+      const cell = document.querySelector<HTMLElement>(`[data-course-keys~="${escaped}"], [data-course-block="${escaped}"]`);
       if (cell) buddyHub.glanceAt?.(cell.getBoundingClientRect(), 1600);
     }, 60);
   };
@@ -600,6 +629,8 @@ export function App({
   const canDockUndo = !dockNotice && Boolean(activeUndoLabel);
 
   const selectedCourse = selectedCourseKey ? courseByKey.get(selectedCourseKey) : undefined;
+  const selectedManualCourse = !selectedCourse && selectedCourseKey ? planner.catalog.get(selectedCourseKey) : undefined;
+  const creditsLabel = phase === 'res' || phase === 'add' ? '已選上＋不用登記' : '如果每門都有位子';
   // 還沒設系級／學制，或剛選好大學部系級但還沒排進任何必修課時，把系級起點卡留在「現在該做」讓學生按「全部排入」。
   const needsClassStart = (!planner.profile.className && !planner.profile.level)
     || (Boolean(planner.profile.className) && planner.entries.length === 0);
@@ -618,7 +649,10 @@ export function App({
 
   return (
     <BuddyProvider hub={buddyHub}>
-      <div className="desktop-shell flex min-h-dvh flex-col max-md:pb-24">
+      <div
+        data-buddy-quiet={buddyQuiet ? 'true' : undefined}
+        className="desktop-shell flex min-h-dvh flex-col max-md:pb-[calc(6.5rem+env(safe-area-inset-bottom))]"
+      >
         <Header
           termLabel={ready ? data.label : data.status === 'loading' ? '載入中' : '—'}
           {...(fetchedAt ? { fetchedAt } : {})}
@@ -681,10 +715,10 @@ export function App({
                 <GraduationCap className="size-4 text-mist-ink" aria-hidden="true" />
                 <span>{identityLabel}</span>
               </button>
-              <span className="tabular ml-auto text-sm font-bold">
+              <span className="tabular ml-auto hidden text-sm font-bold md:inline">
                 {sim.credits} 學分
                 <span className="ml-1 text-xs font-normal text-base-content/75">
-                  {phase === 'res' || phase === 'add' ? '已選上＋不用登記' : '如果每門都有位子'}
+                  {creditsLabel}
                 </span>
               </span>
             </div>
@@ -707,6 +741,12 @@ export function App({
               flashKeys={flashKeys}
               freeDays={planner.planner.preferences.freeDays}
               {...(planner.planner.preferences.noEarly ? { noEarly: true } : {})}
+              lead={phone ? (
+                <span className="tabular text-sm font-bold leading-tight md:hidden">
+                  {sim.credits} 學分
+                  <span className="block text-xs font-normal text-base-content/75">{creditsLabel}</span>
+                </span>
+              ) : undefined}
               onSelectSlot={selectSlot}
               onFindSlot={findSlotAt}
               onFindStretch={(day, stretch) => findInSlot({ day, period: stretch.codes[0] ?? '1', start: stretch.start, end: stretch.end, codes: stretch.codes, anyPeriod: true, defaultScope: 'all' })}
@@ -736,7 +776,7 @@ export function App({
             <section
               ref={panelScrollRef}
               aria-label="工作面板"
-              className="relief min-h-0 flex-1 overflow-y-auto p-4 max-md:p-3"
+              className="relief min-h-0 flex-1 overflow-y-auto p-4 max-md:overflow-visible max-md:p-3"
             >
               {panel === 'now' && (
                 <NowPanel
@@ -799,6 +839,7 @@ export function App({
                   rules={RULES}
                   termLabel={termLabel}
                   insightsMap={insightsMap}
+                  aiInsightsMap={aiInsightsMap}
                   onBack={() => openPanel('now')}
                   onPromote={promoteBackup}
                   onRemove={removeFromWishlist}
@@ -819,6 +860,7 @@ export function App({
                   rules={RULES}
                   termLabel={termLabel}
                   {...(insightsMap.get(selectedCourse.code) ? { syllabusInsights: insightsMap.get(selectedCourse.code)! } : {})}
+                  {...(aiInsightsMap.get(selectedCourse.code) ? { aiSummary: aiInsightsMap.get(selectedCourse.code)! } : {})}
                   onBack={() => openPanel('now')}
                   onAdd={addCourseLayered}
                   onRemove={removeFromWishlist}
@@ -827,8 +869,46 @@ export function App({
                 />
               )}
 
-              {/* 找課保持掛載，切分頁不丟關鍵字與篩選條件 */}
+              {panel === 'course' && !selectedCourse && selectedManualCourse && (
+                <div className="space-y-3">
+                  {backButton}
+                  <h3 tabIndex={-1} className="text-lg font-bold outline-none">{selectedManualCourse.title}</h3>
+                  <p className="tabular text-sm text-base-content/80">
+                    {[
+                      candidateScheduleSummary(selectedManualCourse, DAY_LABELS, undefined, { clock: true }) || '無固定時段',
+                      formatCredits(selectedManualCourse.credits),
+                      '自訂行程',
+                    ].join('・')}
+                  </p>
+                  {selectedManualCourse.restrictionText && (
+                    <p className="well rounded-xl px-3 py-2 text-xs leading-relaxed text-base-content/85">
+                      {selectedManualCourse.restrictionText}
+                    </p>
+                  )}
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm min-h-11 text-sm"
+                      onClick={() => removeFromWishlist(selectedManualCourse.key)}
+                    >
+                      移出志願表
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {panel === 'course' && !selectedCourse && !selectedManualCourse && (
+                <div className="space-y-3">
+                  {backButton}
+                  <div className="well rounded-2xl p-3 text-sm text-base-content/80">
+                    找不到這門課的資料，請回到「現在該做」重新挑選。
+                  </div>
+                </div>
+              )}
+
+              {/* 找課保持掛載，切分頁不丟關鍵字與篩選條件；放視覺隱藏標題供切換面板時承接鍵盤焦點 */}
               <div hidden={panel !== 'search'} className="flex h-full min-h-0 flex-col">
+                <h3 tabIndex={-1} className="sr-only outline-none">找課</h3>
                 {phone && (
                   <div className="mb-2 md:hidden">
                     <WeekStrip entries={planner.entries} conflicts={wishlistConflicts} newKeys={planner.newKeys} onOpen={() => setMobileView('timetable')} />
@@ -853,7 +933,8 @@ export function App({
                     {...(identityClass ? { identityDepartment: identityClass.department } : {})}
                     {...(gapCategories.length ? { priorityCategories: gapCategories } : {})}
                     {...(passedAs ? { passedAs } : {})}
-                    insightsMap={insightsMap}
+                    {...(insightsMap.size > 0 ? { insightsMap } : {})}
+                    {...(aiInsightsMap.size > 0 ? { aiInsightsMap } : {})}
                     profile={planner.profile}
                     onOpenCourse={(course) => openCourseByKey(keyOf(course))}
                     onAskAi={(prompt) => askXiaoshan(prompt)}
@@ -879,8 +960,10 @@ export function App({
                   courses={courses}
                   ready={ready}
                   briefing={briefing}
-                  insightsMap={insightsMap}
+                  {...(insightsMap.size > 0 ? { insightsMap } : {})}
+                  {...(aiInsightsMap.size > 0 ? { aiInsightsMap } : {})}
                   rules={RULES}
+                  previewResetKey={phase}
                   externalAsk={externalAsk}
                   onPreviewCourses={(nextPreview, saySummary) => {
                     setPreviewCourses(nextPreview);
@@ -1103,7 +1186,7 @@ export function App({
           view={mobileView}
           onView={(next) => {
             setMobileView(next);
-            if (next === 'now' && (panel === 'search' || panel === 'shan')) setPanel('now');
+            if (next === 'now') setPanel('now');
             else if (next === 'search') setPanel('search');
             else if (next === 'shan') setPanel('shan');
           }}

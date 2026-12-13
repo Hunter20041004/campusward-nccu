@@ -7,6 +7,7 @@ import {
   isSameSubject,
   mergeCourseInsights,
   parseClassName,
+  parseClassUnits,
   registrationStage,
   safeExternalUrl,
   toScheduleCourse,
@@ -15,6 +16,7 @@ import {
   type IdentityProfile,
   type ScheduleEntry,
   type SyllabusInsights,
+  type VerifiedAiCourseSummary,
 } from '@campusward/engine';
 import { Check, ChevronLeft, CircleAlert, ExternalLink, Heart, Plus, Sparkles } from 'lucide-react';
 import { useMemo } from 'react';
@@ -30,6 +32,7 @@ export interface CourseCardPanelProps {
   rules: EnrollmentRules;
   termLabel: string;
   syllabusInsights?: SyllabusInsights;
+  aiSummary?: VerifiedAiCourseSummary;
   onBack: () => void;
   onAdd: (course: Course) => void;
   onRemove: (key: string) => void;
@@ -51,6 +54,7 @@ export function CourseCardPanel({
   rules,
   termLabel,
   syllabusInsights,
+  aiSummary,
   onBack,
   onAdd,
   onRemove,
@@ -70,9 +74,15 @@ export function CourseCardPanel({
   const isBlocked = eligibility.status === 'blocked' || eligibility.status === 'unavailable';
 
   const insights = useMemo(
-    () => mergeCourseInsights(extractOfficialInsights(course, parsedClass), syllabusInsights),
-    [course, parsedClass, syllabusInsights],
+    () => mergeCourseInsights(extractOfficialInsights(course, parsedClass), syllabusInsights, aiSummary),
+    [aiSummary, course, parsedClass, syllabusInsights],
   );
+  const formattedTarget = useMemo(() => {
+    const raw = course.official.targetGroup;
+    if (!raw) return '';
+    const units = parseClassUnits(raw);
+    return units.length > 1 ? units.map((u) => `${u.department}${u.grade}${u.section}`).join('、') : raw;
+  }, [course.official.targetGroup]);
 
   // 資格限制若已經出現在凹陷警示框裡，不重複在標籤列裡顯示同一條限制。
   const displayChips = useMemo(() => {
@@ -132,7 +142,7 @@ export function CourseCardPanel({
             {[course.teacher || '教師未定', when, formatCredits(course.credits), categoryLabel, stageLabel].join('・')}
           </p>
           <p className="tabular mt-0.5 text-xs text-base-content/75">
-            課號 {course.code}{course.classroom ? `・教室 ${course.classroom}` : ''}{course.official.targetGroup ? `・開課對象 ${course.official.targetGroup}` : ''}
+            課號 {course.code}{course.classroom ? `・教室 ${course.classroom}` : ''}{formattedTarget ? `・開課對象 ${formattedTarget}` : ''}
           </p>
         </div>
 
@@ -148,10 +158,10 @@ export function CourseCardPanel({
         {insights.summaryText && (
           <div className="well rounded-xl px-3 py-2.5 text-sm leading-relaxed">
             <p>{insights.summaryText}</p>
-            <span className="mt-1 block text-xs text-mist-ink">
+            <span className="mt-1 block text-xs text-base-content/75">
               {insights.summarySource === 'ai'
                 ? `AI 依課綱整理，以課綱為準${insights.summaryUpdatedAt ? `（${insights.summaryUpdatedAt.slice(0, 10)}）` : ''}${insights.stale ? '・課綱有更新，建議點開課綱確認' : ''}`
-                : '從本學期課綱整理，以官方課綱為準'}
+                : '摘自本學期課綱，以官方課綱為準'}
             </span>
           </div>
         )}
@@ -232,7 +242,7 @@ export function CourseCardPanel({
         </div>
       </div>
 
-      <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+      <div className="z-10 mt-3 flex flex-wrap items-center gap-2 border-t border-base-300/70 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
         {inWishlist ? (
           <>
             <button type="button" className="btn min-h-11 gap-1 text-sm" disabled>

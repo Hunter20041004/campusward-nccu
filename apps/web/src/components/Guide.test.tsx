@@ -87,7 +87,7 @@ test('the legend lists every NCCU period with its clock time', async () => {
 test('uses phone wording on a phone and desktop wording on a computer', async () => {
   const user = userEvent.setup();
   const first = render(<Guide open onClose={vi.fn()} phone />);
-  expect(screen.getByText(/底部「搜課」/)).toBeInTheDocument();
+  expect(screen.getByText(/底部「找課」/)).toBeInTheDocument();
   expect(screen.queryByText(/左邊/)).toBeNull();
   for (let index = 1; index < GUIDE_SLIDES.length; index += 1) {
     expect(document.body.textContent).not.toMatch(/左邊|右邊|右側圖示列/);
@@ -95,7 +95,7 @@ test('uses phone wording on a phone and desktop wording on a computer', async ()
   }
   first.unmount();
   render(<Guide open onClose={vi.fn()} phone={false} />);
-  expect(screen.getByText(/右邊「課程搜尋」/)).toBeInTheDocument();
+  expect(screen.getByText(/右邊「找課」/)).toBeInTheDocument();
 });
 
 test('every slide stays short', () => {
@@ -105,22 +105,19 @@ test('every slide stays short', () => {
   }
 });
 
-// 2026-11-18 使用者核可文案：第一次進站只出三頁（原本十頁、約 1,200 字擋在前面），完整版留在右上角「?」。
+// 第一次進站只出三頁，完整版留在「更多 → 使用導覽」。
 describe('first-visit guide', () => {
-  test('is three pages: set the class, fill the timetable, copy the codes', async () => {
+  test('is three pages: set the class, fill the wishlist, register on schedule', async () => {
     const onClose = vi.fn();
     render(<Guide open first onClose={onClose} />);
     const user = userEvent.setup();
     expect(screen.getByText('使用導覽 1 / 3')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '先填系級' })).toBeInTheDocument();
-    expect(screen.getByText('在「我的系級」打你的班（例：資訊二），這學期的必修可以一鍵排進課表。')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByRole('heading', { name: '把課補滿' })).toBeInTheDocument();
-    expect(screen.getByText('搜課名或點課表空格找課，也可以點右側的小山，用說的排課、看示範或免金鑰查課綱；改錯了按「復原」。')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '排好志願與備案' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByRole('heading', { name: '去登記' })).toBeInTheDocument();
-    expect(screen.getByText('課表下方按「複製課號」，貼到學校選課系統。Campusward 不是政大官方服務，選課結果以學校系統為準。')).toBeInTheDocument();
-    expect(screen.getByText('其他功能在右上角「?」。')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '照時程去登記' })).toBeInTheDocument();
+    expect(screen.getByText('其他功能在右上角「更多」。')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '下一步' })).toBeNull();
     await user.click(screen.getByRole('button', { name: '開始使用' }));
     expect(onClose).toHaveBeenCalled();
@@ -141,18 +138,18 @@ describe('first-visit guide', () => {
     const user = userEvent.setup();
     const { unmount } = render(<Guide open first phone={false} onClose={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByText(/右側的小山/)).toBeInTheDocument();
-    expect(screen.getByText(/看示範或免金鑰查課綱/)).toBeInTheDocument();
+    expect(screen.getByText(/志願表上方的小山/)).toBeInTheDocument();
+    expect(screen.getByText(/同時段可疊放備案/)).toBeInTheDocument();
     unmount();
     render(<Guide open first phone onClose={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByText(/底列的小山/)).toBeInTheDocument();
-    expect(screen.queryByText(/右側/)).toBeNull();
+    expect(screen.getByText(/底部「找課」或「小山」/)).toBeInTheDocument();
+    expect(screen.queryByText(/右邊|右側/)).toBeNull();
   });
 
-  test('the full guide opened from 「?」 still has every page', () => {
+  test('the full guide opened from 「更多」 still has every page', () => {
     render(<Guide open onClose={vi.fn()} />);
     expect(screen.getByText(`使用導覽 1 / ${GUIDE_SLIDES.length}`)).toBeInTheDocument();
-    expect(screen.queryByText('其他功能在右上角「?」。')).toBeNull();
+    expect(screen.queryByText('其他功能在右上角「更多」。')).toBeNull();
   });
 });

@@ -20,6 +20,7 @@ import {
   type PromptCourseInsight,
   type ScheduleCourse,
   type SyllabusInsights,
+  type VerifiedAiCourseSummary,
 } from '@campusward/engine';
 import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Plus, Send, Sparkles, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -75,7 +76,10 @@ export interface AiPanelProps {
   wishlistMode?: boolean;
   profile?: IdentityProfile;
   insightsMap?: ReadonlyMap<string, SyllabusInsights>;
+  aiInsightsMap?: ReadonlyMap<string, VerifiedAiCourseSummary>;
   rules?: EnrollmentRules;
+  /** 階段切換等外部事件變動時自動清掉尚未套用的預覽。 */
+  previewResetKey?: string | number;
   /** 從桌機助理區或各面板「讓小山幫我…」送進來的指令。 */
   externalAsk?: { text: string; nonce: number; mode?: 'plan' | 'screenshot' | 'key' } | null;
   /** 預覽中的建議課變動時通知課表畫虛線「小山建議」框。 */
@@ -117,6 +121,10 @@ const DEMO_SCENARIOS = [
   { id: 'clash', label: '試試衝堂攔截', note: '模擬 AI 排了衝堂的課，看它照固定規則先被擋下', primary: false },
   { id: 'batch', label: '試試一次補 2 門', note: '一次排入兩門不衝堂課，體驗多門修改與復原', primary: false },
 ] as const;
+const WISHLIST_DEMO_SCENARIOS = [
+  { id: 'backup', label: '試試挑同格備案', note: '幫還沒有備案的時段挑一門課，先在志願表畫虛線預覽再決定要不要套用', primary: true },
+  { id: 'check', label: '檢查志願表規則', note: '用固定規則檢查學分模擬、灌檔衝突與缺少備案（不連網）', primary: false },
+] as const;
 const cardAction = 'btn btn-sm min-h-11 gap-1.5';
 const demoBadge = 'chip mr-1';
 
@@ -125,7 +133,7 @@ const demoBadge = 'chip mr-1';
  * 上方一排模式（排課／問課綱／職涯／截圖），中間是對話紀錄，底部一個輸入框；
  * 年齡確認與金鑰不再擋在最上面，第一次真的要用 AI 時才在對話裡問，設定好就把剛才那句送出。
  */
-export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo, wishlistMode = false, profile = {}, insightsMap, rules, externalAsk, onPreviewCourses, onBusyChange, onAppliedKeys }: AiPanelProps) {
+export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo, wishlistMode = false, profile = {}, insightsMap, aiInsightsMap, rules, previewResetKey, externalAsk, onPreviewCourses, onBusyChange, onAppliedKeys }: AiPanelProps) {
   const [accepted, setAccepted] = useState(false);
   const [hasKey, setHasKey] = useState(() => client.hasKey());
   const [keyError, setKeyError] = useState('');
@@ -261,6 +269,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
 
   const runLocalWishlistAssist = (text: string) => {
     setMode('plan');
+    clearPreview();
     const entries = currentEntries();
     if (/保留|不保留/.test(text)) {
       const answer = '「不保留」不等於退選。已選上的課預設「保留」，同時段高志願會因此落選；把已選上的備案設成「不保留」、高志願設成「保留」，若高志願有缺額遞補上，系統才會自動換課；若沒補上仍保有原來的課。不要的課請自己刪除。';
@@ -313,7 +322,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     }
 
     const sc = toScheduleCourse(candidate);
-    const merged = mergeCourseInsights(extractOfficialInsights(candidate, parsedClass), insightsMap?.get(candidate.code));
+    const merged = mergeCourseInsights(extractOfficialInsights(candidate, parsedClass), insightsMap?.get(candidate.code), aiInsightsMap?.get(candidate.code));
     const why = merged.summaryText || merged.chips.slice(0, 3).map((c) => c.label).join('・') || '符合目前時段與條件的本學期課程。';
     const changes: Change[] = [{ type: 'addToSchedule', key: sc.key }];
     const answer = singleton
@@ -354,6 +363,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       courses,
       ...(wishlistMode ? { wishlistMode: true } : {}),
       ...(insightsByCode ? { insightsByCode } : {}),
+      ...(rules ? { rules } : {}),
     });
     if (!alive.current || requestSeq.current !== seq) return;
     setBusy(false);
@@ -418,6 +428,15 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     setRequest('');
     submitText(text);
   };
+
+  // 階段切換等外部事件變動時，一併清掉尚未套用的預覽，避免課表虛線已消失但面板仍留「套用／不要」。
+  const lastResetKey = useRef(previewResetKey);
+  useEffect(() => {
+    if (previewResetKey !== lastResetKey.current) {
+      lastResetKey.current = previewResetKey;
+      clearPreview();
+    }
+  }, [previewResetKey]);
 
   // 從桌機助理區、課程卡、格子詳情、登記清單、更多選單觸發的小山入口
   const seenExternalNonce = useRef(0);
@@ -681,7 +700,9 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                   // 先標成已處理，按鈕就不能再按第二次（不然會多刪備案、蓋掉復原點）。
                   setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, resolved: true } : item)));
                   buddy?.aiConfirmDone();
-                  finish(onApply(outcome.changes, outcome.label, true), outcome.answer, outcome.corrections, outcome.changes, outcome.label, outcome.demo);
+                  const applied = onApply(outcome.changes, outcome.label, true);
+                  if (applied.status === 'applied' && applied.diff.added.length) onAppliedKeys?.(applied.diff.added);
+                  finish(applied, outcome.answer, outcome.corrections, outcome.changes, outcome.label, outcome.demo);
                 }}
               >
                 刪掉最舊的 {outcome.replace} 份並套用
@@ -709,6 +730,18 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   };
 
   const demoHandlers = { pick: demo, clash: demoClash, batch: demoBatch } as const;
+  const wishlistDemoHandlers = {
+    backup: () => {
+      if (busy) return;
+      say('you', '試試挑同格備案');
+      runLocalWishlistAssist('幫還沒有備案的時段挑一門備案');
+    },
+    check: () => {
+      if (busy) return;
+      say('you', '檢查志願表規則');
+      runLocalWishlistAssist('幫我檢查這份志願清單');
+    },
+  } as const;
   // 沒金鑰（2026-12-13 UX 審查 #9）：固定條件查得到的建議直接搜尋；要 AI 的建議放到示範後面，寫明要金鑰。有金鑰時照舊全部帶進輸入框。
   const localFirst = !hasKey && Boolean(onLocalAsk);
   const suggestions = briefing?.suggestions ?? [];
@@ -764,11 +797,11 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
         {mode === 'plan' && (
           <>
             {briefing && (
-              // 今日重點（參考 Claude Duet）：小山先開口，附幾個一鍵帶入的問題。志願表模式頂部已有小山頭像，不重複擺兩張。
-              <div className="duet-rings relative overflow-hidden rounded-2xl p-3">
+              // 今日重點（參考 Claude Duet）：志願表模式去除易被裁切的圓環背景，直接用凸起小山泡泡。
+              <div className={wishlistMode ? 'bubble-xiaoshan p-3' : 'duet-rings relative overflow-hidden rounded-2xl p-3'}>
                 <div className="flex items-start gap-2.5">
                   {!wishlistMode && <Xiaoshan size={32} mood={briefing.mood} />}
-                  <div className="raised min-w-0 flex-1 rounded-2xl rounded-tl-sm px-3 py-2">
+                  <div className={wishlistMode ? 'min-w-0 flex-1' : 'raised min-w-0 flex-1 rounded-2xl rounded-tl-sm px-3 py-2'}>
                     <p className="font-bold text-base-content">嗨！幫你看了一下課表：</p>
                     <ul className="mt-1 space-y-0.5 text-base-content/85">{briefing.lines.map((line) => <li key={line}>{line}</li>)}</ul>
                   </div>
@@ -798,7 +831,46 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               </div>
             )}
             {features.demo && !hasKey && (
-              messages.length === 0 ? (
+              wishlistMode ? (
+                messages.length === 0 ? (
+                  <div role="group" aria-label="免金鑰示範" className="raised space-y-1.5 rounded-2xl px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                      <p className="text-xs font-bold text-mist-ink">免金鑰直接體驗</p>
+                      <span className="text-xs text-base-content/70">不連網・先預覽再套用</span>
+                    </div>
+                    <ul className="space-y-1.5">
+                      {WISHLIST_DEMO_SCENARIOS.map(({ id, label, note, primary }) => (
+                        <li key={id} className="flex items-center justify-between gap-2.5 border-t border-base-300 pt-1.5 first:border-t-0 first:pt-0">
+                          <p className="min-w-0 flex-1 text-xs leading-relaxed text-base-content/80">{note}</p>
+                          <button
+                            type="button"
+                            className={`btn btn-sm min-h-11 shrink-0 text-xs ${primary ? 'btn-primary' : ''}`}
+                            onClick={wishlistDemoHandlers[id]}
+                            disabled={!ready || busy}
+                          >
+                            {label}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div role="group" aria-label="免金鑰示範" className="raised flex flex-wrap items-center gap-1.5 rounded-2xl px-3 py-2">
+                    <span className="mr-1 text-xs font-bold text-mist-ink">其他示範：</span>
+                    {WISHLIST_DEMO_SCENARIOS.map(({ id, label }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className="btn btn-sm min-h-11 text-xs"
+                        onClick={wishlistDemoHandlers[id]}
+                        disabled={!ready || busy}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )
+              ) : messages.length === 0 ? (
                 <div role="group" aria-label="免金鑰示範" className="raised space-y-1.5 rounded-2xl px-3 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                     <p className="text-xs font-bold text-mist-ink">免金鑰直接體驗</p>
@@ -904,6 +976,20 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               </div>
             )}
             {setupOpen && !aiReady && setupCard}
+            {setupOpen && aiReady && (
+              <div className="raised space-y-2 rounded-2xl px-3 py-2.5 text-sm">
+                <p className="font-bold">已接上你的 Gemini 金鑰</p>
+                <p className="text-xs text-base-content/75">金鑰只保存在這台瀏覽器，可隨時移除或改用免金鑰示範。</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn btn-danger btn-sm min-h-11 text-xs" disabled={busy} onClick={() => { removeKey(); setSetupOpen(false); }}>
+                    移除金鑰
+                  </button>
+                  <button type="button" className="btn btn-sm min-h-11 text-xs" onClick={() => setSetupOpen(false)}>
+                    關閉
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         )}
         {mode === 'qa' && ready && term && <QaSection source={syllabi} term={term} courses={courses} client={client} aiReady={aiReady} />}
@@ -937,7 +1023,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
               }}
             />
           </label>
-          <button type="submit" className="btn btn-primary min-h-11 shrink-0 gap-1.5" disabled={!ready || busy || !request.trim() || (setupOpen && !aiReady)}>
+          <button type="submit" className="btn btn-primary min-h-11 shrink-0 gap-1.5" disabled={!ready || busy || !request.trim() || (!wishlistMode && setupOpen && !aiReady)}>
             <Send className="size-4" aria-hidden="true" />{busy ? 'AI 處理中…' : '送出'}
           </button>
         </form>
@@ -953,7 +1039,13 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
             <KeyRound className="size-4" aria-hidden="true" />設定 AI
           </button>
         )}
-        <span className="min-w-0 flex-1 leading-relaxed">{setupOpen && !aiReady ? '先完成上面的設定，設定好會自動送出剛才那句。' : '衝堂、鎖定課與學分會先檢查，做錯可以復原。'}</span>
+        <span className="min-w-0 flex-1 leading-relaxed">
+          {setupOpen && !aiReady
+            ? (pending.current ? '先完成上面的設定，設定好會自動送出剛才那句。' : '完成上面的確認並貼上 Gemini 金鑰，就能開始用 AI。')
+            : wishlistMode
+              ? '規則與資格會先檢查，套用後可以復原。'
+              : '衝堂、鎖定課與學分會先檢查，做錯可以復原。'}
+        </span>
       </div>
       <p role="status" className="sr-only">{announce}</p>
     </div>

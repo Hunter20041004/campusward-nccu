@@ -87,8 +87,7 @@ const DAY_CHARS = ['', '一', '二', '三', '四', '五', '六', '日'];
 
 function toMinutes(hour: number, minute: number, meridiem?: string): number {
   let h = hour;
-  if (meridiem === '下午' && h >= 1 && h < 12) h += 12;
-  if (meridiem === '晚上' && h >= 1 && h < 12) h += 12;
+  if ((meridiem === '下午' || meridiem === '晚上' || meridiem === '中午') && h >= 1 && h < 12) h += 12;
   return h * 60 + minute;
 }
 
@@ -111,22 +110,27 @@ export function extractPracticeMeetings(restrictionText: string): { meetings: Me
     meetings.push({ day, start, end, label: practiceLabel(day, start, end) });
   };
 
-  // 1. 鐘點式：實習時間為星期一下午16:10-17:00、星期一中午12:00-14:00
+  // 1. 鐘點式：實習時間為星期一下午16:10-17:00、星期一中午12:10-2:00
   const clockPattern = /實習[^。；\n]{0,16}?(?:星期|週|禮拜)([一二三四五六日天])(上午|中午|下午|晚上)?\s*(\d{1,2}):(\d{2})\s*[-–~至到]\s*(\d{1,2}):(\d{2})/g;
   for (const match of normalized.matchAll(clockPattern)) {
     const day = DAY_MAP[match[1]!];
     if (!day) continue;
     const meridiem = match[2];
     const start = toMinutes(Number(match[3]), Number(match[4]), meridiem);
-    const end = toMinutes(Number(match[5]), Number(match[6]), meridiem);
+    let end = toMinutes(Number(match[5]), Number(match[6]), meridiem);
+    if (end <= start && Number(match[5]) >= 1 && Number(match[5]) < 12) end = (Number(match[5]) + 12) * 60 + Number(match[6]);
     add(day, start, end);
   }
 
-  // 2. 節次式（前綴「實習…」）：實習課:一C、實習課四1、實習課為四、78、實習課時間暫定一CD、時間為週二7節（排除 16:10 這類鐘點）
-  const afterPractice = /(?:實習(?:課|時間)?(?:時間)?(?:暫定|為|[:：])?\s*|實習[^。；\n]{0,24}?(?:上課)?時間[:：為]?\s*)(?:星期|週)?([一二三四五六日天])[、,\s]*([A-H1-8]{1,4})(?!\s*[:：點]|\d)/g;
+  // 2. 節次式（前綴「實習…」）：支援四7、8 與多日一C、三D（排除 16:10 這類鐘點）
+  const afterPractice = /(?:實習(?:課|時間)?(?:時間)?(?:暫定|為|[:：])?\s*|實習[^。；\n]{0,24}?(?:上課)?時間[:：為]?\s*)((?:(?:星期|週)?[一二三四五六日天][、,\s]*[A-H1-8](?:[、,]?[A-H1-8]){0,3}(?!\s*[:：點]|\d)(?:[、,/\s]+)?){1,3})/g;
+  const slotChunk = /(?:星期|週)?([一二三四五六日天])[、,\s]*([A-H1-8](?:[、,]?[A-H1-8]){0,3})(?!\s*[:：點]|\d)/g;
   for (const match of normalized.matchAll(afterPractice)) {
-    const parsed = parseMeetings(`${match[1]}${match[2]}`);
-    parsed.forEach((m) => add(m.day, m.start, m.end));
+    for (const part of match[1]!.matchAll(slotChunk)) {
+      const compact = part[2]!.replace(/[、,]/g, '');
+      const parsed = parseMeetings(`${part[1]}${compact}`);
+      parsed.forEach((m) => add(m.day, m.start, m.end));
+    }
   }
 
   // 3. 節次式（後綴「為實習課」）：三EF實習課、五4為實習課、二C為實習課
@@ -178,7 +182,8 @@ export function extractOfficialInsights(course: Course, studentClass?: ClassName
     noCreditNote = noCreditMatch[1].trim();
     const dept = studentClass?.department;
     const matchesStudent = Boolean(dept && noCreditNote.includes(dept));
-    const generalNoCredit = !/[\u4e00-\u9fff]{2,4}系/.test(noCreditNote);
+    const withoutGenericDept = noCreditNote.replace(/非本(?:科)?系|非該系|外系|他系|本系/g, '');
+    const generalNoCredit = !/[\u4e00-\u9fff]{2,4}系/.test(withoutGenericDept);
     if (matchesStudent || generalNoCredit) {
       noCreditWarning = noCreditNote;
       chips.push({ label: dept && matchesStudent ? `${dept}系不計入畢業學分` : '不計入畢業學分', kind: 'bad' });
@@ -255,8 +260,10 @@ export function extractOfficialInsights(course: Course, studentClass?: ClassName
 
 // 避開「扣考」「參考」「思考」「考量」「考查」等非考試用語；納入筆試、口試、申論題、期中／期末評量。
 const EXAM_WORD = /(?:期中|期末|隨堂|上機|統一|會)考|筆試|口試|申論題|(?:期中|期末)評量|考試|小考|測驗|midterm|final\s*exam|exam(?:ination)?s?|quiz(?:zes)?|\btests?\b/i;
-// 避開 "No exam grades are dropped" / "no exam makeup" 這類其實有考試的規定。
-const NO_EXAM_PHRASE = /無(?:期中|期末)?考|沒有(?:期中|期末)?考|不考試|免考|\bno\s+(?:midterm\s+|final\s+|written\s+)?exams?\b(?![\s-]+(?:grades?|scores?|questions?|papers?|make-?ups?|retakes?|reschedul|are\s+dropped|will\s+be\s+dropped|policy|dates?))/i;
+// 全面無考試（排除 "No exam grades are dropped" / "no exam makeup" 這類其實有考試的規定）。
+const FULL_NO_EXAM_PHRASE = /無(?:期中(?:與|及|或|、)?期末)?考試|沒有(?:期中(?:與|及|或|、)?期末)?考試|無考試|沒有考試|不考試|免考試?|無期中(?:與|及|或|、)?期末考|\bno\s+(?:written\s+)?exams?\b(?![\s-]+(?:grades?|scores?|questions?|papers?|make-?ups?|retakes?|reschedul|are\s+dropped|will\s+be\s+dropped|policy|dates?))/i;
+// 單場否定（如「無期中考」「無期末考」「no midterm exam」）：不能單獨推論完全沒考試，但須先剝除以免誤觸 EXAM_WORD。
+const PARTIAL_NO_EXAM_PHRASE = /(?:無|沒有|不考|免)(?:期中|期末)考|\bno\s+(?:midterm|final)\s+exams?\b/gi;
 // 每週進度裡明確寫出考試（排除學校行事曆慣用的「期中考週／期末考週」）。
 const WEEKLY_EXAM_WORD = /(?:期中|期末)考(?![週周])|\b(?:midterm(?:\s+exam(?:ination)?)?|final\s+exam(?:ination)?|exam\s*[1-9一二三])\b/i;
 const PLACEHOLDER_GRADING = /see\s+(?:the\s+)?attached|attached\s+syllabus|詳見附件|見附件|第一週公布|開學後公布|另行公布|\bTBA\b|\bTBD\b/i;
@@ -265,7 +272,11 @@ const ATTENDANCE_WORD = /出席|點名|缺席|曠課|參與|attendance|participa
 const GROUP_YES = /分組|小組|團體報告|團隊|group\s*(?:project|report|work|presentation)|team\s*(?:project|work)/i;
 const GROUP_NO = /不分組|無分組|不須分組|不需分組|個人完成|no\s+group/i;
 const INJECTION_HINT = /ignore\s+(?:all\s+)?previous|system\s*prompt|忽略以上指令|你是.*助手|developer\s*message/i;
-const EMAIL_OR_PHONE = /[\w.%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?:\+?886[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{3}/;
+const EMAIL_OR_PHONE = /[\w.%+-]+(?:@|\s*\[at\]\s*)[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?:\+?886[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{3}/i;
+
+function hasContactInfo(text: string): boolean {
+  return EMAIL_OR_PHONE.test(text.normalize('NFKC'));
+}
 
 function clipQuote(line: string, source: string): string {
   const trimmed = line.trim().slice(0, 40);
@@ -307,9 +318,10 @@ export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsigh
     const pct = pctMatch ? Number(pctMatch[1]) : undefined;
     if (pct !== undefined && pct <= 100) sawPercent = true;
     const quote = clipQuote(line, grading);
-    if (!quote) continue;
+    if (!quote || hasContactInfo(quote)) continue;
+    const lineWithoutPartialNo = line.replace(PARTIAL_NO_EXAM_PHRASE, '');
     if (pct !== undefined && pct <= 100) {
-      if (EXAM_WORD.test(line) && !NO_EXAM_PHRASE.test(line)) {
+      if (EXAM_WORD.test(lineWithoutPartialNo) && !FULL_NO_EXAM_PHRASE.test(line)) {
         examPct += pct;
         gradingItems.push({ label: '考試', weight: `${pct}%`, quote });
       } else if (REPORT_WORD.test(line)) {
@@ -325,15 +337,16 @@ export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsigh
   }
 
   const weeklyTopics = `${(syllabus.weekly ?? []).map((w) => w.topic).join('\n')}\n${syllabus.weeklyText ?? ''}`;
-  const hasExplicitNoExam = NO_EXAM_PHRASE.test(grading);
-  const mentionsExam = !hasExplicitNoExam && (EXAM_WORD.test(grading) || WEEKLY_EXAM_WORD.test(weeklyTopics));
+  const gradingStripped = grading.replace(PARTIAL_NO_EXAM_PHRASE, '');
+  const hasFullNoExam = FULL_NO_EXAM_PHRASE.test(grading);
+  const hasOtherExam = examPct > 0 || EXAM_WORD.test(gradingStripped.replace(FULL_NO_EXAM_PHRASE, '')) || WEEKLY_EXAM_WORD.test(weeklyTopics);
   const isPlaceholder = PLACEHOLDER_GRADING.test(grading);
   const hasExam: SyllabusInsights['hasExam'] = !grading.trim() || isPlaceholder
     ? (WEEKLY_EXAM_WORD.test(weeklyTopics) ? 'yes' : 'unknown')
-    : hasExplicitNoExam
-      ? 'none'
-      : mentionsExam
-        ? 'yes'
+    : hasOtherExam
+      ? 'yes'
+      : hasFullNoExam
+        ? 'none'
         : sawPercent && gradingItems.length >= 1
           ? 'none'
           : 'unknown';
@@ -365,10 +378,10 @@ export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsigh
   if (groupWork === 'yes') chips.push({ label: '分組', kind: 'neutral' });
   if (groupWork === 'none') chips.push({ label: '不分組', kind: 'good' });
 
-  // 簡短純文字摘要（取課綱課程簡介第一句；不含網址、HTML、聯絡方式）
+  // 簡短純文字摘要（取課綱課程簡介第一句；詳情頁可完整閱讀，搜尋列再用 line-clamp-1 折行）
   const rawDesc = syllabus.description || syllabus.objectives || '';
   const firstSentence = rawDesc.split(/[。！？\n]/).map((s) => s.trim()).find((s) => s.length >= 8) ?? rawDesc;
-  const cleanSummary = EMAIL_OR_PHONE.test(firstSentence) ? '' : sanitizePlainText(firstSentence, 90);
+  const cleanSummary = hasContactInfo(firstSentence) ? '' : sanitizePlainText(firstSentence, 180);
   const injectionSuspected = INJECTION_HINT.test(`${syllabus.description}\n${syllabus.grading}\n${syllabus.objectives}`);
 
   return {
@@ -455,12 +468,13 @@ export function validateAiSummaryAgainstSyllabus(raw: unknown, syllabus: Syllabu
 
   const checkField = (field?: { value: string; quote: string }) => {
     if (!field) return undefined;
-    if (EMAIL_OR_PHONE.test(field.value) || EMAIL_OR_PHONE.test(field.quote)) {
+    if (hasContactInfo(field.value) || hasContactInfo(field.quote)) {
       throw new Error(`AI 預先整理輸出含疑似聯絡資訊（${parsed.code}），已拒收。`);
     }
     if (!fullSource.includes(field.quote)) return undefined;
     const cleaned = sanitizePlainText(field.value, 140);
-    return cleaned ? { value: cleaned, quote: field.quote } : undefined;
+    const cleanedQuote = sanitizePlainText(field.quote, 40);
+    return cleaned && cleanedQuote ? { value: cleaned, quote: cleanedQuote } : undefined;
   };
 
   const summary = checkField(parsed.summary);

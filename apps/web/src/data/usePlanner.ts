@@ -158,7 +158,7 @@ export function usePlanner({ term, courses, storage }: { term: string; courses: 
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      const change = readExternalChange({ key: event.key, newValue: event.newValue });
+      const change = readExternalChange({ key: event.key, newValue: event.newValue }, latest.current.data);
       if (!change) return;
       setData(change.data);
       setNotice(change.notice);

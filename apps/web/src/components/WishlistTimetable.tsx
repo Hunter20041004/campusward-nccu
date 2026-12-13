@@ -192,11 +192,11 @@ function moveSpot(targets: GridTargets, { row, col, id }: GridSpot, key: string,
   }
 }
 
-function tagClass(tone: StatusTag['tone']): string {
+function tagClass(tone: StatusTag['tone'], onRaisedCard = false): string {
   if (tone === 'got') return 'bg-mint-wash text-base-content';
   if (tone === 'bad') return 'bg-coral-wash text-coral-ink';
   if (tone === 'sug') return 'bg-base-100/90 text-mist-ink';
-  return 'bg-base-100/75 text-base-content';
+  return onRaisedCard ? 'bg-base-200 text-base-content' : 'bg-base-100/75 text-base-content';
 }
 
 function meetingsOverlap(a: readonly Meeting[], b: readonly Meeting[]): boolean {
@@ -593,7 +593,9 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
                             <div
                               key={block.id}
                               ref={navRef(block.id)}
+                              role="note"
                               tabIndex={active?.id === block.id ? 0 : -1}
+                              aria-label={`${course.title}，小山建議，${DAY_LABELS[block.day]} ${block.codes} 節`}
                               data-preview-block={course.key}
                               onFocus={() => focusedAt({ row, col: column, id: block.id })}
                               style={posStyle}
@@ -638,6 +640,7 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
                             tabIndex={active?.id === block.id ? 0 : -1}
                             aria-current={isSelected ? 'true' : undefined}
                             data-course-block={primary.course.key}
+                            data-course-keys={block.entries.map((entry) => entry.course.key).join(' ')}
                             data-conflict={isConflict ? 'true' : undefined}
                             data-preview={block.previewCourse ? 'true' : undefined}
                             title={primary.course.title}
@@ -817,7 +820,7 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
                           <span className="rounded-full bg-coral-wash px-2 text-xs font-bold text-coral-ink">衝堂</span>
                         )}
                         {tags.map((tag) => (
-                          <span key={tag.label} className={`rounded-full px-2 text-xs font-bold ${tagClass(tag.tone)}`}>
+                          <span key={tag.label} className={`rounded-full px-2 text-xs font-bold ${tagClass(tag.tone, true)}`}>
                             {tag.label}
                           </span>
                         ))}

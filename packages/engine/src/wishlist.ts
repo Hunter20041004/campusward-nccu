@@ -389,6 +389,7 @@ export function simulateWishlist(
   const tryDistribute = (entry: ScheduleEntry, distributionStage: 1 | 2) => {
     const res = effectiveResult(entry);
     if (res === 'got') {
+      delete rejected[entry.course.key];
       if (!got.some((g) => g.course.key === entry.course.key)) got.push(entry);
       return;
     }
@@ -445,21 +446,20 @@ export function simulateWishlist(
       return;
     }
 
+    delete rejected[entry.course.key];
     got.push(entry);
   };
 
   // 先分發一階，再分發二階（一階永遠先於二階！）
   stage1Wishlist.forEach((entry) => tryDistribute(entry, 1));
-  // 二階：如果在一階結果已標「沒上」，該專業課會在二階重排再試
+  // 二階：如果在一階結果已標「沒上」，依原本志願交錯順序在二階重試（對齊 buildRegistrationList）
+  const lostStage1Keys = new Set(stage1Wishlist.filter((e) => e.item.stage1Result === 'lost').map((e) => e.course.key));
   const stage2Queue = phase === 's2'
-    ? [
-      ...stage1Wishlist.filter((entry) => entry.item.stage1Result === 'lost'),
-      ...stage2Wishlist,
-    ]
+    ? analysis.wishlistEntries.filter((entry) => stageOf(entry) === 2 || lostStage1Keys.has(entry.course.key))
     : stage2Wishlist;
   stage2Queue.forEach((entry) => {
-    if (phase === 's2' && entry.item.stage1Result === 'lost') {
-      // 在二階重試時不要沿用一階的 lost 判定
+    if (phase === 's2' && lostStage1Keys.has(entry.course.key)) {
+      delete rejected[entry.course.key];
       const copy: ScheduleEntry = { ...entry, item: { ...entry.item } };
       delete copy.item.stage1Result;
       tryDistribute(copy, 2);
@@ -803,31 +803,57 @@ export function buildAddDropGuidance(
 ): AddDropGuidance {
   const analysis = buildSlotGroups(entries, rules, { profile });
   const cards: AddDropCard[] = [];
-  const handled = new Set<string>();
   const addDropLimit = rules.registrationLimits?.addDrop ?? 50;
 
-  // 已選上（含不用登記）的課，用來判斷某門遞補課是否「不跟任何已選上課衝堂」
+  // 已選上（含不用登記）的課，用來判斷單門遞補課是否不與任何已選上課衝堂
   const gotEntries = [
     ...analysis.fixedEntries,
     ...analysis.wishlistEntries.filter((e) => e.item.result === 'got'),
   ];
 
-  // 逐格分析（有標記過任一結果的群組）
-  for (const group of analysis.slotGroups) {
-    const marked = group.entries.filter((e) => e.item.result !== undefined);
-    if (!marked.length) continue;
+  // 加退選階段不再區分一／二階：依跨階段實際時段重疊建立連通群組（維持原本志願順序）
+  const wishlist = analysis.wishlistEntries;
+  const visited = new Set<number>();
+  const crossStageGroups: ScheduleEntry[][] = [];
+  for (let i = 0; i < wishlist.length; i += 1) {
+    if (visited.has(i)) continue;
+    const componentIdx: number[] = [];
+    const queue = [i];
+    visited.add(i);
+    while (queue.length) {
+      const curr = queue.shift()!;
+      componentIdx.push(curr);
+      const currEntry = wishlist[curr]!;
+      for (let j = 0; j < wishlist.length; j += 1) {
+        if (visited.has(j)) continue;
+        if (entriesOverlap(currEntry, wishlist[j]!)) {
+          visited.add(j);
+          queue.push(j);
+        }
+      }
+    }
+    componentIdx.sort((a, b) => a - b);
+    crossStageGroups.push(componentIdx.map((idx) => wishlist[idx]!));
+  }
 
-    const first = group.entries[0]!;
-    const won = group.entries.find((e) => e.item.result === 'got');
-    const waits = group.entries.filter((e) => e.item.result === 'wait');
-    const lost = group.entries.filter((e) => e.item.result === 'lost');
+  for (const groupEntries of crossStageGroups) {
+    const hasAnyState = groupEntries.some((e) => e.item.result !== undefined || e.item.stage1Result === 'lost');
+    if (!hasAnyState) continue;
 
-    // 單門遞補且不衝堂
-    if (group.entries.length === 1 && waits.length === 1) {
+    const first = groupEntries[0]!;
+    const won = groupEntries.find((e) => e.item.result === 'got');
+    const waits = groupEntries.filter((e) => e.item.result === 'wait');
+    const lost = groupEntries.filter((e) => e.item.result === 'lost' || (e.item.stage1Result === 'lost' && e.item.result === undefined));
+    const activeEntries = groupEntries.filter((e) => e.item.result !== 'dropped');
+
+    // 全組只剩「不要了」就不主動提醒補課
+    if (activeEntries.length === 0) continue;
+
+    // 單門遞補且不跟任何已選上／不用登記的課衝堂
+    if (groupEntries.length === 1 && waits.length === 1) {
       const w = waits[0]!;
       const clashesGot = gotEntries.some((g) => g.course.key !== w.course.key && entriesOverlap(g, w));
       if (!clashesGot) {
-        handled.add(w.course.key);
         cards.push({
           id: `add-${w.course.key}`,
           situation: 'unconflicted-wait',
@@ -839,53 +865,52 @@ export function buildAddDropGuidance(
       }
     }
 
-    group.entries.forEach((e) => handled.add(e.course.key));
-
-    if (won && won.course.key === first.course.key) {
+    const groupId = `addgrp-${first.course.key}`;
+    if (won) {
+      const wonIndex = groupEntries.indexOf(won);
+      const waitsBeforeWon = waits.filter((w) => groupEntries.indexOf(w) < wonIndex);
+      if (waitsBeforeWon.length > 0) {
+        const target = waitsBeforeWon[0]!;
+        cards.push({
+          id: groupId,
+          situation: 'backup-won',
+          title: `${target.course.title}／${won.course.title}`,
+          entries: groupEntries,
+          advice: `你選上備案「${won.course.title}」，志願排在前面的「${target.course.title}」還在遞補。想繼續等它：在選課清單把「${won.course.title}」設「不保留」、在遞補清單把「${target.course.title}」設「保留」，並先刪除同格其他不要的遞補課。滿意備案就維持「保留」並刪掉遞補。`,
+        });
+      } else {
+        cards.push({
+          id: groupId,
+          situation: 'first-won',
+          title: won.course.title,
+          entries: groupEntries,
+          advice: waits.length
+            ? `「${won.course.title}」已選上。同格還在遞補中的「${waits.map((w) => w.course.title).join('、')}」建議刪除（會佔加退選 ${addDropLimit} 科上限）；不刪也不會擠掉已保留的課。`
+            : `「${won.course.title}」已選上，這格不用動。`,
+        });
+      }
+    } else if (groupEntries.length === 1 && first.item.stage1Result === 'lost' && first.item.result === undefined) {
       cards.push({
-        id: group.id,
-        situation: 'first-won',
+        id: `s1lost-${first.course.key}`,
+        situation: 'stage1-lost-not-reregistered',
         title: first.course.title,
-        entries: group.entries,
-        advice: waits.length
-          ? `第一志願「${first.course.title}」已選上。同格還在遞補中的「${waits.map((w) => w.course.title).join('、')}」建議刪除（會佔加退選 ${addDropLimit} 科上限）；不刪也不會擠掉已保留的課。`
-          : `第一志願「${first.course.title}」已選上，這格不用動。`,
+        entries: [first],
+        advice: `「${first.course.title}」一階落選後未被列入遞補，加退選期間可以直接重新登記。`,
+        fillSlotKey: first.course.key,
       });
-    } else if (won && first.item.result === 'wait') {
-      cards.push({
-        id: group.id,
-        situation: 'backup-won',
-        title: `${first.course.title}／${won.course.title}`,
-        entries: group.entries,
-        advice: `你選上備案「${won.course.title}」，第一志願「${first.course.title}」還在遞補。想繼續等第一志願：在選課清單把「${won.course.title}」設「不保留」、在遞補清單把「${first.course.title}」設「保留」，並先刪除同格其他不要的遞補課。滿意備案就維持「保留」並刪掉第一志願。`,
-      });
-    } else if (!won) {
+    } else if (waits.length > 0 || lost.length > 0) {
       const waitText = waits.length ? `還在遞補中：${waits.map((w) => w.course.title).join('、')}。` : '';
       const lostText = lost.length ? `未列入遞補：${lost.map((l) => l.course.title).join('、')}（加退選可直接重新登記）。` : '';
       cards.push({
-        id: group.id,
+        id: groupId,
         situation: 'all-lost',
-        title: first.course.title,
-        entries: group.entries,
+        title: (waits[0] ?? lost[0] ?? first).course.title,
+        entries: groupEntries,
         advice: `這格目前都沒選上。${waitText}${lostText}可以查看剩餘名額，或找同時段還能加選的課。`,
-        fillSlotKey: first.course.key,
+        fillSlotKey: (waits[0] ?? lost[0] ?? first).course.key,
       });
     }
   }
-
-  // 一階落選、結果期標成 lost 且尚未被群組處理的課
-  analysis.wishlistEntries
-    .filter((e) => !handled.has(e.course.key) && e.item.stage1Result === 'lost' && e.item.result === undefined)
-    .forEach((e) => {
-      cards.push({
-        id: `s1lost-${e.course.key}`,
-        situation: 'stage1-lost-not-reregistered',
-        title: e.course.title,
-        entries: [e],
-        advice: `「${e.course.title}」一階落選後未被列入遞補，加退選期間可以直接重新登記。`,
-        fillSlotKey: e.course.key,
-      });
-    });
 
   const unmarkedCount = analysis.wishlistEntries.filter((e) => e.item.result === undefined).length;
 

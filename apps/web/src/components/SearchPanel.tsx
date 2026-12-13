@@ -12,6 +12,7 @@ import {
   type Course,
   type IdentityProfile,
   type SyllabusInsights,
+  type VerifiedAiCourseSummary,
 } from '@campusward/engine';
 import { ChevronDown, ChevronLeft, ChevronRight, Heart, Info, Minus, Plus, Search, SlidersHorizontal, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -105,6 +106,8 @@ export interface SearchPanelProps {
   priorityCategories?: readonly string[];
   /** 預先整理的課綱洞察（不含金鑰）：啟用「沒有考試／報告為主／不分組」與彩色分級標籤。 */
   insightsMap?: ReadonlyMap<string, SyllabusInsights>;
+  /** 預先整理的 AI 課程摘要（選填）。 */
+  aiInsightsMap?: ReadonlyMap<string, VerifiedAiCourseSummary>;
   /** 學生身分：判斷不計畢業學分與資格標籤。 */
   profile?: IdentityProfile;
   /** 開啟完整課程卡面板（評分引文、同課各班比較、外部連結）。 */
@@ -160,7 +163,7 @@ export function groupCoursesByTitle(
 const CODE_QUERY = /^\d{5,9}$/;
 const NO_EXAM_SYNONYM = /不用考試|無考試|沒考試|沒有考試/;
 
-export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, onPreferences, identityDepartment, priorityCategories, insightsMap, profile, onOpenCourse, onAskAi }: SearchPanelProps) {
+export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys, candidateKeys, onAdd, onRemove, onCandidate, passedAs, clashesOf, defaultDegree, slot, preferences, onPreferences, identityDepartment, priorityCategories, insightsMap, aiInsightsMap, profile, onOpenCourse, onAskAi }: SearchPanelProps) {
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [dayparts, setDayparts] = useState<string[]>([]);
   const [within, setWithin] = useState<SearchSlot | null>(null);
@@ -331,17 +334,18 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
   // 學制只是縮小範圍，單獨開著不列出全校的課。
   const filtering = Boolean(query.trim() || weekdays.length || dayparts.length || stretch || generalEducation || department || emi || noExam || reportHeavy || noGroup || coreOnly);
   const excluded = useMemo(() => new Set(within?.exclude ?? []), [within]);
+  const hasSyllabusInsights = Boolean(insightsMap && insightsMap.size > 0);
   const insightsFor = useMemo(() => {
     const cache = new Map<string, ReturnType<typeof mergeCourseInsights>>();
     return (course: Course) => {
       let cached = cache.get(course.code);
       if (!cached) {
-        cached = mergeCourseInsights(extractOfficialInsights(course, parsedClass), insightsMap?.get(course.code));
+        cached = mergeCourseInsights(extractOfficialInsights(course, parsedClass), insightsMap?.get(course.code), aiInsightsMap?.get(course.code));
         cache.set(course.code, cached);
       }
       return cached;
     };
-  }, [insightsMap, parsedClass]);
+  }, [aiInsightsMap, insightsMap, parsedClass]);
   const { fits, clashing, allClash, results, hiddenCount, hiddenReasons, clashCount } = useMemo(() => {
     if (!filtering) return { fits: [], clashing: [], allClash: false, results: [], hiddenCount: 0, hiddenReasons: [], clashCount: 0 };
     const trimmed = query.trim();
@@ -714,16 +718,21 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         )}
       </div>
 
-      {/* 志願表快速篩選（有課綱整理時直接顯示在搜尋欄下方，不用展開多條件就能篩沒有考試、核心通識與領域） */}
-      {insightsMap && !filtersOpen && (
-        <div role="group" aria-label="快捷條件" className="flex flex-wrap items-center gap-1.5">
-          <Chip pressed={noExam} onClick={() => { setNoExam(!noExam); resetPaging(); }}>沒有考試</Chip>
-          <Chip pressed={reportHeavy} onClick={() => { setReportHeavy(!reportHeavy); resetPaging(); }}>報告為主</Chip>
-          <Chip pressed={noGroup} onClick={() => { setNoGroup(!noGroup); resetPaging(); }}>不分組</Chip>
-          <Chip pressed={coreOnly} onClick={() => { setCoreOnly(!coreOnly); resetPaging(); }}>核心通識</Chip>
+      {/* 志願表快速篩選：有課綱洞察時顯示沒有考試／報告為主／不分組；核心與三大通識領域不依賴課綱檔也能用。收緊水平內距讓 1280px 單行排完。 */}
+      {(hasSyllabusInsights || categories.some((c) => c === '人文通識' || c === '社會通識' || c === '自然通識')) && !filtersOpen && (hasSyllabusInsights || Boolean(onOpenCourse)) && (
+        <div role="group" aria-label="快捷條件" className="flex flex-wrap items-center gap-1">
+          {hasSyllabusInsights && (
+            <>
+              <Chip className="px-2.5 text-xs" pressed={noExam} onClick={() => { setNoExam(!noExam); resetPaging(); }}>沒有考試</Chip>
+              <Chip className="px-2.5 text-xs" pressed={reportHeavy} onClick={() => { setReportHeavy(!reportHeavy); resetPaging(); }}>報告為主</Chip>
+              <Chip className="px-2.5 text-xs" pressed={noGroup} onClick={() => { setNoGroup(!noGroup); resetPaging(); }}>不分組</Chip>
+            </>
+          )}
+          <Chip className="px-2.5 text-xs" pressed={coreOnly} onClick={() => { setCoreOnly(!coreOnly); resetPaging(); }}>核心通識</Chip>
           {(['人文通識', '社會通識', '自然通識'] as const).filter((cat) => categories.includes(cat)).map((cat) => (
             <Chip
               key={cat}
+              className="px-2.5 text-xs"
               pressed={generalEducation === cat}
               onClick={() => { setGeneralEducation(generalEducation === cat ? '' : cat); resetPaging(); }}
             >
@@ -775,7 +784,7 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="其他條件">
             <Chip pressed={emi} onClick={() => { setEmi(!emi); resetPaging(); }}>英語授課</Chip>
             <Chip pressed={coreOnly} onClick={() => { setCoreOnly(!coreOnly); resetPaging(); }}>核心通識</Chip>
-            {insightsMap && (
+            {hasSyllabusInsights && (
               <>
                 <Chip pressed={noExam} onClick={() => { setNoExam(!noExam); resetPaging(); }}>沒有考試</Chip>
                 <Chip pressed={reportHeavy} onClick={() => { setReportHeavy(!reportHeavy); resetPaging(); }}>報告為主</Chip>

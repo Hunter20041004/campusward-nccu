@@ -19,6 +19,7 @@ export function MobileNav({ view, onView, reminder }: MobileNavProps) {
   const phone = usePhone();
   const showDot = Boolean(reminder) && view !== 'shan';
   const tab = 'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-xs font-bold';
+  const pill = (active: boolean) => `flex h-7 w-11 items-center justify-center rounded-full ${active ? 'tab-selected text-mist-ink' : ''}`;
 
   return (
     <nav
@@ -33,7 +34,9 @@ export function MobileNav({ view, onView, reminder }: MobileNavProps) {
             onClick={() => onView('now')}
             className={`${tab} ${view === 'now' ? 'text-mist-ink' : 'text-base-content/75'}`}
           >
-            <ClipboardList className="size-5" aria-hidden="true" />
+            <span className={pill(view === 'now')}>
+              <ClipboardList className="size-5" aria-hidden="true" />
+            </span>
             <span>該做</span>
           </button>
         </li>
@@ -44,7 +47,9 @@ export function MobileNav({ view, onView, reminder }: MobileNavProps) {
             onClick={() => onView('timetable')}
             className={`${tab} ${view === 'timetable' ? 'text-mist-ink' : 'text-base-content/75'}`}
           >
-            <CalendarDays className="size-5" aria-hidden="true" />
+            <span className={pill(view === 'timetable')}>
+              <CalendarDays className="size-5" aria-hidden="true" />
+            </span>
             <span>志願表</span>
           </button>
         </li>
@@ -82,7 +87,9 @@ export function MobileNav({ view, onView, reminder }: MobileNavProps) {
             onClick={() => onView('search')}
             className={`${tab} ${view === 'search' ? 'text-mist-ink' : 'text-base-content/75'}`}
           >
-            <Search className="size-5" aria-hidden="true" />
+            <span className={pill(view === 'search')}>
+              <Search className="size-5" aria-hidden="true" />
+            </span>
             <span>找課</span>
           </button>
         </li>

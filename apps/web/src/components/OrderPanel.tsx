@@ -126,19 +126,33 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
                   <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
+                      data-move-up={entry.course.key}
                       className="btn btn-sm min-h-11 min-w-11 px-2"
                       disabled={index === 0}
                       aria-label={`${entry.course.title}往前`}
-                      onClick={() => onMove(entry.course.key, index - 1)}
+                      onClick={(event) => {
+                        const row = event.currentTarget.parentElement;
+                        onMove(entry.course.key, index - 1);
+                        if (index - 1 === 0) {
+                          setTimeout(() => row?.querySelector<HTMLButtonElement>('[data-move-down]')?.focus(), 0);
+                        }
+                      }}
                     >
                       <ChevronUp className="size-4" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
+                      data-move-down={entry.course.key}
                       className="btn btn-sm min-h-11 min-w-11 px-2"
                       disabled={index === list.length - 1}
                       aria-label={`${entry.course.title}往後`}
-                      onClick={() => onMove(entry.course.key, index + 1)}
+                      onClick={(event) => {
+                        const row = event.currentTarget.parentElement;
+                        onMove(entry.course.key, index + 1);
+                        if (index + 1 === list.length - 1) {
+                          setTimeout(() => row?.querySelector<HTMLButtonElement>('[data-move-up]')?.focus(), 0);
+                        }
+                      }}
                     >
                       <ChevronDown className="size-4" aria-hidden="true" />
                     </button>
@@ -157,7 +171,7 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
         )}
       </div>
 
-      <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+      <div className="z-10 mt-3 flex flex-wrap items-center gap-2 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
         <button type="button" className="btn btn-sm min-h-11 text-sm" disabled={list.length < 2} onClick={onRelayer}>
           依預設排法重排
         </button>

@@ -431,4 +431,29 @@ describe('v2 storage with dual-write v1 compatibility', () => {
     const ext = readExternalChange({ key: mod.STORAGE_V2_KEY, newValue: storage.values[mod.STORAGE_V2_KEY]! });
     expect(ext?.data.terms['1151']!.planner.plans[0]!.items[0]!.result).toBe('wait');
   });
+
+  test('storage v2 edge cases: cleared v1 pre-import copy, corrupt v2 fallback error, and v1 external event reconciliation', async () => {
+    const mod = await import('../src/storage.ts');
+    // 1. Old v1 clears PRE_IMPORT_KEY to '' -> readPreImportCopy must NOT return stale PRE_IMPORT_V2_KEY
+    const storage1 = memoryStorage();
+    savePreImportCopy(storage1, sampleData());
+    storage1.values[mod.PRE_IMPORT_KEY] = '';
+    expect(readPreImportCopy(storage1)).toBeNull();
+
+    // 2. Corrupt v2 falls back to v1 WITH error flag preserved
+    const storage2 = memoryStorage();
+    saveStoredData(storage2, sampleData());
+    storage2.values[mod.STORAGE_V2_KEY] = '{not valid json';
+    const loaded = loadStoredData(storage2);
+    expect(loaded.source).toBe('main');
+    expect(loaded.error).toBe('INVALID_JSON');
+
+    // 3. External v1 change reconciles with current v2 results when current data provided
+    const current = sampleData();
+    current.terms['1151']!.planner.plans[0]!.items[0]!.result = 'wait';
+    const storage3 = memoryStorage();
+    saveStoredData(storage3, current);
+    const extV1 = readExternalChange({ key: STORAGE_KEY, newValue: storage3.values[STORAGE_KEY]! }, current);
+    expect(extV1?.data.terms['1151']!.planner.plans[0]!.items[0]!.result).toBe('wait');
+  });
 });

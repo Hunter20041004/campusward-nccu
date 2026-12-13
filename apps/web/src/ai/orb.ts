@@ -11,6 +11,7 @@ import {
   type Change,
   type Course,
   type CourseCorrection,
+  type EnrollmentRules,
   type PlannerState,
   type PromptCourseInsight,
   type ScheduleCourse,
@@ -38,6 +39,7 @@ export interface OrbInput {
   model?: string;
   wishlistMode?: boolean;
   insightsByCode?: ReadonlyMap<string, PromptCourseInsight>;
+  rules?: EnrollmentRules;
 }
 
 export type OrbPlan =
@@ -170,6 +172,7 @@ export async function planWithAi(input: OrbInput): Promise<OrbPlan> {
     ...(input.missingCourseNames?.length ? { missingCourseNames: input.missingCourseNames } : {}),
     ...(input.wishlistMode ? { wishlistMode: true } : {}),
     ...(input.insightsByCode ? { insightsByCode: input.insightsByCode } : {}),
+    ...(input.rules ? { rules: input.rules } : {}),
   };
   try {
     const first = parseAiActions(await ask(buildAiPrompt(base)), input.catalog);

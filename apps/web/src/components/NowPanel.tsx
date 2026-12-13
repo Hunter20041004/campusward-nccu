@@ -34,6 +34,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useMemo, useRef } from 'react';
+import { usePhone } from '../hooks/usePhone.ts';
 import { DAY_LABELS, formatCredits } from './labels.ts';
 
 const OFFICIAL_RULES_URL = safeExternalUrl('https://aca.nccu.edu.tw/zh/course/course-selection', ['aca.nccu.edu.tw']);
@@ -138,6 +139,7 @@ export function NowPanel({
   onOpenSlot,
   onOpenScreenshot,
 }: NowPanelProps) {
+  const phone = usePhone();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const phaseSpec = calendar?.phases.find((p) => p.id === phase);
   const tasks = phaseSpec?.officialTasks.length ? phaseSpec.officialTasks : FALLBACK_TASKS[phase];
@@ -166,8 +168,9 @@ export function NowPanel({
 
   // ── 1. 準備期（prep）──
   if (phase === 'prep') {
-    const warnItems: { id: string; text: string; action?: { label: string; onClick: () => void } }[] = [];
-    const infoItems: { id: string; text: string }[] = [];
+    type AlertItem = { id: string; text: string; action?: { label: string; onClick: () => void } };
+    const warnItems: AlertItem[] = [];
+    const infoItems: AlertItem[] = [];
     const okItems: { id: string; text: string }[] = [];
 
     // 學分模擬摘要
@@ -191,26 +194,7 @@ export function NowPanel({
       }
     }
 
-    // 模擬規則警示（去重已處理的學分上下限）
-    sim.warnings.forEach((warning, index) => {
-      if (warning.kind === 'credit-minimum' || warning.kind === 'credit-maximum') return;
-      if (warning.kind === 'no-backup') {
-        const key = warning.courseKeys[0];
-        warnItems.push({
-          id: `nobk-${key ?? index}`,
-          text: warning.message,
-          ...(key ? { action: { label: '挑備案', onClick: () => onOpenSlot(key) } } : {}),
-        });
-        return;
-      }
-      if (warning.severity === 'warn') {
-        warnItems.push({ id: `simw-${index}`, text: warning.message });
-      } else {
-        infoItems.push({ id: `simi-${index}`, text: warning.message });
-      }
-    });
-
-    // 資格被擋與不計入畢業學分檢查
+    // 資格被擋與不計入畢業學分檢查（最優先、屬「修不了或白修」用珊瑚警示）
     entries.forEach((entry) => {
       const full = courseByKey.get(entry.course.key);
       const elig = evaluateEligibility(entry.course.eligibility, profile, { termLabel });
@@ -230,6 +214,25 @@ export function NowPanel({
             action: { label: '看課程卡', onClick: () => onOpenCourse(entry.course.key) },
           });
         }
+      }
+    });
+
+    // 模擬規則警示（去重已處理的學分上下限；no-backup 屬於一般建議放進 infoItems，不濫用珊瑚色）
+    sim.warnings.forEach((warning, index) => {
+      if (warning.kind === 'credit-minimum' || warning.kind === 'credit-maximum') return;
+      if (warning.kind === 'no-backup') {
+        const key = warning.courseKeys[0];
+        infoItems.push({
+          id: `nobk-${key ?? index}`,
+          text: warning.message,
+          ...(key ? { action: { label: '挑備案', onClick: () => onOpenSlot(key) } } : {}),
+        });
+        return;
+      }
+      if (warning.severity === 'warn') {
+        warnItems.push({ id: `simw-${index}`, text: warning.message });
+      } else {
+        infoItems.push({ id: `simi-${index}`, text: warning.message });
       }
     });
 
@@ -281,22 +284,39 @@ export function NowPanel({
               {(warnItems.length > 0 || infoItems.length > 0) && (
                 <ul aria-label="需要注意的事" className="space-y-1.5">
                   {warnItems.map((item) => (
-                    <li key={item.id} className="well grid grid-cols-[20px_minmax(0,1fr)] items-start gap-2 rounded-xl px-3 py-2.5 text-sm leading-relaxed">
-                      <CircleAlert className="mt-0.5 size-4.5 shrink-0 text-coral-ink" aria-hidden="true" />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span>{item.text}</span>
-                        {item.action && (
-                          <button type="button" className="btn btn-sm min-h-11 shrink-0 px-3 text-xs" onClick={item.action.onClick}>
-                            {item.action.label}
-                          </button>
-                        )}
-                      </div>
+                    <li
+                      key={item.id}
+                      className="raised grid grid-cols-[20px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 rounded-xl px-3 py-2 text-sm leading-relaxed sm:grid-cols-[20px_minmax(0,1fr)_auto]"
+                    >
+                      <CircleAlert className="size-4.5 shrink-0 self-start text-coral-ink sm:mt-0.5" aria-hidden="true" />
+                      <span className="min-w-0">{item.text}</span>
+                      {item.action && (
+                        <button
+                          type="button"
+                          className="btn btn-sm col-start-2 min-h-11 shrink-0 justify-self-start px-3 text-xs sm:col-start-3 sm:justify-self-end"
+                          onClick={item.action.onClick}
+                        >
+                          {item.action.label}
+                        </button>
+                      )}
                     </li>
                   ))}
                   {infoItems.map((item) => (
-                    <li key={item.id} className="raised grid grid-cols-[20px_minmax(0,1fr)] items-start gap-2 rounded-xl px-3 py-2.5 text-sm leading-relaxed">
-                      <Info className="mt-0.5 size-4.5 shrink-0 text-mist-ink" aria-hidden="true" />
-                      <span>{item.text}</span>
+                    <li
+                      key={item.id}
+                      className="raised grid grid-cols-[20px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 rounded-xl px-3 py-2 text-sm leading-relaxed sm:grid-cols-[20px_minmax(0,1fr)_auto]"
+                    >
+                      <Info className="size-4.5 shrink-0 self-start text-mist-ink sm:mt-0.5" aria-hidden="true" />
+                      <span className="min-w-0">{item.text}</span>
+                      {item.action && (
+                        <button
+                          type="button"
+                          className="btn btn-sm col-start-2 min-h-11 shrink-0 justify-self-start px-3 text-xs sm:col-start-3 sm:justify-self-end"
+                          onClick={item.action.onClick}
+                        >
+                          {item.action.label}
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -340,7 +360,7 @@ export function NowPanel({
           <OfficialTasks tasks={tasks} defaultOpen={false} />
         </div>
 
-        <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+        <div className="z-10 mt-3 flex flex-wrap items-center gap-2 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
           <button type="button" className="btn btn-primary min-h-11 gap-1.5 text-sm" onClick={onOpenOrder}>
             <ListOrdered className="size-4" aria-hidden="true" />整份志願順序
           </button>
@@ -432,7 +452,7 @@ export function NowPanel({
                   );
                 })}
               </ul>
-              <p className="text-xs text-base-content/75">左邊數字是志願序，每一門都要填，沒填的會排最後。</p>
+              <p className="text-xs text-base-content/75">前面的數字是志願序，每一門都要填，沒填的會排最後。</p>
             </>
           )}
 
@@ -455,7 +475,7 @@ export function NowPanel({
           <OfficialTasks tasks={tasks} defaultOpen />
         </div>
 
-        <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+        <div className="z-10 mt-3 flex flex-wrap items-center gap-2 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
           <button
             type="button"
             className="btn btn-primary min-h-11 gap-1.5 text-sm"
@@ -464,14 +484,16 @@ export function NowPanel({
           >
             <Copy className="size-4" aria-hidden="true" />複製 {regList.items.length} 個代碼
           </button>
-          <button
-            type="button"
-            className="btn btn-sm min-h-11 gap-1.5 text-sm"
-            disabled={regList.items.length === 0}
-            onClick={() => onShareList(stage, shareText)}
-          >
-            <Send className="size-4" aria-hidden="true" />傳到電腦
-          </button>
+          {phone && (
+            <button
+              type="button"
+              className="btn btn-sm min-h-11 gap-1.5 text-sm"
+              disabled={regList.items.length === 0}
+              onClick={() => onShareList(stage, shareText)}
+            >
+              <Send className="size-4" aria-hidden="true" />傳到電腦
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm min-h-11 gap-1.5 text-sm"
@@ -538,7 +560,7 @@ export function NowPanel({
           <OfficialTasks tasks={tasks} defaultOpen={false} />
         </div>
 
-        <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+        <div className="z-10 mt-3 flex flex-wrap items-center gap-2 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
           <button type="button" className="btn btn-primary min-h-11 text-sm" onClick={() => onChangePhase('s2')}>
             看二階清單
           </button>
@@ -611,7 +633,7 @@ export function NowPanel({
           <OfficialTasks tasks={tasks} defaultOpen={false} />
         </div>
 
-        <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+        <div className="z-10 mt-3 flex flex-wrap items-center gap-2 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
           <button type="button" className="btn btn-primary min-h-11 text-sm" onClick={() => onChangePhase('add')}>
             看加退選怎麼做
           </button>
@@ -698,7 +720,7 @@ export function NowPanel({
         <OfficialTasks tasks={tasks} defaultOpen />
       </div>
 
-      <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+      <div className="z-10 mt-3 flex flex-wrap items-center gap-2 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
         <button type="button" className="btn btn-primary min-h-11 gap-1.5 text-sm" onClick={onOpenSearch}>
           <Search className="size-4" aria-hidden="true" />找課補洞
         </button>

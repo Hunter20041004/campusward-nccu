@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { evaluateEligibility, type IdentityProfile } from '../eligibility.ts';
 import { validateInternshipSettings } from '../internship.ts';
 import { applyChanges, lockedRemovals, type ApplyResult, type Change, type PlannerState, type Preferences } from '../plans.ts';
-import { registrationStage, type EnrollmentRules } from '../rules.ts';
+import type { EnrollmentRules } from '../rules.ts';
 import { isAutoEnrolledForStudent, parseClassName } from '../schedule/classPlan.ts';
 import type { PlanItem, ScheduleCourse } from '../schedule/selection.ts';
 import { simulateWishlist } from '../wishlist.ts';
@@ -242,8 +242,10 @@ export function verifyAiReason(
 ): { text: string; unverifiedOpinion: boolean } {
   const text = reason.trim();
   if (!insights || !text) return { text, unverifiedOpinion: false };
-  const claimsNoExam = /沒有考試|不用考試|無考試|不考試|沒考試/.test(text);
-  const claimsExam = /(?<!沒|無|不)(?:有考試|期中考|期末考)/.test(text);
+  const claimsNoExam = /沒有考試|不用考試|無考試|不考試|沒考試|免考試/.test(text);
+  // 先剝除否定片語（如「沒有期中考」「無期末考」），再檢查剩餘文字是否正向宣稱有考試。
+  const withoutNegatedExam = text.replace(/(?:沒有|沒|無|不用|不須|不需|免)(?:任何)?(?:期中|期末|隨堂|小)?考(?:試)?/g, '');
+  const claimsExam = /有考試|期中考|期末考|有小考|要考試/.test(withoutNegatedExam);
   const claimsNoGroup = /不分組|不用分組|無分組/.test(text);
   const claimsNoRollCall = /不點名|不用點名|沒點名/.test(text);
   const contradicts = (claimsNoExam && insights.hasExam === 'yes')
@@ -312,15 +314,35 @@ export function applyAiChangeSet(
   }));
   if (context.mode === 'wishlist') {
     const studentClass = context.profile.className ? parseClassName(context.profile.className) : null;
-    const activeItems = state.plans.find(({ id }) => id === state.activePlanId)?.items ?? [];
+    let currentPlanId = state.activePlanId;
+    const isProtectedItem = (key: string, items: readonly PlanItem[]) => {
+      const existing = items.find((it) => it.key === key);
+      const course = catalog.get(key);
+      return existing?.status === 'registered'
+        || existing?.status === 'enrolled'
+        || Boolean(course && isAutoEnrolledForStudent(course, studentClass, context.profile));
+    };
     for (const change of changes) {
-      if (change.type === 'removeFromSchedule' || change.type === 'removeCandidate') {
-        const existing = activeItems.find(({ key }) => key === change.key);
-        const course = catalog.get(change.key);
-        const isProtected = existing?.status === 'registered'
-          || existing?.status === 'enrolled'
-          || Boolean(course && isAutoEnrolledForStudent(course, studentClass, context.profile));
-        if (isProtected && !violations.some((v) => v.courseKeys.includes(change.key))) {
+      if (change.type === 'switchPlan') {
+        currentPlanId = change.planId;
+        continue;
+      }
+      if (change.type === 'removeFromSchedule') {
+        const planItems = state.plans.find(({ id }) => id === currentPlanId)?.items ?? [];
+        if (isProtectedItem(change.key, planItems) && !violations.some((v) => v.courseKeys.includes(change.key))) {
+          const course = catalog.get(change.key);
+          violations.push({
+            code: 'locked-course-removed',
+            message: `${course?.title ?? change.key} 是不用登記或已選上的課，不能由 AI 移除。`,
+            courseKeys: [change.key],
+          });
+        }
+      } else if (change.type === 'removeCandidate') {
+        const protectedAnywhere = state.plans
+          .filter((plan) => !plan.auto)
+          .some((plan) => isProtectedItem(change.key, plan.items));
+        if (protectedAnywhere && !violations.some((v) => v.courseKeys.includes(change.key))) {
+          const course = catalog.get(change.key);
           violations.push({
             code: 'locked-course-removed',
             message: `${course?.title ?? change.key} 是不用登記或已選上的課，不能由 AI 移除。`,
@@ -359,8 +381,6 @@ export function applyAiChangeSet(
         return course ? [{ course, item }] : [];
       });
       const regLimit = context.rules.registrationLimits?.initial ?? 30;
-      let s1Count = 0;
-      let s2Count = 0;
       for (const { course, item } of entries) {
         if (item.attendance === 'async' && !course.delivery.asyncAllowed) {
           hardViolations.push({ code: 'invalid-async-course', message: `${course.title} 不支援非同步上課。`, courseKeys: [course.key] });
@@ -375,17 +395,15 @@ export function applyAiChangeSet(
         } else if (elig.status === 'review') {
           previewWarnings.push({ code: 'eligibility-review', message: `${course.title}：${elig.reasons.join('、')}`, courseKeys: [course.key] });
         }
-        const stage = registrationStage(course, context.rules).stage;
-        if (stage === 1) s1Count += 1;
-        else s2Count += 1;
       }
-      if (s1Count > regLimit) {
-        hardViolations.push({ code: 'maximum-credits', message: `一階志願共 ${s1Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
-      }
-      if (s2Count > regLimit) {
-        hardViolations.push({ code: 'maximum-credits', message: `二階志願共 ${s2Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
-      }
+      // 30 科上限只計算真正需要登記的志願課，排除不用登記（灌檔／分派／已選上）與手動行程。
       const sim = simulateWishlist(entries, context.profile, context.rules, { ...(context.termLabel ? { termLabel: context.termLabel } : {}) });
+      if (sim.stage1Count > regLimit) {
+        hardViolations.push({ code: 'maximum-credits', message: `一階志願共 ${sim.stage1Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
+      }
+      if (sim.stage2Count > regLimit) {
+        hardViolations.push({ code: 'maximum-credits', message: `二階志願共 ${sim.stage2Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
+      }
       sim.warnings.forEach((w) => {
         previewWarnings.push({ code: 'eligibility-review', message: w.message, courseKeys: w.courseKeys });
       });

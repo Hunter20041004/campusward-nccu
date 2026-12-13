@@ -3,6 +3,7 @@
 
 import { formatMeetings } from '../periods.ts';
 import type { PlannerState } from '../plans.ts';
+import { registrationStage, type EnrollmentRules } from '../rules.ts';
 import type { ScheduleCourse } from '../schedule/selection.ts';
 import { MAX_CHANGE_ACTIONS } from './changeSet.ts';
 
@@ -28,6 +29,8 @@ export interface AiPromptInput {
   insightsByCode?: ReadonlyMap<string, PromptCourseInsight>;
   /** 志願表模式：開放 setWishlist / moveInWishlist / markResult 並強調同格備案概念。 */
   wishlistMode?: boolean;
+  /** 公開選課規則（只用來在 wishlistMode 標註每門課屬於一階或二階，不含學生個資）。 */
+  rules?: EnrollmentRules;
 }
 
 export interface AiPrompt {
@@ -37,7 +40,7 @@ export interface AiPrompt {
 
 const clip = (text: string, max: number) => text.slice(0, max);
 
-function summary(course: ScheduleCourse, insightsByCode?: ReadonlyMap<string, PromptCourseInsight>) {
+function summary(course: ScheduleCourse, insightsByCode?: ReadonlyMap<string, PromptCourseInsight>, rules?: EnrollmentRules) {
   const insight = course.code ? insightsByCode?.get(course.code) : undefined;
   return {
     code: course.code ?? course.key,
@@ -47,6 +50,7 @@ function summary(course: ScheduleCourse, insightsByCode?: ReadonlyMap<string, Pr
     time: formatMeetings(course.meetings) || '未定',
     asyncAllowed: course.delivery.asyncAllowed,
     generalEducation: clip(course.official?.generalEducation ?? '', 40),
+    ...(rules ? { stage: registrationStage(course, rules).stage } : {}),
     ...(insight?.chips?.length ? { tags: insight.chips.slice(0, 4).map((t) => clip(t, 24)) } : {}),
     ...(insight?.summary ? { brief: clip(insight.summary, 60) } : {}),
   };
@@ -57,6 +61,7 @@ function coursesBalancedBySlot(
   keys: readonly string[],
   catalog: ReadonlyMap<string, ScheduleCourse>,
   insightsByCode?: ReadonlyMap<string, PromptCourseInsight>,
+  rules?: EnrollmentRules,
 ) {
   const buckets = new Map<string, ScheduleCourse[]>();
   for (const key of keys) {
@@ -73,7 +78,7 @@ function coursesBalancedBySlot(
     for (const queue of queues) {
       const course = queue[depth];
       if (!course) continue;
-      picked.push(summary(course, insightsByCode));
+      picked.push(summary(course, insightsByCode, rules));
       added = true;
       if (picked.length >= MAX_PROMPT_COURSES) break;
     }
@@ -100,7 +105,8 @@ const WISHLIST_ACTIONS = `
 
 /** 組出一次模型呼叫的內容。資料一律放在 JSON 裡，與規則分開。 */
 export function buildAiPrompt(input: AiPromptInput): AiPrompt {
-  const { planner, catalog, insightsByCode } = input;
+  const { planner, catalog, insightsByCode, rules } = input;
+  const stageRules = input.wishlistMode ? rules : undefined;
   const finalCall = input.searchResults !== undefined;
   const plan = planner.plans.find(({ id }) => id === planner.activePlanId);
   const data = {
@@ -111,17 +117,27 @@ export function buildAiPrompt(input: AiPromptInput): AiPrompt {
       name: plan?.name ?? '',
       courses: (plan?.items ?? []).flatMap((item) => {
         const course = catalog.get(item.key);
-        return course ? [{ ...summary(course, insightsByCode), locked: item.locked, attendance: item.attendance }] : [];
+        if (!course) return [];
+        return [{
+          ...summary(course, insightsByCode, stageRules),
+          locked: item.locked,
+          attendance: item.attendance,
+          ...(input.wishlistMode ? {
+            status: item.status,
+            ...(item.stage1Result ? { stage1Result: item.stage1Result } : {}),
+            ...(item.result ? { result: item.result } : {}),
+          } : {}),
+        }];
       }),
     },
     plans: planner.plans.map(({ id, name }) => ({ id, name: clip(name, 40) })),
-    candidates: coursesBalancedBySlot(planner.candidates, catalog, insightsByCode),
+    candidates: coursesBalancedBySlot(planner.candidates, catalog, insightsByCode, stageRules),
     preferences: { freeDays: [...planner.preferences.freeDays] },
     ...(input.missingCourseNames?.length ? { missingCourses: input.missingCourseNames.map((name) => clip(name, 60)).slice(0, 30) } : {}),
     ...(finalCall ? {
       searchResults: input.searchResults!.map(({ query, courseKeys }) => ({
         query: clip(query, 100),
-        courses: coursesBalancedBySlot(courseKeys, catalog, insightsByCode),
+        courses: coursesBalancedBySlot(courseKeys, catalog, insightsByCode, stageRules),
       })),
     } : {}),
   };

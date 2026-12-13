@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   extractOfficialInsights,
+  extractPracticeMeetings,
   extractSyllabusInsights,
   mergeCourseInsights,
   rankCourseChips,
@@ -208,6 +209,42 @@ describe('extractSyllabusInsights (deterministic grading & burden parsing with q
     }));
     expect(essayExam.hasExam).toBe('yes');
     expect(essayExam.chips.some((c) => c.label === '沒有考試')).toBe(false);
+
+    // Partial no-exam ("無期中考，期末考 50%") MUST remain hasExam: 'yes'
+    const partialNoExam = extractSyllabusInsights(baseSyllabus({
+      grading: '無期中考\n期末考 50%\n報告 50%',
+    }));
+    expect(partialNoExam.hasExam).toBe('yes');
+    expect(partialNoExam.chips.some((c) => c.label === '沒有考試')).toBe(false);
+  });
+
+  test('handles noon practice clock, multi-period practice, 非本系 no-credit, and NFKC contact info', () => {
+    const noon = extractPracticeMeetings('實習時間為星期一中午12:10-2:00');
+    expect(noon.meetings).toHaveLength(1);
+    expect(noon.meetings[0]).toMatchObject({ day: 1, start: 730, end: 840 });
+
+    const multi = extractPracticeMeetings('實習課：四7、8');
+    expect(multi.meetings).toHaveLength(1);
+    expect(multi.meetings[0]!.label).toBe('實習 四78');
+
+    const nonDept = extractOfficialInsights(
+      makeCourse({ restrictionText: '非本系生不計入畢業學分' }),
+      parseClassName('資管一乙'),
+    );
+    expect(nonDept.noCreditWarning).toContain('非本系生不計入畢業學分');
+
+    expect(() =>
+      validateAiSummaryAgainstSyllabus(
+        {
+          code: '090106001',
+          syllabusHash: 'hash-v1',
+          updatedAt: '2026-12-18',
+          summary: { value: '請聯絡 ｐｒｏｆ＠ｅｘａｍｐｌｅ．ｃｏｍ', quote: '介紹牙齒保健' },
+          tags: [],
+        },
+        baseSyllabus({ code: '090106001', description: '介紹牙齒保健', hash: 'hash-v1' }),
+      ),
+    ).toThrow(/聯絡資訊/);
   });
 
   test('detects group work and no-group-work hints', () => {

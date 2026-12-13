@@ -355,5 +355,53 @@ describe('wishlist AI actions and validation (§8, Judge §3.8)', () => {
 
     const good = mod.verifyAiReason('這門課沒有考試，以報告為主', { hasExam: 'none', groupWork: 'none', attendanceTracked: false });
     expect(good.unverifiedOpinion).toBe(false);
+
+    // "沒有期中考" must NOT be misread as claiming there IS an exam
+    const noMidterm = mod.verifyAiReason('沒有期中考，期末報告 100%', { hasExam: 'none', groupWork: 'none', attendanceTracked: false });
+    expect(noMidterm.unverifiedOpinion).toBe(false);
+  });
+
+  test('in wishlist mode, 30-course registration limit excludes fixed/enrolled courses', async () => {
+    const enrollment11407 = (await import('../../../data/rules/enrollment-11407.json', { with: { type: 'json' } })).default;
+    const { parseEnrollmentRules } = await import('../src/rules.ts');
+    const rules = parseEnrollmentRules(enrollment11407);
+    const template = catalog.get('1151:900001001')!;
+    const bigCatalog = new Map(catalog);
+    const fixedItems = Array.from({ length: 5 }, (_, i) => {
+      const code = `3060000${i}1`;
+      const key = `1151:${code}`;
+      bigCatalog.set(key, {
+        ...template,
+        key,
+        code,
+        title: `已選上必修 ${i}`,
+        credits: 1,
+        meetings: [],
+      });
+      return { key, attendance: 'sync' as const, status: 'enrolled' as const, locked: true };
+    });
+    const plannedItems = Array.from({ length: 27 }, (_, i) => {
+      const code = `306100${String(i).padStart(2, '0')}1`;
+      const key = `1151:${code}`;
+      bigCatalog.set(key, {
+        ...template,
+        key,
+        code,
+        title: `一階選修 ${i}`,
+        credits: 1,
+        meetings: [],
+      });
+      return { key, attendance: 'sync' as const, status: 'planned' as const, locked: false };
+    });
+    const state = createPlannerState();
+    state.plans[0]!.items = [...fixedItems, ...plannedItems];
+    // 5 fixed + 27 planned + 1 new = 33 total, but only 28 require registration (<= 30) -> MUST apply!
+    const result = applyAiChangeSet(
+      state,
+      [{ type: 'addToSchedule', key: '1151:900001001' }],
+      bigCatalog,
+      { profile, mode: 'wishlist', rules },
+    );
+    expect(result.status).toBe('applied');
   });
 });

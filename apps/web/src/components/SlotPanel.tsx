@@ -13,6 +13,7 @@ import {
   type IdentityProfile,
   type ScheduleEntry,
   type SyllabusInsights,
+  type VerifiedAiCourseSummary,
 } from '@campusward/engine';
 import { ChevronLeft, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useMemo } from 'react';
@@ -28,6 +29,7 @@ export interface SlotPanelProps {
   rules: EnrollmentRules;
   termLabel: string;
   insightsMap: ReadonlyMap<string, SyllabusInsights>;
+  aiInsightsMap?: ReadonlyMap<string, VerifiedAiCourseSummary>;
   onBack: () => void;
   onPromote: (key: string) => void;
   onRemove: (key: string) => void;
@@ -45,6 +47,7 @@ export function SlotPanel({
   rules,
   termLabel,
   insightsMap,
+  aiInsightsMap,
   onBack,
   onPromote,
   onRemove,
@@ -79,7 +82,23 @@ export function SlotPanel({
       .slice(0, 8);
   }, [courses, entries, group, profile, rules, termLabel]);
 
-  if (!group) return null;
+  if (!group) {
+    return (
+      <div className="space-y-3">
+        <button
+          type="button"
+          className="-mt-2 inline-flex min-h-11 items-center gap-0.5 text-sm font-bold text-mist-ink"
+          onClick={onBack}
+        >
+          <ChevronLeft className="size-4.5" aria-hidden="true" />
+          <span>現在該做</span>
+        </button>
+        <div className="well rounded-2xl p-3 text-sm text-base-content/80">
+          這個時段目前已經沒有待登記的課，可以回到「現在該做」或到「找課」挑選新課程。
+        </div>
+      </div>
+    );
+  }
 
   const primary = group.entries[0]!;
   const when = candidateScheduleSummary(primary.course, DAY_LABELS) || '無固定時段';
@@ -88,7 +107,7 @@ export function SlotPanel({
   const chipSummary = (course: Course | undefined) => {
     if (!course) return '';
     const official = extractOfficialInsights(course, parsedClass);
-    const merged = mergeCourseInsights(official, insightsMap.get(course.code));
+    const merged = mergeCourseInsights(official, insightsMap.get(course.code), aiInsightsMap?.get(course.code));
     return merged.chips.slice(0, 2).map((c) => c.label).join('・');
   };
 
@@ -190,7 +209,7 @@ export function SlotPanel({
         </div>
       </div>
 
-      <div className="sticky -bottom-4 z-10 -mx-4 mt-3 flex flex-wrap items-center gap-2 bg-base-100 px-4 pt-2.5 pb-4">
+      <div className="z-10 mt-3 flex flex-wrap items-center gap-2 bg-base-100 pt-2.5 md:sticky md:-bottom-4 md:-mx-4 md:px-4 md:pb-4 max-md:static max-md:mx-0 max-md:px-0 max-md:pb-1">
         <button
           type="button"
           className="btn btn-sm min-h-11 gap-1.5 text-sm"

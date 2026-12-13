@@ -169,3 +169,29 @@ test('CourseCardPanel shows sibling diff table, grading quotes, and safe externa
   expect(screen.getByRole('link', { name: '剩餘名額' })).toHaveAttribute('href', 'https://selectcourse.nccu.edu.tw/remain/test');
   expect(screen.getByRole('link', { name: 'Dcard 心得' })).toHaveAttribute('href', expect.stringContaining('dcard.tw/search'));
 });
+
+test('SlotPanel renders back button fallback instead of blank panel when selected slot is removed', async () => {
+  const user = userEvent.setup();
+  const onBack = vi.fn();
+  render(
+    <SlotPanel
+      selectedKey="1151:missing"
+      entries={[]}
+      courses={[]}
+      profile={{}}
+      rules={RULES}
+      termLabel="測試學期"
+      insightsMap={new Map()}
+      onBack={onBack}
+      onPromote={vi.fn()}
+      onRemove={vi.fn()}
+      onAddBackup={vi.fn()}
+      onOpenCourse={vi.fn()}
+      onAskAi={vi.fn()}
+      onSearchMore={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/這個時段目前已經沒有待登記的課/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '現在該做' }));
+  expect(onBack).toHaveBeenCalled();
+});
