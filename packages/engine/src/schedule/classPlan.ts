@@ -235,6 +235,55 @@ export function isClassAutoEnrolled(course: ScheduleCourse, className: ClassName
 }
 
 /**
+ * 判斷這門課是否「不用自己登記」（規格 4.3、10；須知 8-1(三)1、8-2(三)2）：
+ * 1. 必修灌檔（本班或備註明寫本班灌檔）；
+ * 2. 系所分派（enrollmentType 為「分派」，開課班級或備註對到本班）；
+ * 3. 上下轉檔（enrollmentType 含「轉檔」，全學年課自動轉檔）；
+ * 4. 大一大學英文由外文中心灌檔（大一＋032／外文中＋課名含大學英文＋必修灌檔）。
+ * 回傳白話原因，否則回傳 null。
+ */
+export function autoEnrollReason(
+  course: ScheduleCourse,
+  className: ClassName | null,
+  profile?: { level?: 'undergrad' | 'graduate'; year?: number; className?: string },
+): string | null {
+  const enrollment = course.official?.enrollmentType ?? '';
+  if (className && isClassAutoEnrolled(course, className)) {
+    return `灌檔給${formatClassName(className)}，不用登記`;
+  }
+  if (className && enrollment.includes('分派')) {
+    const byTarget = classUnitMatch(course.official?.targetGroup ?? '', className) === 'class';
+    const byNote = classNoteMatch(course.restrictionText, className) !== null;
+    if (byTarget || byNote) return `系所分派給${formatClassName(className)}，不用登記`;
+  }
+  if (enrollment.includes('轉檔')) {
+    if (!className || !course.official?.targetGroup || classUnitMatch(course.official.targetGroup, className) !== null) {
+      return '上下學期轉檔，不用登記';
+    }
+  }
+  const year = profile?.year ?? (className ? classYear(className) : undefined);
+  const isFreshman = profile?.level !== 'graduate' && year === 1;
+  if (
+    isFreshman
+    && enrollment === '必修灌檔'
+    && course.title.includes('大學英文')
+    && ((course.code ?? '').startsWith('032') || (course.official?.targetGroup ?? '').includes('外文中'))
+  ) {
+    return '大一大學英文由外文中心灌檔，不用登記';
+  }
+  return null;
+}
+
+/** 這門課對該學生來說是否不用自己登記（含灌檔、分派、上下轉檔、大一英文）。 */
+export function isAutoEnrolledForStudent(
+  course: ScheduleCourse,
+  className: ClassName | null,
+  profile?: { level?: 'undergrad' | 'graduate'; year?: number; className?: string },
+): boolean {
+  return autoEnrollReason(course, className, profile) !== null;
+}
+
+/**
  * 某系級本學期的必修（官方修別「必修」）。
  * required：開課班級寫了這個系級（有分班時班別也要對上；開課班級沒分班的都算）。
  * maybe：開課班級只寫系、不分年級（例「經濟系」）；不會自動排入，讓學生一門一門決定。

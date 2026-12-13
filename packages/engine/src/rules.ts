@@ -26,8 +26,17 @@ const RulesSchema = z.object({
   distributionCaps: z.object({
     chinese: z.number(), foreign: z.number(), generalAndCollege: z.number(), college: z.number(), pe: z.number(),
   }).strict(),
+  registrationLimits: z.object({
+    initial: z.number().int().positive(),
+    addDrop: z.number().int().positive(),
+  }).strict().optional(),
   codePrefixes: z.object({
-    pe: z.string().length(3), chinese: z.string().length(3), foreign: z.string().length(3), college: z.string().length(3),
+    pe: z.string().length(3),
+    chinese: z.string().length(3),
+    foreign: z.string().length(3),
+    college: z.string().length(3),
+    stage2: z.array(z.string().length(3)).optional(),
+    singlePerTerm: z.array(z.string().length(3)).optional(),
   }).strict(),
   sources: z.object(Object.fromEntries(RULE_IDS.map((id) => [id, z.string().min(1)])) as Record<RuleId, z.ZodString>).strict(),
 }).strict();
@@ -58,6 +67,37 @@ type Category = CourseCategory;
 /** 初選分發的科目類別（體育、中文／外文／書院／一般通識、專業科目），依課號字首與官方通識類別。 */
 export function courseCategory(course: ScheduleCourse, rules: EnrollmentRules): CourseCategory {
   return categorize(course, rules);
+}
+
+export interface StageClassification {
+  stage: 1 | 2;
+  /** 通識類別但字首不在官方二階清單（例 993），請在官方系統確認。 */
+  needsConfirm: boolean;
+  reason?: string;
+}
+
+const DEFAULT_STAGE2_PREFIXES = ['002', '003', '031', '032', '041', '042', '043', '044', '045', '046', '090'];
+
+/**
+ * 判斷這門課屬於一階還是二階登記（規格 4.4）：
+ * 1. 備註寫明「第二階段」→ 二階；
+ * 2. 代碼前 3 碼落在官方二階字首（002、003 軍訓、031、032、041–046、090）→ 二階；
+ * 3. 有官方通識類別但字首不在表上（例 993）→ 二階並標 needsConfirm；
+ * 4. 其餘專業科目 → 一階。
+ */
+export function registrationStage(course: ScheduleCourse, rules: EnrollmentRules): StageClassification {
+  if (/第二階段/.test(course.restrictionText ?? '')) {
+    return { stage: 2, needsConfirm: false, reason: '備註寫明於第二階段開放登記' };
+  }
+  const code = course.code ?? '';
+  const stage2Prefixes = rules.codePrefixes.stage2 ?? DEFAULT_STAGE2_PREFIXES;
+  if (code.length >= 3 && stage2Prefixes.includes(code.slice(0, 3))) {
+    return { stage: 2, needsConfirm: false };
+  }
+  if (course.official?.generalEducation) {
+    return { stage: 2, needsConfirm: true, reason: '有官方通識類別，請在選課系統確認開放階段' };
+  }
+  return { stage: 1, needsConfirm: false };
 }
 
 function categorize(course: ScheduleCourse, rules: EnrollmentRules): Category {

@@ -30,3 +30,5 @@ export * from './studentRecordStorage.ts';
 export * from './syllabus.ts';
 export * from './schedule/classPlan.ts';
 export * from './schedule/autofill.ts';
+export * from './calendar.ts';
+export * from './courseInsights.ts';

@@ -543,3 +543,29 @@ describe('classRequiredCourses with classes named in the note', () => {
     expect(noted.map(({ title }) => title)).not.toContain('統計學（一）');
   });
 });
+
+describe('autoEnrollReason & isAutoEnrolledForStudent (wishlist §4.3 / M7)', () => {
+  test('recognizes 必修灌檔, 分派, 上下轉檔, and 大一大學英文', async () => {
+    const mod = await import('../src/schedule/classPlan.ts');
+    const mis1b = parseClassName('資管一乙')!;
+    const assigned = toScheduleCourse(make({
+      subNum: '000314071', subNam: '初級會計學（一）', subGde: '會計系', subKind: '必修', tranTpe: '分派',
+      note: '＠備註:資管一乙，第一堂課請務必出席。',
+    }));
+    expect(mod.autoEnrollReason(assigned, mis1b, { level: 'undergrad', year: 1, className: '資管一乙' })).toContain('分派');
+    expect(mod.isAutoEnrolledForStudent(assigned, mis1b, { level: 'undergrad', year: 1, className: '資管一乙' })).toBe(true);
+    // Different class is NOT auto-enrolled for this assigned section
+    expect(mod.isAutoEnrolledForStudent(assigned, parseClassName('企管一甲')!, { level: 'undergrad', year: 1, className: '企管一甲' })).toBe(false);
+
+    const rollover = toScheduleCourse(make({
+      subNum: '306050001', subNam: '程式設計二', subGde: '資管一乙', subKind: '必修', tranTpe: '上下轉檔',
+    }));
+    expect(mod.autoEnrollReason(rollover, mis1b, { level: 'undergrad', year: 1, className: '資管一乙' })).toContain('轉檔');
+
+    const english = toScheduleCourse(make({
+      subNum: '032001011', subNam: '大學英文（一）', subGde: '外文中', subKind: '必修', tranTpe: '必修灌檔', lmtKind: '外文通識',
+    }));
+    expect(mod.autoEnrollReason(english, mis1b, { level: 'undergrad', year: 1, className: '資管一乙' })).toContain('外文中心');
+    expect(mod.autoEnrollReason(english, parseClassName('資管二')!, { level: 'undergrad', year: 2, className: '資管二' })).toBeNull();
+  });
+});

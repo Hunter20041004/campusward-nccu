@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import enrollment11407 from '../../../data/rules/enrollment-11407.json' with { type: 'json' };
 import type { OfficialFields } from '../src/official/course.ts';
-import { checkEnrollmentRules, creditLimits, parseEnrollmentRules, type RuleReminder } from '../src/rules.ts';
+import { checkEnrollmentRules, creditLimits, parseEnrollmentRules, registrationStage, type RuleReminder } from '../src/rules.ts';
 import type { PlanItem, ScheduleCourse, ScheduleEntry } from '../src/schedule/selection.ts';
 
 // 新增（計畫 1.9）：選課規則只提醒、不阻擋；每則附選課須知出處。
@@ -400,5 +400,29 @@ describe('merged 灌檔 reminders list courses by class', () => {
     const [reminder] = autoReminders([auto('微積分（一）', '數學一', '000101001'), auto('微積分（一）', '數學一', '000101002'), auto('會計學（一）', '會計一甲')], '資訊一');
     expect(reminder?.message).toBe('這 2 門是給別班灌檔的，你要自己登記。「數學一」：微積分（一）；「會計一甲」：會計學（一）。');
     expect(reminder?.courseKeys).toHaveLength(3);
+  });
+});
+
+describe('registrationStage (wishlist §4.4)', () => {
+  test('note mentioning 第二階段 overrides code prefix and puts course in stage 2', () => {
+    const { course } = entry({ code: '000211011', title: '政治學', restrictionText: '政治系優先。本課程於第二階段初選登記開放選課。' });
+    expect(registrationStage(course, rules)).toMatchObject({ stage: 2, needsConfirm: false });
+  });
+
+  test('official stage2 prefixes including 003 military training belong to stage 2', () => {
+    for (const code of ['002001001', '003826101', '031004061', '032001011', '041089001', '045001001', '046001001', '090101001']) {
+      const { course } = entry({ code });
+      expect(registrationStage(course, rules), code).toMatchObject({ stage: 2, needsConfirm: false });
+    }
+  });
+
+  test('general education course outside official stage2 prefixes (e.g. 993) goes to stage 2 with needsConfirm', () => {
+    const { course } = entry({ code: '993015001', title: '衛生保健', official: { generalEducation: '自然通識' } });
+    expect(registrationStage(course, rules)).toMatchObject({ stage: 2, needsConfirm: true });
+  });
+
+  test('regular professional courses belong to stage 1', () => {
+    const { course } = entry({ code: '306049001', title: '程式設計一' });
+    expect(registrationStage(course, rules)).toMatchObject({ stage: 1, needsConfirm: false });
   });
 });

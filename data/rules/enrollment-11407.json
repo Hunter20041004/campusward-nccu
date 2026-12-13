@@ -2,13 +2,21 @@
   "document": "國立政治大學學生選課須知",
   "version": "114.07",
   "url": "https://aca.nccu.edu.tw/download/course/選課須知11407.pdf",
-  "verifiedAt": "2026-10-28",
+  "verifiedAt": "2026-12-13",
   "credits": {
     "minimum": { "year1to3": 12, "year4plus": 10 },
     "maximum": { "none": 25, "minor": 28, "double": 31 }
   },
   "distributionCaps": { "chinese": 1, "foreign": 1, "generalAndCollege": 3, "college": 1, "pe": 1 },
-  "codePrefixes": { "pe": "002", "chinese": "031", "foreign": "032", "college": "045" },
+  "registrationLimits": { "initial": 30, "addDrop": 50 },
+  "codePrefixes": {
+    "pe": "002",
+    "chinese": "031",
+    "foreign": "032",
+    "college": "045",
+    "stage2": ["002", "003", "031", "032", "041", "042", "043", "044", "045", "046", "090"],
+    "singlePerTerm": ["002", "031", "032", "045"]
+  },
   "sources": {
     "credit-minimum": "8-1 二、(一)1",
     "credit-maximum": "8-1 二、(一)2；8-2 (四)4",
