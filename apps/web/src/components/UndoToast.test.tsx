@@ -18,7 +18,7 @@ test('only 復原 and 關閉 without an action', () => {
 });
 
 // 2026-12-13 UX 審查 #6a：提示條會蓋住下面的說明，要能自己關掉；復原與 15 秒自動收起都照舊。
-test('can be closed by hand with a 44px 關閉 button, and still offers 復原 and closes by itself after 15 seconds', async () => {
+test('has a 44px 關閉 button, offers 復原, and closes by itself after 15 seconds', () => {
   vi.useFakeTimers();
   try {
     const onExpire = vi.fn();
@@ -29,12 +29,32 @@ test('can be closed by hand with a 44px 關閉 button, and still offers 復原 a
     expect(close.className).toContain('min-h-11');
     expect(close.className).toContain('min-w-11');
     expect(close.className).toContain('btn');
-    act(() => { close.click(); });
-    expect(onExpire).toHaveBeenCalledTimes(1);
     act(() => { within(toast).getByRole('button', { name: '復原' }).click(); });
     expect(onUndo).toHaveBeenCalledTimes(1);
     act(() => { vi.advanceTimersByTime(15_000); });
-    expect(onExpire).toHaveBeenCalledTimes(2);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// 關閉只是把提示條收起來：不算時間到（onExpire 會把手動修改的復原丟掉），之後也不再倒數。
+test('關閉 only hides the toast: it never counts as running out of time, and the 15-second timer stops', () => {
+  vi.useFakeTimers();
+  try {
+    const onExpire = vi.fn();
+    const { rerender } = render(<UndoToast label="已加入「統計學」" changeId={1} onUndo={vi.fn()} onExpire={onExpire} />);
+    const toast = screen.getByRole('status', { name: '最近的修改' });
+    act(() => { within(toast).getByRole('button', { name: '關閉' }).click(); });
+    expect(within(toast).queryByRole('button', { name: '復原' })).toBeNull();
+    expect(toast).not.toHaveTextContent('已加入「統計學」');
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(onExpire).not.toHaveBeenCalled();
+    // 下一次修改照常出現、照常倒數。
+    rerender(<UndoToast label="已加入「機率論」" changeId={2} onUndo={vi.fn()} onExpire={onExpire} />);
+    expect(within(toast).getByRole('button', { name: '復原' })).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(15_000); });
+    expect(onExpire).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();
   }
