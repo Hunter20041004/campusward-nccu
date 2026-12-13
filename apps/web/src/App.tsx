@@ -155,6 +155,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
   }, []);
   const closeGuide = () => setGuideOpen(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const toolTitleRef = useRef<HTMLHeadingElement>(null);
   const classInputRef = useRef<HTMLInputElement>(null);
   const scheduledKeys = useMemo(() => new Set(planner.activePlan.items.map(({ key }) => key)), [planner.activePlan.items]);
   const candidateKeys = useMemo(() => new Set(planner.planner.candidates), [planner.planner.candidates]);
@@ -299,6 +300,8 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
     if (undoNow.current.lasting) setToastGone(undoNow.current.id);
     else undoNow.current.clear();
   }, []);
+  // 手動按「關閉」：只收起這次的提示條，復原留著（不像 15 秒到了那樣丟掉）。
+  const closeToast = () => setToastGone(planner.undoId);
   // 手機上小山的對話貼到底列：開著時提示條會壓在輸入框上，所以先不跳（回覆卡上有「復原」），關掉對話再出現。
   const phone = usePhone();
   const [cardOpen, setCardOpen] = useState(false);
@@ -742,7 +745,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
             hidden={!phone && aiOpen}
             className={`relief flex-col max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none md:sticky md:top-16 md:h-[calc(100dvh-4.5rem)] ${!phone && aiOpen ? 'hidden' : mobileOnly(mobileView !== 'timetable')}`}
           >
-            <h2 id="tool-title" className={`flex items-center gap-2 px-4 pt-3 pb-2 text-lg font-bold text-mist-ink md:py-2.5 md:text-base ${tool === 'search' ? 'max-md:sr-only' : ''}`}>
+            <h2 id="tool-title" ref={toolTitleRef} tabIndex={-1} className={`flex items-center gap-2 px-4 pt-3 pb-2 text-lg font-bold text-mist-ink md:py-2.5 md:text-base ${tool === 'search' ? 'max-md:sr-only' : ''}`}>
               {current.icon}{current.label}<span aria-hidden="true" className="h-5 w-0.5 rounded bg-mist-ink/50 md:h-4.5" />
             </h2>
             {/* 手機是整頁在捲（不在這個框裡捲），週條才黏得住頂端；桌機面板固定高度、在框裡捲。 */}
@@ -910,10 +913,12 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 undone={undone}
                 onCardUndo={setCardUndo}
                 // 沒金鑰時，固定條件查得到的建議直接搜尋（2026-12-13 UX 審查 #9）；手機上先收起對話，看得到結果。
+                // 桌機收起小山時按下的建議鈕跟著消失：焦點接到結果那邊（搜課框或「候選」標題），不掉到頁面最上面。
                 onLocalAsk={(ask) => {
                   if (ask.kind === 'candidates') showTool('candidates');
                   else findInSlot(slotForAsk(ask));
                   if (phone) setAiOpen(false);
+                  else setTimeout(() => (ask.kind === 'candidates' ? toolTitleRef.current : searchRef.current)?.focus(), 0);
                 }}
                 visible={aiOpen}
                 {...(maximumCredits !== undefined ? { maximumCredits } : {})}
@@ -940,7 +945,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
                 onDismissNudge: () => setDismissedNudge(conflictSignature),
                 nudgeHidden,
                 // 提示條已經附了換班按鈕：小山的衝堂提醒先等提示條消失再出現（同一件事不講兩次，手機上也不會互相蓋住）。
-                nudgeWaiting: toastAction !== null,
+                nudgeWaiting: toastAction !== null && planner.undoId !== toastGone,
                 nudgeSlot,
               },
             } : {})}
@@ -961,7 +966,7 @@ export function App({ catalog = httpCatalogSource, storage, ai = gemini, guide =
           setPendingBackup(null);
         }}
       />
-      <UndoToast label={toastLabel} changeId={planner.undoId} onUndo={undoLast} onExpire={expireToast} action={toastAction} error={changeError} onDismissError={() => setChangeError('')} />
+      <UndoToast label={toastLabel} changeId={planner.undoId} onUndo={undoLast} onExpire={expireToast} onClose={closeToast} action={toastAction} error={changeError} onDismissError={() => setChangeError('')} />
       <MobileNav
         view={mobileView}
         tools={tools}

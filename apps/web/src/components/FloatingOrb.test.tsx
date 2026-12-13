@@ -124,6 +124,42 @@ describe('ToolRail with Chinese labels and desktop 小山 entry', () => {
     }
   });
 
+  // 2026-12-13 審查：泡泡排在右欄底部的版面裡，出現和 8 秒收起都會讓上面的捲動區縮放、搜尋結果跳兩次。
+  // 有衝堂提醒就先留好同一個固定的位置：等提示條、出現、收起都在這格裡，高度不變；提醒沒了才收回。
+  test('keeps one fixed spot for the nudge from the start, so it appearing and folding never moves the column', () => {
+    vi.useFakeTimers();
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    try {
+      const nudge = '有 1 個衝堂，要我幫忙看看嗎？';
+      const rail = (ai: Partial<Parameters<typeof ToolRail>[0]['ai']>) => <ToolRail tool="search" tools={ALL_TOOLS} onTool={vi.fn()} ai={{ open: false, onToggle: vi.fn(), nudge, nudgeSlot: slot, ...ai }} />;
+      const { rerender } = render(rail({ nudgeWaiting: true }));
+      // 還在等提示條：位置已經留好（看不見、報讀器也不念），泡泡還沒出現。
+      const spot = within(slot).getByRole('status');
+      expect(screen.queryByRole('button', { name: nudge })).toBeNull();
+      const placeholder = spot.firstElementChild as HTMLElement;
+      expect(placeholder).toHaveClass('invisible');
+      expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+      expect(placeholder).toHaveTextContent(nudge);
+      rerender(rail({ nudgeWaiting: false }));
+      const bubble = screen.getByRole('button', { name: nudge });
+      expect(within(slot).getByRole('status')).toBe(spot);
+      expect(spot.firstElementChild).not.toHaveClass('invisible');
+      expect(spot.contains(bubble)).toBe(true);
+      act(() => { vi.advanceTimersByTime(8000); });
+      expect(screen.queryByRole('button', { name: nudge })).toBeNull();
+      expect(within(slot).getByRole('status')).toBe(spot);
+      expect(spot.firstElementChild).toHaveClass('invisible');
+      expect(spot.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+      // 打開小山、或衝堂解決（沒有提醒）時才收回這格。
+      rerender(rail({ nudge: null }));
+      expect(slot).toBeEmptyDOMElement();
+    } finally {
+      slot.remove();
+      vi.useRealTimers();
+    }
+  });
+
   test('hides the nudge and clears active tool highlight while 小山 workspace is open', () => {
     render(
       <ToolRail

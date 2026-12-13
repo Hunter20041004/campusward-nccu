@@ -100,10 +100,17 @@ export function ToolRail({ tool, tools, onTool, ai, candidateCount = 0 }: {
                 {nudgeContent}
               </div>
             )}
-            {showBubble && assistant.nudgeSlot && createPortal(
-              <div role="status" className="raised mx-4 mb-3 flex items-center gap-2 rounded-2xl py-1 pr-1 pl-3 text-sm">
-                <Xiaoshan size={28} mood="worried" />
-                {nudgeContent}
+            {/* 有提醒就一直留著這格（等提示條、出現、8 秒收起都在格子裡），右欄捲動區不跟著縮放、搜尋結果不跳；沒顯示時看不見也不念。 */}
+            {nudge && !aiOpen && assistant.nudgeSlot && createPortal(
+              <div role="status" className="mx-4 mb-3">
+                <div
+                  aria-hidden={showBubble ? undefined : true}
+                  inert={!showBubble}
+                  className={`raised flex items-center gap-2 rounded-2xl py-1 pr-1 pl-3 text-sm ${showBubble ? '' : 'invisible'}`}
+                >
+                  <Xiaoshan size={28} mood="worried" />
+                  {nudgeContent}
+                </div>
               </div>,
               assistant.nudgeSlot,
             )}
