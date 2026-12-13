@@ -96,6 +96,8 @@ export function createXiaoshan({ size, seed = 0, decorative = false, still: star
   let poke = 0, lastPoke = -9, pointer: { x: number; y: number } | null = null;
   let gazeTarget = { x: 0, y: 0 };
   const gaze = { x: 0, y: 0 };
+  // 轉頭先動眼睛再帶身體（DESIGN.md）：身體比視線慢一拍輕微側身。
+  const bodyGaze = { x: 0, y: 0 };
   let still = startStill, stillTimer: ReturnType<typeof setTimeout> | undefined;
   const blink = createBlinker(rnd);
   const cache = { l: '', r: '' };
@@ -178,8 +180,12 @@ export function createXiaoshan({ size, seed = 0, decorative = false, still: star
       pointer = null;
     }
     const target = GAZE_MOODS.has(mood) ? gazeTarget : { x: 0, y: 0 };
-    gaze.x += (target.x - gaze.x) * Math.min(1, dt * 8);
-    gaze.y += (target.y - gaze.y) * Math.min(1, dt * 8);
+    gaze.x += (target.x - gaze.x) * Math.min(1, dt * 11);
+    gaze.y += (target.y - gaze.y) * Math.min(1, dt * 11);
+    bodyGaze.x += (gaze.x - bodyGaze.x) * Math.min(1, dt * 3.5);
+    bodyGaze.y += (gaze.y - bodyGaze.y) * Math.min(1, dt * 3.5);
+    b.tx += bodyGaze.x * 2.4;
+    b.rot += bodyGaze.x * 2.0;
     let gazeKeep = 1, glanceDx = 0;
     reactions = reactions.filter((r) => t - r.at < REACTION_LENGTH[r.kind] && (r.endAt === undefined || t < r.endAt));
     for (const r of reactions) {
@@ -187,7 +193,26 @@ export function createXiaoshan({ size, seed = 0, decorative = false, still: star
       if (r.kind === 'yay') {
         const w = bump(p, 0.12, 0.22) * fade;
         for (const e of eyes) { e.smile += (0.42 - e.smile) * w; e.lid *= 1 - w; e.tilt *= 1 - w; e.w += (26 - e.w) * w; e.h += (32 - e.h) * w; }
-        if (p < 0.45) { const hop = 9 * Math.sin((Math.PI * p) / 0.45) * fade; b.ty -= hop; b.lift += hop; }
+        // 物理跳躍（DESIGN.md）：先預備下蹲（0–0.14）→ 拉伸起跳弧線（0.14–0.58）→ 落地壓扁（0.58–0.78）→ 彈性回正。
+        if (p < 0.14) {
+          const crouch = Math.sin((Math.PI * p) / 0.14) * fade;
+          b.ty += 3.5 * crouch;
+          b.sx *= 1 + 0.08 * crouch;
+          b.sy *= 1 - 0.1 * crouch;
+        } else if (p < 0.58) {
+          const air = (p - 0.14) / 0.44;
+          const hop = 11 * Math.sin(Math.PI * air) * fade;
+          const stretch = Math.sin(Math.PI * Math.min(1, air * 1.4)) * fade;
+          b.ty -= hop;
+          b.lift += hop;
+          b.sx *= 1 - 0.06 * stretch;
+          b.sy *= 1 + 0.08 * stretch;
+        } else if (p < 0.78) {
+          const land = Math.sin((Math.PI * (p - 0.58)) / 0.2) * fade;
+          b.ty += 2.6 * land;
+          b.sx *= 1 + 0.09 * land;
+          b.sy *= 1 - 0.11 * land;
+        }
       } else if (r.kind === 'nod') {
         const k = Math.sin(Math.PI * p) * fade;
         for (const e of eyes) { e.h *= 1 - 0.45 * k; e.dy += 4 * k; }

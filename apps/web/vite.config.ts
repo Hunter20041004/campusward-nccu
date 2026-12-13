@@ -5,12 +5,14 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import type { TermInfo } from './src/data/catalog.ts';
 import { dataPreloadTags } from './src/data/preload.ts';
+import { buildInsightsArtifact } from './src/data/insights.ts';
 import { buildSyllabusArtifacts } from './src/qa/syllabusIndex.ts';
 
 // 端到端測試以 CAMPUSWARD_DATA_DIR 指向合成資料。
 const DATA_DIR = process.env.CAMPUSWARD_DATA_DIR ?? resolve(import.meta.dirname, '../../data');
 
 const syllabusCache = new Map<string, ReturnType<typeof buildSyllabusArtifacts>>();
+const insightsCache = new Map<string, string>();
 
 /** 把 data/snapshots、data/corrections 與課綱索引提供給網站：開發時直接讀檔，建置時輸出成靜態檔。 */
 function courseData(): Plugin {
@@ -39,8 +41,29 @@ function courseData(): Plugin {
       syllabusTerms.push(term);
       out.set(`syllabi/${term}/index.json`, built.index);
       built.courses.forEach((text, code) => out.set(`syllabi/${term}/courses/${code}.json`, text));
+      // 預先整理與固定規則評分洞察（另存延遲載入檔，不併進問課綱索引）。
+      const aiFile = join(DATA_DIR, 'ai-summaries', `${term}.json`);
+      const aiStamp = existsSync(aiFile) ? String(statSync(aiFile).mtimeMs) : 'none';
+      const insightStamp = `${stamp}|${aiStamp}`;
+      if (!insightsCache.has(insightStamp)) {
+        insightsCache.set(
+          insightStamp,
+          buildInsightsArtifact(term, readFileSync(corpus, 'utf8'), existsSync(aiFile) ? readFileSync(aiFile, 'utf8') : undefined),
+        );
+      }
+      out.set(`insights/${term}.json`, insightsCache.get(insightStamp)!);
     }
     out.set('syllabi/index.json', JSON.stringify(syllabusTerms));
+    // 選課季日程檔（data/calendar/<term>.json）：沒有下學期資料時不輸出，畫面自動隱藏時程列。
+    const calendarDir = join(DATA_DIR, 'calendar');
+    const calendarTerms: string[] = [];
+    for (const name of existsSync(calendarDir) ? readdirSync(calendarDir) : []) {
+      const match = /^(\d{4})\.json$/.exec(name);
+      if (!match) continue;
+      calendarTerms.push(match[1]!);
+      out.set(`calendar/${name}`, readFileSync(join(calendarDir, name), 'utf8'));
+    }
+    out.set('calendar/index.json', JSON.stringify(calendarTerms));
     const correctionDir = join(DATA_DIR, 'corrections');
     for (const name of existsSync(correctionDir) ? readdirSync(correctionDir) : []) {
       if (/^\d{4}\.json$/.test(name)) out.set(`corrections/${name}`, readFileSync(join(correctionDir, name), 'utf8'));

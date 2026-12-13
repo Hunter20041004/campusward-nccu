@@ -12,6 +12,7 @@ import {
   type Course,
   type CourseCorrection,
   type PlannerState,
+  type PromptCourseInsight,
   type ScheduleCourse,
 } from '@campusward/engine';
 import { GeminiError, type GeminiClient, type GeminiErrorKind } from './gemini.ts';
@@ -35,10 +36,21 @@ export interface OrbInput {
   courses: readonly Course[];
   missingCourseNames?: readonly string[];
   model?: string;
+  wishlistMode?: boolean;
+  insightsByCode?: ReadonlyMap<string, PromptCourseInsight>;
 }
 
 export type OrbPlan =
-  | { status: 'planned'; changes: Change[]; answer: string; corrections: CourseCorrection[]; calls: number; /** 主模型沒回，這次是輕量模型的回覆。 */ fellBack: boolean }
+  | {
+    status: 'planned';
+    changes: Change[];
+    answer: string;
+    corrections: CourseCorrection[];
+    calls: number;
+    /** 主模型沒回，這次是輕量模型的回覆。 */
+    fellBack: boolean;
+    reasons?: Record<string, string>;
+  }
   | { status: 'failed'; message: string };
 
 const NOON = 12 * 60 + 10;
@@ -156,13 +168,23 @@ export async function planWithAi(input: OrbInput): Promise<OrbPlan> {
     planner: input.planner,
     catalog: input.catalog,
     ...(input.missingCourseNames?.length ? { missingCourseNames: input.missingCourseNames } : {}),
+    ...(input.wishlistMode ? { wishlistMode: true } : {}),
+    ...(input.insightsByCode ? { insightsByCode: input.insightsByCode } : {}),
   };
   try {
     const first = parseAiActions(await ask(buildAiPrompt(base)), input.catalog);
     const queries = first.requests.flatMap((request) => (request.type === 'searchCourses' ? [request.query] : [])).slice(0, MAX_QUERIES);
     // 要搜課就先搜：第一輪順便給的變更不採用（不然回覆寫「搜尋中」卻沒有下文），最後一輪會看著搜尋結果重新給完整的變更。
     if (!queries.length) {
-      return { status: 'planned', changes: first.changes, answer: answerOf(first.requests), corrections: first.corrections, calls: 1, fellBack };
+      return {
+        status: 'planned',
+        changes: first.changes,
+        answer: answerOf(first.requests),
+        corrections: first.corrections,
+        calls: 1,
+        fellBack,
+        ...(first.reasons ? { reasons: first.reasons } : {}),
+      };
     }
     const searchResults = queries.map((query) => ({
       query,
@@ -170,7 +192,15 @@ export async function planWithAi(input: OrbInput): Promise<OrbPlan> {
     }));
     // 第二次是最後一次：再要求搜課也不會照做。
     const second = parseAiActions(await ask(buildAiPrompt({ ...base, searchResults })), input.catalog);
-    return { status: 'planned', changes: second.changes, answer: answerOf(second.requests), corrections: second.corrections, calls: MAX_CALLS, fellBack };
+    return {
+      status: 'planned',
+      changes: second.changes,
+      answer: answerOf(second.requests),
+      corrections: second.corrections,
+      calls: MAX_CALLS,
+      fellBack,
+      ...(second.reasons ? { reasons: second.reasons } : {}),
+    };
   } catch (error) {
     if (error instanceof GeminiError || error instanceof AiContractError) return { status: 'failed', message: error.message };
     return { status: 'failed', message: 'AI 處理時發生錯誤，沒有修改課表。' };

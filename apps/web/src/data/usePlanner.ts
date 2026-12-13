@@ -1,13 +1,11 @@
 import {
   BACKUP_KEY,
-  CORRUPT_KEY,
-  PRE_IMPORT_KEY,
+  clearAllStoredKeys,
   clearPreImportCopy,
   readPreImportCopy,
   savePreImportCopy,
   applyAiChangeSet,
   applyChanges,
-  createEmptyData,
   createPlannerState,
   findConflicts,
   loadStoredData,
@@ -78,7 +76,11 @@ export function usePlanner({ term, courses, storage }: { term: string; courses: 
   if (!initial.current) initial.current = loadStoredData(storage);
   const [data, setData] = useState<StoredData>(initial.current.data);
   const [notice, setNotice] = useState<string | null>(
-    initial.current.error ? '這台裝置上的課表資料讀取失敗，已改用備份或從空白開始。' : null,
+    initial.current.error
+      ? '這台裝置上的課表資料讀取失敗，已改用備份或從空白開始。'
+      : initial.current.reconciled
+        ? '偵測到舊版曾修改過課表，已以最新課表為準並保留你的選課結果標記。'
+        : null,
   );
   const [undoEntry, setUndoEntry] = useState<{ id: number; label: string; planner: PlannerState; profile?: IdentityProfile; /** 這次修改存下的課表：目前的課表已經不是它，復原就作廢。 */ after?: PlannerState; lasting?: boolean } | null>(null);
   const undoCount = useRef(0);
@@ -228,15 +230,10 @@ export function usePlanner({ term, courses, storage }: { term: string; courses: 
       setNotice('已還原到匯入前的資料。');
     },
     clearAll: () => {
-      const empty = createEmptyData();
-      try {
-        saveStoredData(storage, empty, BACKUP_KEY);
-        storage.setItem(PRE_IMPORT_KEY, '');
-        storage.setItem(CORRUPT_KEY, '');
-      } catch {
-        // 備份位置寫不進去不影響清除主資料。
-      }
-      save(empty);
+      clearAllStoredKeys(storage);
+      const fresh = loadStoredData(storage).data;
+      setData(fresh);
+      latest.current = { ...latest.current, data: fresh };
       setCanRestoreImport(false);
       setUndoEntry(null);
       setNewKeys(new Set());

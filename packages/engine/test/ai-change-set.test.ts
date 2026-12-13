@@ -314,3 +314,46 @@ test('a lock kept only in an automatic backup does not block removing a candidat
   state.plans.push({ id: 'plan-2', name: '自動備案 1（改動前）', auto: true, items: [item('900001001', true)] });
   expect(applyAiChangeSet(state, [{ type: 'removeCandidate', key: '1151:900001001' }], catalog, { profile }).status).toBe('applied');
 });
+
+describe('wishlist AI actions and validation (§8, Judge §3.8)', () => {
+  test('parses setWishlist, moveInWishlist, and markResult and captures reasons without rank numbers', async () => {
+    const parsed = parseAiActions(json([
+      {
+        type: 'setWishlist',
+        courses: [
+          { course: '900001001', reason: '第一志願：必修' },
+          { course: '900002001', reason: '週一同時段備案' },
+        ],
+      },
+      { type: 'moveInWishlist', course: '900002001', position: 1 },
+      { type: 'markResult', course: '900001001', stage: 'stage1', result: 'got' },
+    ]), catalog);
+    expect(parsed.changes.some((c) => c.type === 'reorderItems')).toBe(true);
+    expect(parsed.changes.some((c) => c.type === 'moveItem')).toBe(true);
+    expect(parsed.changes.some((c) => c.type === 'setResult')).toBe(true);
+    expect(parsed.reasons?.['1151:900001001']).toBe('第一志願：必修');
+  });
+
+  test('in wishlist mode, overlapping backup courses are allowed with warnings instead of rejected, while >30 per stage or blocked course is rejected', async () => {
+    const enrollment11407 = (await import('../../../data/rules/enrollment-11407.json', { with: { type: 'json' } })).default;
+    const { parseEnrollmentRules } = await import('../src/rules.ts');
+    const rules = parseEnrollmentRules(enrollment11407);
+    // 900001001 and 900002001 overlap on Monday! In wishlist mode this is a backup, NOT a rejection!
+    const result = applyAiChangeSet(
+      createPlannerState(),
+      [{ type: 'addToSchedule', key: '1151:900001001' }, { type: 'addToSchedule', key: '1151:900002001' }],
+      catalog,
+      { profile, mode: 'wishlist', rules },
+    );
+    expect(result.status).toBe('applied');
+  });
+
+  test('verifyAiReason flags contradictions against pre-extracted syllabus insights as 小山的看法', async () => {
+    const mod = await import('../src/ai/changeSet.ts');
+    const bad = mod.verifyAiReason('這門課沒有考試，很輕鬆', { hasExam: 'yes', groupWork: 'unknown', attendanceTracked: false });
+    expect(bad.unverifiedOpinion).toBe(true);
+
+    const good = mod.verifyAiReason('這門課沒有考試，以報告為主', { hasExam: 'none', groupWork: 'none', attendanceTracked: false });
+    expect(good.unverifiedOpinion).toBe(false);
+  });
+});

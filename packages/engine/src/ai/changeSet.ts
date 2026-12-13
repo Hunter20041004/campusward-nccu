@@ -2,13 +2,17 @@
 // 身分與資格條件不在動作清單裡，型別與結構驗證都無法表達。
 
 import { z } from 'zod';
-import type { IdentityProfile } from '../eligibility.ts';
+import { evaluateEligibility, type IdentityProfile } from '../eligibility.ts';
 import { validateInternshipSettings } from '../internship.ts';
 import { applyChanges, lockedRemovals, type ApplyResult, type Change, type PlannerState, type Preferences } from '../plans.ts';
+import { registrationStage, type EnrollmentRules } from '../rules.ts';
+import { isAutoEnrolledForStudent, parseClassName } from '../schedule/classPlan.ts';
 import type { PlanItem, ScheduleCourse } from '../schedule/selection.ts';
+import { simulateWishlist } from '../wishlist.ts';
 import { validateSchedule, type ScheduleValidation, type Violation } from './validate.ts';
 
 export const MAX_CHANGE_ACTIONS = 20;
+export const MAX_WISHLIST_COURSES = 60;
 
 export class AiContractError extends Error {
   constructor(message = 'AI 回覆格式不正確。') {
@@ -43,6 +47,24 @@ const ActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('openCourse'), course: CourseRef }).strict(),
   z.object({ type: z.literal('answer'), text: z.string().max(4000) }).strict(),
   z.object({ type: z.literal('recommendCareer'), direction: z.string().max(1000) }).strict(),
+  z.object({
+    type: z.literal('setWishlist'),
+    courses: z.array(z.object({
+      course: CourseRef,
+      reason: z.string().max(240).optional(),
+    }).strict()).min(1).max(MAX_WISHLIST_COURSES),
+  }).strict(),
+  z.object({
+    type: z.literal('moveInWishlist'),
+    course: CourseRef,
+    position: z.number().int().min(1).max(MAX_WISHLIST_COURSES),
+  }).strict(),
+  z.object({
+    type: z.literal('markResult'),
+    course: CourseRef,
+    stage: z.enum(['stage1', 'final']),
+    result: z.enum(['got', 'wait', 'lost', 'dropped']),
+  }).strict(),
 ]);
 
 const ResponseSchema = z.object({ actions: z.array(ActionSchema).max(60) }).strict();
@@ -50,7 +72,11 @@ const ResponseSchema = z.object({ actions: z.array(ActionSchema).max(60) }).stri
 export type AiAction = z.infer<typeof ActionSchema>;
 export type AiRequest = Extract<AiAction, { type: 'searchCourses' | 'openCourse' | 'answer' | 'recommendCareer' }>;
 
-const CHANGE_TYPES = new Set(['addCandidate', 'removeCandidate', 'addToSchedule', 'removeFromSchedule', 'setAttendance', 'createPlan', 'switchPlan', 'setPreference']);
+const CHANGE_TYPES = new Set([
+  'addCandidate', 'removeCandidate', 'addToSchedule', 'removeFromSchedule',
+  'setAttendance', 'createPlan', 'switchPlan', 'setPreference',
+  'setWishlist', 'moveInWishlist', 'markResult',
+]);
 
 function parseJsonObject(content: string): unknown {
   try {
@@ -111,6 +137,8 @@ export interface ParsedAiActions {
   changes: Change[];
   requests: AiRequest[];
   corrections: CourseCorrection[];
+  /** setWishlist 每門課附上的白話理由（key → reason）。 */
+  reasons?: Record<string, string>;
 }
 
 export function parseAiActions(content: string, catalog: ReadonlyMap<string, ScheduleCourse>): ParsedAiActions {
@@ -122,6 +150,7 @@ export function parseAiActions(content: string, catalog: ReadonlyMap<string, Sch
   const changes: Change[] = [];
   const requests: AiRequest[] = [];
   const corrections: CourseCorrection[] = [];
+  const reasons: Record<string, string> = {};
   const byCode = new Map([...catalog.values()].filter((course) => course.code).map((course) => [course.code!, course.key]));
   const resolve = (reference: string, fuzzy = true) => {
     const key = resolveCourse(reference, catalog, byCode, fuzzy);
@@ -153,6 +182,32 @@ export function parseAiActions(content: string, catalog: ReadonlyMap<string, Sch
           ...(action.internship ? { internship: action.internship } : {}),
         });
         break;
+      case 'setWishlist': {
+        const orderedKeys: string[] = [];
+        for (const item of action.courses) {
+          const key = resolve(item.course);
+          if (!orderedKeys.includes(key)) {
+            orderedKeys.push(key);
+            changes.push({ type: 'addToSchedule', key });
+          }
+          if (item.reason?.trim()) reasons[key] = item.reason.trim();
+        }
+        if (orderedKeys.length) changes.push({ type: 'reorderItems', keys: orderedKeys });
+        break;
+      }
+      case 'moveInWishlist':
+        changes.push({ type: 'moveItem', key: resolve(action.course), toIndex: action.position - 1 });
+        break;
+      case 'markResult': {
+        const key = resolve(action.course, false);
+        if (action.stage === 'stage1') {
+          if (action.result !== 'got' && action.result !== 'lost') throw new AiContractError('一階結果只能標記選上或沒上。');
+          changes.push({ type: 'setResult', key, stage: 'stage1', result: action.result });
+        } else {
+          changes.push({ type: 'setResult', key, stage: 'final', result: action.result });
+        }
+        break;
+      }
       case 'openCourse':
         requests.push({ type: 'openCourse', course: resolve(action.course) });
         break;
@@ -160,7 +215,12 @@ export function parseAiActions(content: string, catalog: ReadonlyMap<string, Sch
         requests.push(action);
     }
   });
-  return { changes, requests, corrections };
+  return {
+    changes,
+    requests,
+    corrections,
+    ...(Object.keys(reasons).length ? { reasons } : {}),
+  };
 }
 
 export interface AiApplyContext {
@@ -170,6 +230,27 @@ export interface AiApplyContext {
   minimumInternshipDays?: number;
   autoBackupLimit?: number;
   replaceOldestAutoBackup?: boolean;
+  /** 志願表模式（規格 8 節）：同時段重疊當成備案只警示不擋，每階段超過 30 門／資格被擋／移走灌檔課直接拒絕。 */
+  mode?: 'schedule' | 'wishlist';
+  rules?: EnrollmentRules;
+}
+
+/** 檢查 AI 給的推薦理由是否與預先整理欄位矛盾；矛盾時標成「小山的看法」（規格第 8 節、裁判 §3.8）。 */
+export function verifyAiReason(
+  reason: string,
+  insights?: { hasExam: 'none' | 'yes' | 'unknown'; groupWork: 'yes' | 'none' | 'unknown'; attendanceTracked: boolean } | null,
+): { text: string; unverifiedOpinion: boolean } {
+  const text = reason.trim();
+  if (!insights || !text) return { text, unverifiedOpinion: false };
+  const claimsNoExam = /沒有考試|不用考試|無考試|不考試|沒考試/.test(text);
+  const claimsExam = /(?<!沒|無|不)(?:有考試|期中考|期末考)/.test(text);
+  const claimsNoGroup = /不分組|不用分組|無分組/.test(text);
+  const claimsNoRollCall = /不點名|不用點名|沒點名/.test(text);
+  const contradicts = (claimsNoExam && insights.hasExam === 'yes')
+    || (claimsExam && insights.hasExam === 'none')
+    || (claimsNoGroup && insights.groupWork === 'yes')
+    || (claimsNoRollCall && insights.attendanceTracked);
+  return { text, unverifiedOpinion: contradicts };
 }
 
 export type AiApplyResult =
@@ -229,6 +310,26 @@ export function applyAiChangeSet(
     message: `${catalog.get(key)?.title ?? key} 已鎖定，不能移除。`,
     courseKeys: [key],
   }));
+  if (context.mode === 'wishlist') {
+    const studentClass = context.profile.className ? parseClassName(context.profile.className) : null;
+    const activeItems = state.plans.find(({ id }) => id === state.activePlanId)?.items ?? [];
+    for (const change of changes) {
+      if (change.type === 'removeFromSchedule' || change.type === 'removeCandidate') {
+        const existing = activeItems.find(({ key }) => key === change.key);
+        const course = catalog.get(change.key);
+        const isProtected = existing?.status === 'registered'
+          || existing?.status === 'enrolled'
+          || Boolean(course && isAutoEnrolledForStudent(course, studentClass, context.profile));
+        if (isProtected && !violations.some((v) => v.courseKeys.includes(change.key))) {
+          violations.push({
+            code: 'locked-course-removed',
+            message: `${course?.title ?? change.key} 是不用登記或已選上的課，不能由 AI 移除。`,
+            courseKeys: [change.key],
+          });
+        }
+      }
+    }
+  }
   changes.forEach((change) => {
     if (change.type === 'setPreference' && change.internship) {
       const problem = validateInternshipSettings(change.internship);
@@ -246,6 +347,52 @@ export function applyAiChangeSet(
     return { status: 'rejected', violations: applied.errors.map((message) => ({ code: 'unknown-course', message, courseKeys: [] })) };
   }
   if (applied.status === 'needsConfirmation') return applied;
+
+  // 志願表模式（規格第 8 節）：只直接拒絕資格被擋、不支援非同步、每階段超過 30 門；重疊、模擬超修與門數上限改放 warnings 供預覽。
+  if (context.mode === 'wishlist' && context.rules) {
+    const finalPlan = applied.state.plans.find(({ id }) => id === applied.state.activePlanId);
+    const hardViolations: Violation[] = [];
+    const previewWarnings: Violation[] = [];
+    if (finalPlan) {
+      const entries = finalPlan.items.flatMap((item) => {
+        const course = catalog.get(item.key);
+        return course ? [{ course, item }] : [];
+      });
+      const regLimit = context.rules.registrationLimits?.initial ?? 30;
+      let s1Count = 0;
+      let s2Count = 0;
+      for (const { course, item } of entries) {
+        if (item.attendance === 'async' && !course.delivery.asyncAllowed) {
+          hardViolations.push({ code: 'invalid-async-course', message: `${course.title} 不支援非同步上課。`, courseKeys: [course.key] });
+        }
+        const elig = evaluateEligibility(course.eligibility, context.profile, context.termLabel ? { termLabel: context.termLabel } : {});
+        if (elig.status === 'blocked' || elig.status === 'unavailable') {
+          hardViolations.push({
+            code: elig.status === 'unavailable' ? 'unavailable-course' : 'blocked-course',
+            message: `${course.title}：${elig.reasons.join('、')}`,
+            courseKeys: [course.key],
+          });
+        } else if (elig.status === 'review') {
+          previewWarnings.push({ code: 'eligibility-review', message: `${course.title}：${elig.reasons.join('、')}`, courseKeys: [course.key] });
+        }
+        const stage = registrationStage(course, context.rules).stage;
+        if (stage === 1) s1Count += 1;
+        else s2Count += 1;
+      }
+      if (s1Count > regLimit) {
+        hardViolations.push({ code: 'maximum-credits', message: `一階志願共 ${s1Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
+      }
+      if (s2Count > regLimit) {
+        hardViolations.push({ code: 'maximum-credits', message: `二階志願共 ${s2Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
+      }
+      const sim = simulateWishlist(entries, context.profile, context.rules, { ...(context.termLabel ? { termLabel: context.termLabel } : {}) });
+      sim.warnings.forEach((w) => {
+        previewWarnings.push({ code: 'eligibility-review', message: w.message, courseKeys: w.courseKeys });
+      });
+    }
+    if (hardViolations.length) return { status: 'rejected', violations: hardViolations };
+    return { ...applied, warnings: previewWarnings };
+  }
 
   // 每個被改到的方案都和改動前比較；最後所在的方案即使沒改課也要比較，因為偏好（空堂日、實習）可能改了。
   const finalPlanId = applied.state.activePlanId;

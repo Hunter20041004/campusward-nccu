@@ -73,6 +73,35 @@ describe('createXiaoshan', () => {
     expect(eye(buddy, 'R')).toBe(resting);
     expect(buddy.el.querySelector('.body')!.getAttribute('transform')).toBe(body);
   });
+
+  test('yay reaction physically crouches before takeoff and squashes on landing', () => {
+    let now = 10;
+    const buddy = createXiaoshan({ size: 88, now: () => now, random: () => 0.99 });
+    buddy.render(now);
+    buddy.react('yay');
+    const parseScale = () => {
+      const tr = buddy.el.querySelector('.body')!.getAttribute('transform') ?? '';
+      const m = /scale\(([\d.]+)\s+([\d.]+)\)/.exec(tr);
+      return m ? { sx: Number(m[1]), sy: Number(m[2]) } : { sx: 1, sy: 1 };
+    };
+    // Anticipation crouch around p ≈ 0.08 (t = 10.07)
+    now = 10.07;
+    buddy.render(now);
+    const crouch = parseScale();
+    expect(crouch.sx).toBeGreaterThan(1.02);
+    expect(crouch.sy).toBeLessThan(0.98);
+    // Mid-air takeoff stretch around p ≈ 0.25 (t = 10.22)
+    now = 10.22;
+    buddy.render(now);
+    const jump = parseScale();
+    expect(jump.sy).toBeGreaterThan(1.01);
+    // Landing squash around p ≈ 0.68 (t = 10.61)
+    now = 10.61;
+    buddy.render(now);
+    const land = parseScale();
+    expect(land.sx).toBeGreaterThan(1.02);
+    expect(land.sy).toBeLessThan(0.98);
+  });
 });
 
 describe('createTicker', () => {

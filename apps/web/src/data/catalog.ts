@@ -4,11 +4,14 @@
 import {
   applyCorrections,
   parseCorrections,
+  parseSeasonCalendar,
   parseTerm,
   pickDefaultTerm,
   type Course,
+  type SeasonCalendar,
   type Term,
 } from '@campusward/engine';
+import type { TermInsightsArtifact } from './insights.ts';
 
 export interface TermInfo {
   term: string;
@@ -19,6 +22,10 @@ export interface TermInfo {
 export interface CatalogSource {
   listTerms(): Promise<TermInfo[]>;
   loadCourses(term: string): Promise<Course[]>;
+  /** 選課季日程（選填；沒有資料或未實作時回傳空陣列，畫面隱藏時程列）。 */
+  loadCalendars?(): Promise<SeasonCalendar[]>;
+  /** 該學期的課綱評分與預先整理洞察（延遲載入，不阻塞首屏）。 */
+  loadInsights?(term: string): Promise<TermInsightsArtifact | null>;
 }
 
 async function getJson(url: string): Promise<unknown> {
@@ -35,6 +42,19 @@ export const httpCatalogSource: CatalogSource = {
     const courses = (await getJson(`/snapshots/${term}/courses.json`)) as Course[];
     const corrections = await getJson(`/corrections/${term}.json`).then(parseCorrections).catch(() => null);
     return corrections ? courses.map((course) => applyCorrections(course, corrections)) : courses;
+  },
+  async loadCalendars() {
+    const terms = await getJson('/calendar/index.json').catch(() => []);
+    if (!Array.isArray(terms)) return [];
+    const loaded = await Promise.all(
+      terms
+        .filter((term): term is string => typeof term === 'string' && /^\d{4}$/.test(term))
+        .map((term) => getJson(`/calendar/${term}.json`).then(parseSeasonCalendar).catch(() => null)),
+    );
+    return loaded.filter((cal): cal is SeasonCalendar => cal !== null);
+  },
+  async loadInsights(term) {
+    return (await getJson(`/insights/${term}.json`).catch(() => null)) as TermInsightsArtifact | null;
   },
 };
 
