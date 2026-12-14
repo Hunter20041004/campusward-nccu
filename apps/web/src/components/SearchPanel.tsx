@@ -377,7 +377,8 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           if (!insightsMap) return false;
           const ins = insightsFor(course);
           return ins.summaryText.toLowerCase().includes(lower)
-            || ins.chips.some((chip) => chip.label.toLowerCase().includes(lower));
+            || ins.chips.some((chip) => chip.label.toLowerCase().includes(lower))
+            || ins.tags.some((tag) => tag.toLowerCase().includes(lower));
         });
       })()
       : touchMatched;

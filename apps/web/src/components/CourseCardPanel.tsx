@@ -156,9 +156,38 @@ export function CourseCardPanel({
         <CourseChips chips={displayChips} />
 
         {insights.summaryText && (
-          <div className="well rounded-xl px-3 py-2.5 text-sm leading-relaxed">
+          <div className="well space-y-1.5 rounded-xl px-3 py-2.5 text-sm leading-relaxed">
             <p>{insights.summaryText}</p>
-            <span className="mt-1 block text-xs text-base-content/75">
+            {aiSummary && !aiSummary.stale && (
+              <dl className="space-y-1 border-t border-base-300/70 pt-1.5 text-xs">
+                {aiSummary.workload && (
+                  <div>
+                    <dt className="inline font-bold text-base-content">作業／負擔：</dt>
+                    <dd className="inline text-base-content/85">{aiSummary.workload.value}</dd>
+                  </div>
+                )}
+                {aiSummary.prerequisites && (
+                  <div>
+                    <dt className="inline font-bold text-base-content">先備知識：</dt>
+                    <dd className="inline text-base-content/85">{aiSummary.prerequisites.value}</dd>
+                  </div>
+                )}
+                {aiSummary.suitableFor && (
+                  <div>
+                    <dt className="inline font-bold text-base-content">適合對象：</dt>
+                    <dd className="inline text-base-content/85">{aiSummary.suitableFor.value}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            {insights.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {insights.tags.map((tag) => (
+                  <span key={tag} className="gchip">{tag}</span>
+                ))}
+              </div>
+            )}
+            <span className="block text-xs text-base-content/75">
               {insights.summarySource === 'ai'
                 ? `AI 依課綱整理，以課綱為準${insights.summaryUpdatedAt ? `（${insights.summaryUpdatedAt.slice(0, 10)}）` : ''}${insights.stale ? '・課綱有更新，建議點開課綱確認' : ''}`
                 : '摘自本學期課綱，以官方課綱為準'}
