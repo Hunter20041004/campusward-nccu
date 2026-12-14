@@ -36,7 +36,7 @@ export function findHardcodedTerms(files: SourceFile[]): Violation[] {
 // 政大學號樣式：1[01] 開頭共 9 碼。公開儲存庫不得出現（設計第 10 節）；課程資料目錄與合成 fixture 例外。
 const STUDENT_ID_PATTERN = /(?<!\d)1[01]\d{7}(?!\d)/g;
 const STUDENT_ID_ALLOWED = [
-  /^data\/(snapshots|syllabi|corrections)\//,
+  /^data\/(snapshots|syllabi|corrections|ai-summaries)\//,
   /\/fixtures\/synthetic\//,
   /(^|\/)package-lock\.json$/,
 ];
