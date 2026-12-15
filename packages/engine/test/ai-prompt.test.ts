@@ -94,3 +94,18 @@ test('the final call asks for the complete set of changes', () => {
   expect(system).toMatch(/完整的變更/);
   expect(system).toContain('不能再用 searchCourses');
 });
+
+test('marks the student\'s class-required courses and tells the model not to drop them on its own (2026-12-15 real-key test)', () => {
+  const base = input({ wishlistMode: true });
+  const { system, user } = buildAiPrompt({ ...base, classRequiredKeys: new Set(['1151:900001001']) });
+  const data = JSON.parse(user) as { activePlan: { courses: { code: string; classRequired?: boolean }[] } };
+  const byCode = new Map(data.activePlan.courses.map((entry) => [entry.code, entry]));
+  expect(byCode.get('900001001')?.classRequired).toBe(true);
+  expect(byCode.get('900002001')?.classRequired).toBeUndefined();
+  expect(system).toMatch(/classRequired/);
+  expect(system).toMatch(/必修/);
+  // 沒有傳必修清單時不出現這個欄位（不送系級等身分資料給模型）。
+  const plain = JSON.parse(buildAiPrompt(base).user) as { activePlan: { courses: Record<string, unknown>[] } };
+  expect(plain.activePlan.courses.every((entry) => !('classRequired' in entry))).toBe(true);
+  expect(user).not.toContain('className');
+});

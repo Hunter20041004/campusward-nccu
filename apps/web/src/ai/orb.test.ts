@@ -65,6 +65,23 @@ describe('planWithAi', () => {
   });
 });
 
+describe('planWithAi class-required marking', () => {
+  test('marks the student\'s class-required courses for the model without sending the class name (2026-12-15 real-key test)', async () => {
+    const { course: intro } = rowToCourse(officialRow({ subNum: '306005001', subNam: '計算機概論', subTime: '五23', subGde: '資管一甲資管一乙', subKind: '必修' }), { year: 115, semester: 1 });
+    const local = new Map([...catalog, [toScheduleCourse(intro!).key, toScheduleCourse(intro!)]]);
+    const planner = createPlannerState();
+    planner.plans[0]!.items = [toScheduleCourse(intro!).key, '1151:900001001'].map((key) => ({ key, attendance: 'sync' as const, status: 'planned' as const, locked: false }));
+    const { generate, value } = input([reply([{ type: 'answer', text: '計算機概論只開在週五。' }])], { planner, catalog: local, wishlistMode: true, className: '資管一' });
+    await planWithAi(value);
+    const prompt = (generate.mock.calls[0] as unknown as [{ user: string; system: string }])[0];
+    const data = JSON.parse(prompt.user) as { activePlan: { courses: { code: string; classRequired?: boolean }[] } };
+    expect(data.activePlan.courses.find(({ code }) => code === '306005001')?.classRequired).toBe(true);
+    expect(data.activePlan.courses.find(({ code }) => code === '900001001')?.classRequired).toBeUndefined();
+    expect(prompt.user).not.toContain('資管一');
+    expect(prompt.system).toContain('classRequired');
+  });
+});
+
 describe('aiSearch', () => {
   test('reads weekdays from the query and matches the remaining words', () => {
     expect(aiSearch(courses, '金融 週三').map(({ code }) => code)).toEqual(['900002001']);

@@ -10,7 +10,8 @@ export type ViolationCode =
   | 'free-day-occupied' | 'locked-course-removed' | 'unknown-course' | 'invalid-preference';
 
 export interface Violation {
-  code: ViolationCode | 'eligibility-review';
+  /** eligibility-review、required-course-removed 只用在預覽提醒（warnings），不會擋下套用。 */
+  code: ViolationCode | 'eligibility-review' | 'required-course-removed';
   message: string;
   courseKeys: string[];
 }

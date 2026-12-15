@@ -283,6 +283,14 @@ export function isAutoEnrolledForStudent(
   return autoEnrollReason(course, className, profile) !== null;
 }
 
+/** 這門課是不是這個系級本學期的必修；判斷與 classRequiredCourses 的 required 相同（開課班級寫了這個系級，或備註寫這個年級灌檔）。 */
+export function isClassRequiredCourse(course: ScheduleCourse, className: ClassName): boolean {
+  const official = course.official;
+  if (!official || (official.degreeLevel && !official.degreeLevel.includes('學士'))) return false;
+  if (official.requirementKind === '必修' && classUnitMatch(official.targetGroup, className) === 'class') return true;
+  return classNoteMatch(course.restrictionText, className) === 'enrolled';
+}
+
 /**
  * 某系級本學期的必修（官方修別「必修」）。
  * required：開課班級寫了這個系級（有分班時班別也要對上；開課班級沒分班的都算）。

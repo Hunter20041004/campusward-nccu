@@ -282,6 +282,13 @@ export function App({
 
   const limits = creditLimits(planner.profile, RULES);
   const maximumCredits = limits?.maximum;
+  // 小山套用與預覽試算用同一套規則，預覽看到的提醒才會和按下套用時一致。
+  const aiContext = {
+    mode: 'wishlist' as const,
+    rules: RULES,
+    ...(ready ? { termLabel: data.label } : {}),
+    ...(maximumCredits !== undefined ? { maximumCredits } : {}),
+  };
   const minimumSource = `選課須知 ${RULES.version} 版 ${RULES.sources['credit-minimum']}`;
   const identityClass = useMemo(() => (planner.profile.className ? parseClassName(planner.profile.className) : null), [planner.profile.className]);
   const identityLabel = planner.profile.className
@@ -985,12 +992,10 @@ export function App({
                   visible={panel === 'shan'}
                   {...(maximumCredits !== undefined ? { maximumCredits } : {})}
                   onApply={(changes, label, replaceOldestAutoBackup) => planner.applyAi(changes, label, {
-                    mode: 'wishlist',
-                    rules: RULES,
-                    ...(ready ? { termLabel: data.label } : {}),
-                    ...(maximumCredits !== undefined ? { maximumCredits } : {}),
+                    ...aiContext,
                     ...(replaceOldestAutoBackup ? { replaceOldestAutoBackup } : {}),
                   })}
+                  onPreview={(changes) => planner.previewAi(changes, aiContext)}
                 />
               </div>
 

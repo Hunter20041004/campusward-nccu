@@ -22,7 +22,7 @@ import {
   type SyllabusInsights,
   type VerifiedAiCourseSummary,
 } from '@campusward/engine';
-import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Plus, Send, Sparkles, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Minus, Plus, Send, Sparkles, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { GeminiClient } from '../ai/gemini.ts';
 import { planWithAi } from '../ai/orb.ts';
@@ -88,6 +88,8 @@ export interface AiPanelProps {
   onBusyChange?: (busy: boolean) => void;
   /** 套用後回傳新增／變動的課 key，供課表閃框 1.6 秒與小山轉頭看那格。 */
   onAppliedKeys?: (keys: readonly string[]) => void;
+  /** 志願表預覽：用和套用相同的規則試算一次（不存檔），預覽才能列出會移出的課、提醒與不能套用的原因。 */
+  onPreview?: (changes: Change[]) => AiApplyResult;
 }
 
 interface PendingPreview {
@@ -95,6 +97,12 @@ interface PendingPreview {
   answer: string;
   changes: Change[];
   addedKeys: string[];
+  /** 試算後會從志願表移出的課。 */
+  removedKeys: string[];
+  /** 試算的預覽提醒（例：移出本班必修）；不擋套用。 */
+  warnings: string[];
+  /** 試算就會被規則擋下的原因；有的話不給套用。 */
+  blockers: string[];
   reasons: Record<string, string>;
   corrections: CourseCorrection[];
   label: string;
@@ -133,7 +141,7 @@ const demoBadge = 'chip mr-1';
  * 上方一排模式（排課／問課綱／職涯／截圖），中間是對話紀錄，底部一個輸入框；
  * 年齡確認與金鑰不再擋在最上面，第一次真的要用 AI 時才在對話裡問，設定好就把剛才那句送出。
  */
-export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo, wishlistMode = false, profile = {}, insightsMap, aiInsightsMap, rules, previewResetKey, externalAsk, onPreviewCourses, onBusyChange, onAppliedKeys }: AiPanelProps) {
+export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo, wishlistMode = false, profile = {}, insightsMap, aiInsightsMap, rules, previewResetKey, externalAsk, onPreviewCourses, onBusyChange, onAppliedKeys, onPreview }: AiPanelProps) {
   const [accepted, setAccepted] = useState(false);
   const [hasKey, setHasKey] = useState(() => client.hasKey());
   const [keyError, setKeyError] = useState('');
@@ -243,8 +251,15 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     return { text: rawReason, isOpinion: check.unverifiedOpinion };
   };
 
-  const openPreview = (next: PendingPreview) => {
+  const openPreview = (draft: Omit<PendingPreview, 'removedKeys' | 'warnings' | 'blockers'>) => {
     setMode('plan');
+    const trial = onPreview?.(draft.changes);
+    const next: PendingPreview = {
+      ...draft,
+      removedKeys: trial?.status === 'applied' ? trial.diff.removed : [],
+      warnings: trial?.status === 'applied' ? [...new Set(trial.warnings.map(({ message }) => message))] : [],
+      blockers: trial?.status === 'rejected' ? [...new Set(trial.violations.map(({ message }) => message))] : [],
+    };
     setPendingPreview(next);
     const previewCourses = next.addedKeys.flatMap((key) => {
       const c = catalog.get(key);
@@ -364,6 +379,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       ...(wishlistMode ? { wishlistMode: true } : {}),
       ...(insightsByCode ? { insightsByCode } : {}),
       ...(rules ? { rules } : {}),
+      ...(profile.className ? { className: profile.className } : {}),
     });
     if (!alive.current || requestSeq.current !== seq) return;
     setBusy(false);
@@ -948,9 +964,33 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                     })}
                   </ul>
                 )}
-                <p className="text-xs text-base-content/75">標著「小山建議」的課會放進志願表。已先過選課規則檢查，套用後可以復原。</p>
+                {pendingPreview.removedKeys.length > 0 && (
+                  <ul aria-label="會移出的課" className="space-y-1.5">
+                    {pendingPreview.removedKeys.map((key) => (
+                      <li key={key} className="raised grid grid-cols-[20px_minmax(0,1fr)] items-start gap-2 rounded-xl px-3 py-2 text-sm">
+                        <Minus className="mt-0.5 size-4.5 shrink-0 text-error" aria-hidden="true" />
+                        <p className="min-w-0 font-bold">移出：{titleOf(key)}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {pendingPreview.warnings.length > 0 && (
+                  <ul aria-label="套用前要注意" className="space-y-1 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+                    {pendingPreview.warnings.map((message) => <li key={message}>・{message}</li>)}
+                  </ul>
+                )}
+                {pendingPreview.blockers.length > 0 ? (
+                  <>
+                    <ul aria-label="不能套用的原因" className="space-y-1 rounded-xl border border-error/40 bg-error/10 px-3 py-2 text-sm">
+                      {pendingPreview.blockers.map((message) => <li key={message}>・{message}</li>)}
+                    </ul>
+                    <p className="text-xs text-base-content/75">這些變動不符合選課規則，不能套用；可以換個說法再問小山。</p>
+                  </>
+                ) : (
+                  <p className="text-xs text-base-content/75">標著「小山建議」的課會放進志願表。{onPreview ? '已先過選課規則檢查，套用後可以復原。' : '套用時會先過選課規則檢查，套用後可以復原。'}</p>
+                )}
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn btn-primary min-h-11 px-4 text-sm" onClick={applyPreview}>套用</button>
+                  {pendingPreview.blockers.length === 0 && <button type="button" className="btn btn-primary min-h-11 px-4 text-sm" onClick={applyPreview}>套用</button>}
                   <button
                     type="button"
                     className="btn btn-sm min-h-11 px-4 text-sm"

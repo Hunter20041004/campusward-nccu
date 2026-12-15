@@ -209,4 +209,25 @@ describe('undo for AI changes', () => {
     act(() => { result.current.undo(); });
     expect(result.current.entries).toEqual([]);
   });
+
+  test('previewAi dry-runs without saving and still checks a removal when the auto-backups are full (review R1-1)', () => {
+    const storage = memory();
+    const { result } = setup(storage);
+    const key = '1151:900003001';
+    for (let round = 0; round < 5; round += 1) {
+      act(() => { result.current.applyAi([{ type: 'addToSchedule', key }], 'AI 已修改課表'); });
+      act(() => { result.current.applyAi([{ type: 'removeFromSchedule', key }], 'AI 已修改課表'); });
+    }
+    act(() => { result.current.applyAi([{ type: 'addToSchedule', key }], 'AI 已修改課表'); });
+    expect(result.current.planner.plans.filter(({ auto }) => auto)).toHaveLength(5);
+    // 真的套用時備案滿了要先問；預覽只是試算、不存檔，不能因此跳過檢查。
+    expect(result.current.applyAi([{ type: 'removeFromSchedule', key }], 'AI 已修改課表').status).toBe('needsConfirmation');
+    const saved = storage.values[STORAGE_KEY];
+    const preview = result.current.previewAi([{ type: 'removeFromSchedule', key }]);
+    expect(preview.status).toBe('applied');
+    expect(preview.status === 'applied' && preview.diff.removed).toEqual([key]);
+    expect(storage.values[STORAGE_KEY]).toBe(saved);
+    expect(result.current.planner.plans.find(({ id }) => id === result.current.planner.activePlanId)?.items.map(({ key: k }) => k)).toContain(key);
+  });
 });
+

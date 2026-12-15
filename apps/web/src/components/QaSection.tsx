@@ -5,6 +5,7 @@ import type { GeminiClient } from '../ai/gemini.ts';
 import { AnswerText } from './AnswerText.tsx';
 import { askSyllabi, type QaContext, type QaResult } from '../qa/answer.ts';
 import type { SyllabusIndex } from '../qa/syllabusIndex.ts';
+import { choosePassages } from '../qa/passages.ts';
 import { searchSyllabi } from '../qa/syllabusSearch.ts';
 import type { SyllabusSource } from '../qa/syllabusSource.ts';
 
@@ -18,7 +19,6 @@ export interface QaSectionProps {
 }
 
 const MAX_COURSES = 5;
-const PASSAGES_PER_COURSE = 3;
 const EXAMPLE_QUESTIONS = ['期末交報告', '智慧人機互動評分', '不用分組'] as const;
 const SYLLABUS_REMOVAL_URL = safeExternalUrl(
   'https://github.com/Hunter20041004/campusward-nccu/issues/new?template=syllabus-removal.yml',
@@ -84,8 +84,7 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
       const context = (await Promise.all(codes.map(async (code) => {
         const syllabus = await source.loadCourse(term, code);
         if (!syllabus) return null;
-        const positions = [...new Set(hits.filter((hit) => hit.code === code).map(({ passage }) => passage))].slice(0, PASSAGES_PER_COURSE);
-        const passages = positions.flatMap((position) => (syllabus.passages[position] ? [syllabus.passages[position]] : []));
+        const passages = choosePassages(syllabus, hits.filter((hit) => hit.code === code).map(({ passage }) => passage), text);
         return { code, title: byCode.get(code)?.title ?? syllabus.passages[0]?.text ?? code, passages };
       }))).filter((entry): entry is QaContext => entry !== null && entry.passages.length > 0);
       setFound(context);

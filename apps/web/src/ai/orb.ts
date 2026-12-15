@@ -5,7 +5,9 @@
 import {
   AiContractError,
   buildAiPrompt,
+  isClassRequiredCourse,
   parseAiActions,
+  parseClassName,
   searchCourses,
   toScheduleCourse,
   type Change,
@@ -40,6 +42,8 @@ export interface OrbInput {
   wishlistMode?: boolean;
   insightsByCode?: ReadonlyMap<string, PromptCourseInsight>;
   rules?: EnrollmentRules;
+  /** 學生的系級；只用來在本機標出哪些課是本班必修，不會送給模型。 */
+  className?: string;
 }
 
 export type OrbPlan =
@@ -164,6 +168,12 @@ export async function planWithAi(input: OrbInput): Promise<OrbPlan> {
       return input.client.generate({ model, ...prompt });
     }
   };
+  const studentClass = input.className ? parseClassName(input.className) : null;
+  const activeItems = input.planner.plans.find(({ id }) => id === input.planner.activePlanId)?.items ?? [];
+  const classRequiredKeys = new Set(studentClass ? activeItems.flatMap(({ key }) => {
+    const course = input.catalog.get(key);
+    return course && isClassRequiredCourse(course, studentClass) ? [key] : [];
+  }) : []);
   const base = {
     request: input.request,
     termLabel: input.termLabel,
@@ -173,6 +183,7 @@ export async function planWithAi(input: OrbInput): Promise<OrbPlan> {
     ...(input.wishlistMode ? { wishlistMode: true } : {}),
     ...(input.insightsByCode ? { insightsByCode: input.insightsByCode } : {}),
     ...(input.rules ? { rules: input.rules } : {}),
+    ...(classRequiredKeys.size ? { classRequiredKeys } : {}),
   };
   try {
     const first = parseAiActions(await ask(buildAiPrompt(base)), input.catalog);

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { applyAiChangeSet, createPlannerState, rowToCourse, toScheduleCourse, type Change, type Course } from '@campusward/engine';
+import { applyAiChangeSet, createPlannerState, parseEnrollmentRules, rowToCourse, toScheduleCourse, type Change, type Course } from '@campusward/engine';
+import enrollmentRules from '../../../../data/rules/enrollment-11407.json' with { type: 'json' };
 import { describe, expect, test, vi } from 'vitest';
 import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
 import { createGeminiClient } from '../ai/gemini.ts';
@@ -635,5 +636,48 @@ describe('2026-12-13 review of the 小山 panel', () => {
     const appliedCallout = appliedHeading.closest('[data-ai-outcome="applied"]');
     expect(appliedCallout).not.toBeNull();
     expect(appliedCallout).toHaveClass('ai-result-applied');
+  });
+
+  test('wishlist preview lists the courses it would remove and warns before a class-required course is dropped (2026-12-15 real-key test)', async () => {
+    const rules = parseEnrollmentRules(enrollmentRules);
+    const intro = rowToCourse(officialRow({ subNum: '306005001', subNam: '計算機概論', subTime: '五23', subGde: '資管一甲資管一乙', subKind: '必修' }), { year: 115, semester: 1 }).course!;
+    const local = [...courses, intro];
+    const localCatalog = new Map(local.map((course) => [toScheduleCourse(course).key, toScheduleCourse(course)]));
+    const introKey = toScheduleCourse(intro).key;
+    const planner = createPlannerState();
+    planner.plans[0]!.items = [{ key: introKey, attendance: 'sync', status: 'planned', locked: false }];
+    const profile = { level: 'undergrad', year: 1, className: '資管一' } as const;
+    const context = { profile, mode: 'wishlist', rules, termLabel: '115-1' } as const;
+    const onPreview = vi.fn((changes: Change[]) => applyAiChangeSet(planner, changes, localCatalog, context));
+    const onApply = vi.fn((changes: Change[]) => applyAiChangeSet(planner, changes, localCatalog, context));
+    const fetchImpl = vi.fn(async () => reply([{ type: 'removeFromSchedule', course: '306005001' }, { type: 'answer', text: '已將週五的計算機概論移出。' }]));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    render(<AiPanel client={client} termLabel="115-1" planner={planner} catalog={localCatalog} courses={local} ready wishlistMode profile={profile} rules={rules} onApply={onApply} onPreview={onPreview} />);
+    const user = userEvent.setup();
+    await unlock(user);
+    await ask(user, '我週五不想有課');
+
+    const preview = await screen.findByRole('region', { name: '小山建議預覽' });
+    expect(within(preview).getByText('移出：計算機概論')).toBeInTheDocument();
+    expect(within(preview).getByRole('list', { name: '會移出的課' })).toHaveTextContent('計算機概論');
+    expect(within(preview).getByRole('list', { name: '套用前要注意' })).toHaveTextContent('計算機概論 是資管一本學期必修');
+    expect(onApply).not.toHaveBeenCalled();
+    expect(within(preview).getByRole('button', { name: '套用' })).toBeInTheDocument();
+  });
+
+  test('wishlist preview that the rules would reject shows why and offers no 套用 button', async () => {
+    const rules = parseEnrollmentRules(enrollmentRules);
+    const planner = createPlannerState();
+    const blocked = { status: 'rejected' as const, violations: [{ code: 'blocked-course' as const, message: '統計學：限統計系', courseKeys: [] }] };
+    const onPreview = vi.fn(() => blocked);
+    const fetchImpl = vi.fn(async () => reply([{ type: 'addToSchedule', course: '900001001' }]));
+    const client = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    render(<AiPanel client={client} termLabel="115-1" planner={planner} catalog={catalog} courses={courses} ready wishlistMode rules={rules} onApply={vi.fn()} onPreview={onPreview} />);
+    const user = userEvent.setup();
+    await unlock(user);
+    await ask(user, '加統計學');
+    const preview = await screen.findByRole('region', { name: '小山建議預覽' });
+    expect(within(preview).getByRole('list', { name: '不能套用的原因' })).toHaveTextContent('統計學：限統計系');
+    expect(within(preview).queryByRole('button', { name: '套用' })).not.toBeInTheDocument();
   });
 });

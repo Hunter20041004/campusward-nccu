@@ -56,6 +56,8 @@ export interface PlannerApi {
   apply: (changes: Change[], label: string, options?: ApplyOptions) => ApplyResult;
   /** AI 變更方案：先過引擎的確定性檢查（衝堂、鎖定、學分、實習、空堂日），合格才存檔。身分條件用本機的設定，不送 AI。 */
   applyAi: (changes: Change[], label: string, context?: Omit<AiApplyContext, 'profile'>) => AiApplyResult;
+  /** 和 applyAi 相同的檢查，但不存檔、不留復原：給小山預覽試算用。 */
+  previewAi: (changes: Change[], context?: Omit<AiApplyContext, 'profile'>) => AiApplyResult;
   undo: () => void;
   clearUndo: () => void;
   dismissNotice: () => void;
@@ -142,6 +144,12 @@ export function usePlanner({ term, courses, storage }: { term: string; courses: 
     return result;
   }, [catalog, savePlanner, term]);
 
+  // 只試算、不存檔：自動備案滿了也照樣算（真的套用時才問要不要換掉最舊的），不然預覽會拿不到檢查結果。
+  const previewAi = useCallback((changes: Change[], context: Omit<AiApplyContext, 'profile'> = {}): AiApplyResult => {
+    if (!term) return { status: 'rejected', violations: [{ code: 'unknown-course', message: '課程資料還沒載入。', courseKeys: [] }] };
+    return applyAiChangeSet(latest.current.planner, changes, catalog, { ...context, replaceOldestAutoBackup: true, profile: latest.current.data.profile });
+  }, [catalog, term]);
+
   const clearUndo = useCallback(() => setUndoEntry(null), []);
   const dismissNotice = useCallback(() => setNotice(null), []);
 
@@ -191,6 +199,7 @@ export function usePlanner({ term, courses, storage }: { term: string; courses: 
     newKeys,
     apply,
     applyAi,
+    previewAi,
     undo,
     clearUndo,
     dismissNotice,

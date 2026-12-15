@@ -361,6 +361,92 @@ describe('wishlist AI actions and validation (§8, Judge §3.8)', () => {
     expect(noMidterm.unverifiedOpinion).toBe(false);
   });
 
+  test('in wishlist mode, removing a class-required course is applied but previewed with a 必修 warning; electives and other departments\' 必修 are not flagged', async () => {
+    const enrollment11407 = (await import('../../../data/rules/enrollment-11407.json', { with: { type: 'json' } })).default;
+    const { parseEnrollmentRules } = await import('../src/rules.ts');
+    const rules = parseEnrollmentRules(enrollment11407);
+    const official = (targetGroup: string, requirementKind: string) => ({
+      semesterSpan: '單學期科目', degreeLevel: '學士班', fee: '免費', targetGroup, requirementKind,
+      generalEducation: '', language: '中文', enrollmentType: '一般', remoteMode: '', core: false, emi: false,
+    });
+    // 與真實 115-1 相同：計算機概論 306005001 開給「資管一甲資管一乙」、修別必修、一般登記（不是灌檔）。
+    const intro = { ...course('306005001', '計算機概論', { day: 5, start: 550, end: 720 }), official: official('資管一甲資管一乙', '必修') };
+    const stats = { ...course('000359011', '統計學（一）', { day: 2, start: 550, end: 780 }), official: official('統計系', '必修') };
+    const elective = { ...course('900004001', '人機互動', { day: 4, start: 550, end: 720 }), official: official('資管系', '選修') };
+    const local = new Map([intro, stats, elective].map((value) => [value.key, value]));
+    const state = createPlannerState();
+    state.plans[0]!.items = [intro, stats, elective].map(({ key }) => ({ key, attendance: 'sync' as const, status: 'planned' as const, locked: false }));
+    const context = { profile: { level: 'undergrad', year: 1, className: '資管一' } as const, mode: 'wishlist' as const, rules };
+
+    const removed = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: intro.key }], local, context);
+    expect(removed.status).toBe('applied');
+    const warnings = removed.status === 'applied' ? removed.warnings : [];
+    const required = warnings.filter((warning) => warning.code === 'required-course-removed');
+    expect(required).toHaveLength(1);
+    expect(required[0]!.courseKeys).toEqual([intro.key]);
+    expect(required[0]!.message).toContain('計算機概論');
+    expect(required[0]!.message).toContain('必修');
+
+    const others = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: stats.key }, { type: 'removeFromSchedule', key: elective.key }], local, context);
+    expect(others.status).toBe('applied');
+    expect(others.status === 'applied' && others.warnings.some((warning) => warning.code === 'required-course-removed')).toBe(false);
+
+    // 改排同一科的別班（五23 → 五D5）不算移出必修。
+    const otherSection = { ...course('306005011', '計算機概論', { day: 5, start: 790, end: 960 }), official: official('資管一甲資管一乙', '必修') };
+    const withSection = new Map([...local, [otherSection.key, otherSection]]);
+    const swapped = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: intro.key }, { type: 'addToSchedule', key: otherSection.key }], withSection, context);
+    expect(swapped.status).toBe('applied');
+    expect(swapped.status === 'applied' && swapped.warnings.some((warning) => warning.code === 'required-course-removed')).toBe(false);
+
+    // 移出候選清單一樣要提醒；沒設系級時無法判斷，不提醒。
+    const fromCandidates = applyAiChangeSet(state, [{ type: 'removeCandidate', key: intro.key }], local, context);
+    expect(fromCandidates.status === 'applied' && fromCandidates.warnings.some((warning) => warning.code === 'required-course-removed')).toBe(true);
+    const noClass = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: intro.key }], local, { ...context, profile: { level: 'undergrad', year: 1 } });
+    expect(noClass.status === 'applied' && noClass.warnings.some((warning) => warning.code === 'required-course-removed')).toBe(false);
+  });
+
+  test('the 必修 warning follows what each plan actually lost, lists first, and old unchanged warnings are not repeated (review R1-2/R1-3)', async () => {
+    const enrollment11407 = (await import('../../../data/rules/enrollment-11407.json', { with: { type: 'json' } })).default;
+    const { parseEnrollmentRules } = await import('../src/rules.ts');
+    const rules = parseEnrollmentRules(enrollment11407);
+    const official = (targetGroup: string, requirementKind: string) => ({
+      semesterSpan: '單學期科目', degreeLevel: '學士班', fee: '免費', targetGroup, requirementKind,
+      generalEducation: '', language: '中文', enrollmentType: '一般', remoteMode: '', core: false, emi: false,
+    });
+    const intro = { ...course('306005001', '計算機概論', { day: 5, start: 550, end: 720 }), official: official('資管一甲資管一乙', '必修') };
+    const introEn = { ...course('306005011', '計算機概論', { day: 5, start: 790, end: 960 }), official: official('資管一甲資管一乙', '必修') };
+    const stats = { ...course('900001001', '統計學', { day: 1, start: 550, end: 720 }), official: official('統計系', '選修') };
+    const local = new Map([intro, introEn, stats].map((value) => [value.key, value]));
+    const context = { profile: { level: 'undergrad', year: 1, className: '資管一' } as const, mode: 'wishlist' as const, rules };
+    const item = (key: string) => ({ key, attendance: 'sync' as const, status: 'planned' as const, locked: false });
+    const requiredWarnings = (result: AiApplyResult) => (result.status === 'applied' ? result.warnings.filter(({ code }) => code === 'required-course-removed') : []);
+
+    // 必修只在候選、不在志願表：移出不會讓志願表少掉它，不提醒。
+    const candidateOnly = createPlannerState();
+    candidateOnly.candidates = [intro.key];
+    candidateOnly.plans[0]!.items = [item(stats.key)];
+    expect(requiredWarnings(applyAiChangeSet(candidateOnly, [{ type: 'removeFromSchedule', key: intro.key }], local, context))).toHaveLength(0);
+    expect(requiredWarnings(applyAiChangeSet(candidateOnly, [{ type: 'removeCandidate', key: intro.key }], local, context))).toHaveLength(0);
+
+    // 在方案 A 移出、再切到有另一班的方案 B：A 還是少了必修，要提醒。
+    const twoPlans = applyChanges(createPlannerState(), [{ type: 'createPlan', name: 'B' }], local);
+    if (twoPlans.status !== 'applied') throw new Error('setup');
+    const [planA, planB] = twoPlans.state.plans;
+    planA!.items = [item(intro.key), item(stats.key)];
+    planB!.items = [item(introEn.key)];
+    const state = { ...twoPlans.state, activePlanId: planA!.id };
+    const switched = applyAiChangeSet(state, [{ type: 'removeFromSchedule', key: intro.key }, { type: 'switchPlan', planId: planB!.id }], local, context);
+    expect(requiredWarnings(switched).map(({ courseKeys }) => courseKeys)).toEqual([[intro.key]]);
+
+    // 本來就有的提醒（學分低於下限）數字沒變就不重複；有必修提醒時排第一。
+    const low = createPlannerState();
+    low.plans[0]!.items = [item(intro.key), item(stats.key)];
+    const unchanged = applyAiChangeSet(low, [{ type: 'addCandidate', key: introEn.key }], local, context);
+    expect(unchanged.status === 'applied' && unchanged.warnings).toEqual([]);
+    const dropped = applyAiChangeSet(low, [{ type: 'removeFromSchedule', key: intro.key }], local, context);
+    expect(dropped.status === 'applied' && dropped.warnings[0]?.code).toBe('required-course-removed');
+  });
+
   test('in wishlist mode, 30-course registration limit excludes fixed/enrolled courses', async () => {
     const enrollment11407 = (await import('../../../data/rules/enrollment-11407.json', { with: { type: 'json' } })).default;
     const { parseEnrollmentRules } = await import('../src/rules.ts');

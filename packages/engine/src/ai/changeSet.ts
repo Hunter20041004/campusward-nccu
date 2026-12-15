@@ -6,7 +6,7 @@ import { evaluateEligibility, type IdentityProfile } from '../eligibility.ts';
 import { validateInternshipSettings } from '../internship.ts';
 import { applyChanges, lockedRemovals, type ApplyResult, type Change, type PlannerState, type Preferences } from '../plans.ts';
 import type { EnrollmentRules } from '../rules.ts';
-import { isAutoEnrolledForStudent, parseClassName } from '../schedule/classPlan.ts';
+import { formatClassName, isAutoEnrolledForStudent, isClassRequiredCourse, parseClassName } from '../schedule/classPlan.ts';
 import type { PlanItem, ScheduleCourse } from '../schedule/selection.ts';
 import { simulateWishlist } from '../wishlist.ts';
 import { validateSchedule, type ScheduleValidation, type Violation } from './validate.ts';
@@ -299,6 +299,84 @@ function newProblems(before: ScheduleValidation, after: ScheduleValidation, cata
   });
 }
 
+const sameSubject = (course: ScheduleCourse) => `${(course.code ?? course.key).slice(0, 6)}|${course.title.normalize('NFKC').replace(/\s+/g, '')}`;
+
+/**
+ * 志願表模式：AI 移出本班必修時只在預覽提醒、不擋（學生可能想延後修），但不能悄悄移掉（2026-12-15 真金鑰實測：
+ * 「週五不想有課」被模型直接移出資管一必修計算機概論）。依每個方案「實際少掉」的課判斷（含切換方案前改的那份；
+ * 不在志願表的課移出是空操作，不提醒）；同一方案還有同一科別班（改排別班）不算移出。自動備案不算。
+ */
+function requiredRemovalWarnings(
+  applied: Extract<ApplyResult, { status: 'applied' }>,
+  catalog: ReadonlyMap<string, ScheduleCourse>,
+  context: AiApplyContext,
+): Violation[] {
+  const className = context.profile.className ? parseClassName(context.profile.className) : null;
+  if (!className) return [];
+  const warned = new Set<string>();
+  return applied.changedPlans.flatMap(({ planId, diff }): Violation[] => {
+    const plan = applied.state.plans.find(({ id }) => id === planId);
+    if (!plan || plan.auto) return [];
+    const remaining = new Set(plan.items.flatMap((item) => {
+      const course = catalog.get(item.key);
+      return course ? [sameSubject(course)] : [];
+    }));
+    return diff.removed.flatMap((key): Violation[] => {
+      const course = catalog.get(key);
+      if (!course || warned.has(key) || remaining.has(sameSubject(course)) || !isClassRequiredCourse(course, className)) return [];
+      warned.add(key);
+      return [{
+        code: 'required-course-removed',
+        message: `${course.title} 是${formatClassName(className)}本學期必修，移出後要另外安排或延後修。`,
+        courseKeys: [key],
+      }];
+    });
+  });
+}
+
+/** 志願表模式對一份志願表的檢查：hard＝直接拒絕；warnings＝只在預覽提醒。 */
+function wishlistChecks(
+  items: readonly PlanItem[],
+  catalog: ReadonlyMap<string, ScheduleCourse>,
+  context: AiApplyContext,
+  rules: EnrollmentRules,
+): { hard: Violation[]; warnings: Violation[] } {
+  const hard: Violation[] = [];
+  const warnings: Violation[] = [];
+  const entries = items.flatMap((item) => {
+    const course = catalog.get(item.key);
+    return course ? [{ course, item }] : [];
+  });
+  const regLimit = rules.registrationLimits?.initial ?? 30;
+  for (const { course, item } of entries) {
+    if (item.attendance === 'async' && !course.delivery.asyncAllowed) {
+      hard.push({ code: 'invalid-async-course', message: `${course.title} 不支援非同步上課。`, courseKeys: [course.key] });
+    }
+    const elig = evaluateEligibility(course.eligibility, context.profile, context.termLabel ? { termLabel: context.termLabel } : {});
+    if (elig.status === 'blocked' || elig.status === 'unavailable') {
+      hard.push({
+        code: elig.status === 'unavailable' ? 'unavailable-course' : 'blocked-course',
+        message: `${course.title}：${elig.reasons.join('、')}`,
+        courseKeys: [course.key],
+      });
+    } else if (elig.status === 'review') {
+      warnings.push({ code: 'eligibility-review', message: `${course.title}：${elig.reasons.join('、')}`, courseKeys: [course.key] });
+    }
+  }
+  // 30 科上限只計算真正需要登記的志願課，排除不用登記（灌檔／分派／已選上）與手動行程。
+  const sim = simulateWishlist(entries, context.profile, rules, { ...(context.termLabel ? { termLabel: context.termLabel } : {}) });
+  if (sim.stage1Count > regLimit) {
+    hard.push({ code: 'maximum-credits', message: `一階志願共 ${sim.stage1Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
+  }
+  if (sim.stage2Count > regLimit) {
+    hard.push({ code: 'maximum-credits', message: `二階志願共 ${sim.stage2Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
+  }
+  sim.warnings.forEach((w) => {
+    warnings.push({ code: 'eligibility-review', message: w.message, courseKeys: w.courseKeys });
+  });
+  return { hard, warnings };
+}
+
 /** 套用前一律通過確定性檢查；只擋下這次變更「新造成」的問題，不合格就不套用並說明原因。 */
 export function applyAiChangeSet(
   state: PlannerState,
@@ -372,44 +450,17 @@ export function applyAiChangeSet(
 
   // 志願表模式（規格第 8 節）：只直接拒絕資格被擋、不支援非同步、每階段超過 30 門；重疊、模擬超修與門數上限改放 warnings 供預覽。
   if (context.mode === 'wishlist' && context.rules) {
+    const rules = context.rules;
     const finalPlan = applied.state.plans.find(({ id }) => id === applied.state.activePlanId);
-    const hardViolations: Violation[] = [];
-    const previewWarnings: Violation[] = [];
     if (finalPlan) {
-      const entries = finalPlan.items.flatMap((item) => {
-        const course = catalog.get(item.key);
-        return course ? [{ course, item }] : [];
-      });
-      const regLimit = context.rules.registrationLimits?.initial ?? 30;
-      for (const { course, item } of entries) {
-        if (item.attendance === 'async' && !course.delivery.asyncAllowed) {
-          hardViolations.push({ code: 'invalid-async-course', message: `${course.title} 不支援非同步上課。`, courseKeys: [course.key] });
-        }
-        const elig = evaluateEligibility(course.eligibility, context.profile, context.termLabel ? { termLabel: context.termLabel } : {});
-        if (elig.status === 'blocked' || elig.status === 'unavailable') {
-          hardViolations.push({
-            code: elig.status === 'unavailable' ? 'unavailable-course' : 'blocked-course',
-            message: `${course.title}：${elig.reasons.join('、')}`,
-            courseKeys: [course.key],
-          });
-        } else if (elig.status === 'review') {
-          previewWarnings.push({ code: 'eligibility-review', message: `${course.title}：${elig.reasons.join('、')}`, courseKeys: [course.key] });
-        }
-      }
-      // 30 科上限只計算真正需要登記的志願課，排除不用登記（灌檔／分派／已選上）與手動行程。
-      const sim = simulateWishlist(entries, context.profile, context.rules, { ...(context.termLabel ? { termLabel: context.termLabel } : {}) });
-      if (sim.stage1Count > regLimit) {
-        hardViolations.push({ code: 'maximum-credits', message: `一階志願共 ${sim.stage1Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
-      }
-      if (sim.stage2Count > regLimit) {
-        hardViolations.push({ code: 'maximum-credits', message: `二階志願共 ${sim.stage2Count} 門，超過上限 ${regLimit} 門。`, courseKeys: [] });
-      }
-      sim.warnings.forEach((w) => {
-        previewWarnings.push({ code: 'eligibility-review', message: w.message, courseKeys: w.courseKeys });
-      });
+      const checked = wishlistChecks(finalPlan.items, catalog, context, rules);
+      if (checked.hard.length) return { status: 'rejected', violations: checked.hard };
+      // 改動前就有、內容沒變的提醒不重複列（不然每次預覽都重講一次，蓋過這次真正造成的提醒）。
+      const before = new Set(wishlistChecks(state.plans.find(({ id }) => id === finalPlan.id)?.items ?? [], catalog, context, rules).warnings.map(({ message }) => message));
+      const fresh = checked.warnings.filter(({ message }) => !before.has(message));
+      return { ...applied, warnings: [...requiredRemovalWarnings(applied, catalog, context), ...fresh] };
     }
-    if (hardViolations.length) return { status: 'rejected', violations: hardViolations };
-    return { ...applied, warnings: previewWarnings };
+    return { ...applied, warnings: requiredRemovalWarnings(applied, catalog, context) };
   }
 
   // 每個被改到的方案都和改動前比較；最後所在的方案即使沒改課也要比較，因為偏好（空堂日、實習）可能改了。
