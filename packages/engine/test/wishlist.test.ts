@@ -218,6 +218,32 @@ describe('buildRegistrationList & Stage 1 → Stage 2 recalculation (§4.6, §5)
     expect(list2.omitted[0]!.reason).toContain('程式設計一');
   });
 
+  test('a lost Stage 1 course that clashes with a won Stage 1 course is omitted and NOT reported as re-added', () => {
+    const backupOfWon = makeCourse({ code: '000218001', title: '總體經濟學', meetings: [{ day: 5, start: 550, end: 720, label: '五234' }] });
+    const entries = [
+      entry(s1b, { stage1Result: 'got' }),
+      entry(backupOfWon, { stage1Result: 'lost' }),
+      entry(s2Free),
+    ];
+    const list2 = buildRegistrationList(entries, 2, mis1bProfile, rules, { phase: 's2' });
+    expect(list2.items.map((i) => i.entry.course.code)).toEqual(['090121001']);
+    expect(list2.omitted.map((o) => o.entry.course.code)).toEqual(['000218001']);
+    expect(list2.readdedFromStage1).toEqual([]);
+  });
+
+  test('mixed: one lost Stage 1 course is omitted (clash), another lost one is re-added', () => {
+    const backupOfWon = makeCourse({ code: '000218001', title: '總體經濟學', meetings: [{ day: 5, start: 550, end: 720, label: '五234' }] });
+    const freeLost = makeCourse({ code: '000348001', title: '管理學', meetings: [{ day: 2, start: 550, end: 720, label: '二234' }] });
+    const entries = [
+      entry(s1b, { stage1Result: 'got' }),
+      entry(backupOfWon, { stage1Result: 'lost' }),
+      entry(freeLost, { stage1Result: 'lost' }),
+    ];
+    const list2 = buildRegistrationList(entries, 2, mis1bProfile, rules, { phase: 's2' });
+    expect(list2.readdedFromStage1.map((e) => e.course.code)).toEqual(['000348001']);
+    expect(list2.omitted.map((o) => o.entry.course.code)).toEqual(['000218001']);
+  });
+
   test('when Stage 1 results are NOT marked, Stage 2 keeps course with conditional note', () => {
     const entries = [entry(s1a), entry(s2ClashS1a), entry(s2Free)];
     const list2 = buildRegistrationList(entries, 2, mis1bProfile, rules, { phase: 's2' });

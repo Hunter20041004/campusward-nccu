@@ -634,7 +634,6 @@ export function buildRegistrationList(
     const anyStage1Marked = stage1All.some((entry) => entry.item.stage1Result !== undefined);
     const stage1Won = stage1All.filter((entry) => entry.item.stage1Result === 'got');
     const stage1Lost = stage1All.filter((entry) => entry.item.stage1Result === 'lost');
-    readdedFromStage1 = stage1Lost;
 
     // 依原本 items 順序交錯排入（保留一階落選課原本的優先序）
     const lostKeys = new Set(stage1Lost.map((e) => e.course.key));
@@ -659,6 +658,9 @@ export function buildRegistrationList(
       }
       rawEntries.push(candidate);
     }
+    // 只算真的放進二階清單的一階落選課；跟一階已選上的課衝堂而被略過的，列在 omitted，不算「已自動放進」。
+    const placed = new Set(rawEntries.map((e) => e.course.key));
+    readdedFromStage1 = stage1Lost.filter((e) => placed.has(e.course.key));
   }
 
   const count = rawEntries.length;

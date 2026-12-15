@@ -162,6 +162,23 @@ describe('extractSyllabusInsights (deterministic grading & burden parsing with q
     });
   });
 
+  test('keeps readable grading labels for English items instead of cutting words apart', () => {
+    const s = baseSyllabus({
+      grading: '1. Problem Sets (20%)\n2. Weekly Reading Responses and Reflections 20%\n3. 課堂討論與分享心得 30%\n1.5 倍加權練習 30%',
+    });
+    const info = extractSyllabusInsights(s);
+    const labels = info.gradingItems.map((item) => item.label);
+    expect(labels).toContain('Problem Sets');
+    expect(labels).toContain('Weekly Reading Responses');
+    expect(labels).toContain('1.5倍加權練習');
+    expect(labels).not.toContain('1.Proble');
+    expect(labels.some((label) => /^\d{1,2}\.\s*[A-Za-z]/.test(label))).toBe(false);
+    labels.forEach((label) => {
+      expect(label.length).toBeLessThanOrEqual(24);
+      expect(/[A-Za-z]{2,}[A-Z][a-z]/.test(label)).toBe(false);
+    });
+  });
+
   test('detects exam courses and extracts percentages without marking 沒有考試', () => {
     const s = baseSyllabus({
       grading: '期中考 40%\n期末考 50%\n課堂出席 10%',

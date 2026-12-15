@@ -303,6 +303,24 @@ function sanitizePlainText(text: string, maxLen = 140): string {
   return `${cut.replace(/[\s,;:，；：]+$/, '')}…`;
 }
 
+/** 評分項目名稱：去掉編號與百分比；英文保留字間空白、照整個字截斷，中文最多 8 字。 */
+function gradingLabel(line: string): string {
+  const text = line
+    .replace(/\d{1,3}\s*%/, '')
+    .replace(/^\s*(?:\d{1,2}|[a-zA-Z])\s*[.)、．](?!\d)\s*/, '')
+    .replace(/[()（）:：]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/[A-Za-z]{2,}/.test(text)) {
+    if (text.length <= 24) return text;
+    const cut = text.slice(0, 24);
+    if (text[24] === ' ') return cut.trim();
+    const space = cut.lastIndexOf(' ');
+    return (space > 8 ? cut.slice(0, space) : cut).trim();
+  }
+  return text.replace(/\s+/g, '').slice(0, 8);
+}
+
 /** 固定規則解析課綱評分、考試、報告、分組、點名與一段白話簡介（全數帶原文引文）。 */
 export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsights {
   const grading = syllabus.grading ?? '';
@@ -331,7 +349,7 @@ export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsigh
         attendPct += pct;
         gradingItems.push({ label: '出席／參與', weight: `${pct}%`, quote });
       } else {
-        gradingItems.push({ label: line.replace(/\d{1,3}\s*%/, '').replace(/[:：()（）\s]+/g, '').slice(0, 8) || '平時', weight: `${pct}%`, quote });
+        gradingItems.push({ label: gradingLabel(line) || '平時', weight: `${pct}%`, quote });
       }
     }
   }
