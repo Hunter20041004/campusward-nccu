@@ -168,6 +168,30 @@
   box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.8);
 }
 
+/* 小山回覆的結果區塊：用系統語意淡底色把「實際結果／攔截原因」與底下說明文字一眼區隔。 */
+@utility ai-result {
+  border-radius: 0.75rem;
+  padding: 0.55rem 0.75rem;
+}
+
+@utility ai-result-blocked {
+  background: var(--color-coral-wash);
+  border-left: 3px solid var(--color-coral-ink);
+  color: oklch(0.32 0.08 22);
+}
+
+@utility ai-result-applied {
+  background: var(--color-mint-wash);
+  border-left: 3px solid oklch(0.5 0.08 185);
+  color: oklch(0.28 0.04 185);
+}
+
+@utility ai-result-note {
+  background: oklch(0.88 0.025 77 / 0.55);
+  border-left: 3px solid oklch(0.54 0.065 77);
+  color: oklch(0.3 0.035 77);
+}
+
 /* 薄荷標籤：灰字在薄荷底上對比 > 4.5:1。 */
 @utility chip {
   display: inline-flex;

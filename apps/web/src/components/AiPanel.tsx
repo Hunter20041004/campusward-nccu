@@ -657,40 +657,42 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       );
     }
     const { outcome } = message;
-    if (outcome.kind === 'failed') return <p key={message.id} role="alert" className="text-coral-ink">{outcome.message}</p>;
+    if (outcome.kind === 'failed') return <p key={message.id} role="alert" data-ai-outcome="failed" className="ai-result ai-result-blocked font-medium">{outcome.message}</p>;
     return (
       <div key={message.id} className="flex items-start gap-2.5">
         <Xiaoshan size={32} mood={outcome.kind === 'rejected' ? 'worried' : outcome.kind === 'applied' ? 'happy' : 'idle'} />
         <div className="bubble-xiaoshan min-w-0 flex-1 space-y-2 px-3 py-2">
           {outcome.kind === 'applied' && (
-            <p className="font-medium">
-              {outcome.demo && <span className={demoBadge}>示範</span>}
-              已幫你{[
-                outcome.added.length ? `加入 ${outcome.added.length} 門課` : '',
-                outcome.removed.length ? `移出 ${outcome.removed.length} 門課` : '',
-              ].filter(Boolean).join('、') || '修改課表'}
-              。{outcome.backups > 0 && `改動前的課表已另存成自動備案。`}
-            </p>
+            <div data-ai-outcome="applied" className="ai-result ai-result-applied space-y-1">
+              <p className="font-semibold">
+                {outcome.demo && <span className={demoBadge}>示範</span>}
+                已幫你{[
+                  outcome.added.length ? `加入 ${outcome.added.length} 門課` : '',
+                  outcome.removed.length ? `移出 ${outcome.removed.length} 門課` : '',
+                ].filter(Boolean).join('、') || '修改課表'}
+                。{outcome.backups > 0 && `改動前的課表已另存成自動備案。`}
+              </p>
+              {outcome.added.length > 0 && <p className="text-base-content/90">加入：{outcome.added.map(titleOf).join('、')}</p>}
+              {outcome.removed.length > 0 && <p className="text-base-content/90">移出：{outcome.removed.map(titleOf).join('、')}</p>}
+            </div>
           )}
-          {outcome.kind === 'applied' && outcome.added.length > 0 && <p className="text-base-content/85">加入：{outcome.added.map(titleOf).join('、')}</p>}
-          {outcome.kind === 'applied' && outcome.removed.length > 0 && <p className="text-base-content/85">移出：{outcome.removed.map(titleOf).join('、')}</p>}
           {(outcome.kind === 'applied' || outcome.kind === 'confirm') && outcome.corrections.map(({ from, key }) => (
             <p key={from} className="text-xs text-base-content/75">已修正課號：AI 寫的 {from} 改成 {catalog.get(key)?.code ?? key}（{titleOf(key)}）。</p>
           ))}
           {outcome.kind === 'rejected' && (
-            <div className="space-y-1">
-              <p className="font-medium">
+            <div data-ai-outcome="rejected" className="ai-result ai-result-blocked space-y-1">
+              <p className="font-semibold">
                 {outcome.demo && <span className={demoBadge}>示範</span>}
                 <span>沒有修改課表，因為：</span>
               </p>
-              <ul className="list-disc space-y-0.5 pl-5 text-base-content/85">{outcome.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+              <ul className="list-disc space-y-0.5 pl-5 text-base-content">{outcome.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
             </div>
           )}
           {outcome.kind === 'answered' && outcome.demo && (
             <p className="font-medium"><span className={demoBadge}>示範</span></p>
           )}
           {outcome.kind === 'confirm' && (message.resolved ? <p className="text-xs text-base-content/75">已處理。</p> : (
-            <div className="space-y-2">
+            <div data-ai-outcome="confirm" className="ai-result ai-result-note space-y-2">
               <p>改動前要另存自動備案，但自動備案已滿。要刪掉最舊的 {outcome.replace} 份再套用嗎？</p>
               <button
                 {...(message === latestConfirm ? { ref: confirmButton } : {})}

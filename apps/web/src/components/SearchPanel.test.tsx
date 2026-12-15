@@ -1010,4 +1010,39 @@ describe('grouping sections of the same course', () => {
     expect(screen.getAllByRole('article')[1]).toHaveAttribute('data-clash', 'true');
     expect(screen.getByText('3 門（1 種課名）')).toBeInTheDocument();
   });
+
+  // 2026-12-15 組員回饋 #2：手機版搜課自適應——七天按鈕不爆框、快捷條件單排橫滑不把課程壓下去。
+  test('on a phone weekday rows shrink to fit 375px and 快捷條件 stays a single scrollable row', async () => {
+    const { phoneScreen } = await import('../test/phoneScreen.ts');
+    const restore = phoneScreen();
+    try {
+      const user = userEvent.setup();
+      const geCourses = [
+        ...sections,
+        { ...sections[0]!, code: '900499001', title: '通識示範課', official: { ...sections[0]!.official, generalEducation: '人文通識' } },
+      ];
+      setup('', {
+        courses: geCourses,
+        onOpenCourse: vi.fn(),
+        preferences: { freeDays: [], noEarly: false },
+        onPreferences: vi.fn(),
+      });
+      const shortcuts = screen.getByRole('group', { name: '快捷條件' });
+      expect(shortcuts).toHaveClass('flex-nowrap', 'overflow-x-auto');
+
+      await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+      const only = screen.getByRole('group', { name: '星期' });
+      const keepFree = screen.getByRole('group', { name: '偏好' });
+      for (const buttons of [
+        within(only).getAllByRole('button', { name: /^週[一二三四五六日]$/ }),
+        within(keepFree).getAllByRole('button', { name: /^週[一二三四五六日]空下來$/ }),
+      ]) {
+        const row = buttons[0]!.parentElement!;
+        expect(row).toHaveClass('w-full', 'flex-nowrap');
+        for (const btn of buttons) {
+          expect(btn).toHaveClass('min-w-0', 'flex-1', 'px-0');
+        }
+      }
+    } finally { restore(); }
+  });
 });

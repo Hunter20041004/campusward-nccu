@@ -116,14 +116,14 @@ export interface SearchPanelProps {
   onAskAi?: (prompt: string) => void;
 }
 
-function Chip({ pressed, onClick, children, label, className = '' }: { pressed: boolean; onClick: () => void; children: React.ReactNode; label?: string; className?: string }) {
+function Chip({ pressed, onClick, children, label, className = '', compact = false }: { pressed: boolean; onClick: () => void; children: React.ReactNode; label?: string; className?: string; compact?: boolean }) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
       aria-label={label}
       onClick={onClick}
-      className={`btn btn-sm min-h-11 min-w-11 px-3 ${pressed ? 'tab-selected text-mist-ink' : ''} ${className}`}
+      className={`btn btn-sm min-h-11 ${compact ? 'min-w-0 flex-1 px-0 sm:flex-none sm:min-w-11 sm:px-3' : 'min-w-11 px-3'} ${pressed ? 'tab-selected text-mist-ink' : ''} ${className}`}
     >
       {children}
     </button>
@@ -719,21 +719,25 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         )}
       </div>
 
-      {/* 志願表快速篩選：有課綱洞察時顯示沒有考試／報告為主／不分組；核心與三大通識領域不依賴課綱檔也能用。收緊水平內距讓 1280px 單行排完。 */}
+      {/* 志願表快速篩選：有課綱洞察時顯示沒有考試／報告為主／不分組；核心與三大通識領域不依賴課綱檔也能用。手機採單排橫滑不擠壓課程列表。 */}
       {(hasSyllabusInsights || categories.some((c) => c === '人文通識' || c === '社會通識' || c === '自然通識')) && !filtersOpen && (hasSyllabusInsights || Boolean(onOpenCourse)) && (
-        <div role="group" aria-label="快捷條件" className="flex flex-wrap items-center gap-1">
+        <div
+          role="group"
+          aria-label="快捷條件"
+          className={phone ? '-mx-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-3 py-1 [scrollbar-width:none]' : 'flex flex-wrap items-center gap-1'}
+        >
           {hasSyllabusInsights && (
             <>
-              <Chip className="px-2.5 text-xs" pressed={noExam} onClick={() => { setNoExam(!noExam); resetPaging(); }}>沒有考試</Chip>
-              <Chip className="px-2.5 text-xs" pressed={reportHeavy} onClick={() => { setReportHeavy(!reportHeavy); resetPaging(); }}>報告為主</Chip>
-              <Chip className="px-2.5 text-xs" pressed={noGroup} onClick={() => { setNoGroup(!noGroup); resetPaging(); }}>不分組</Chip>
+              <Chip className={`${phone ? 'shrink-0 whitespace-nowrap ' : ''}px-2.5 text-xs`} pressed={noExam} onClick={() => { setNoExam(!noExam); resetPaging(); }}>沒有考試</Chip>
+              <Chip className={`${phone ? 'shrink-0 whitespace-nowrap ' : ''}px-2.5 text-xs`} pressed={reportHeavy} onClick={() => { setReportHeavy(!reportHeavy); resetPaging(); }}>報告為主</Chip>
+              <Chip className={`${phone ? 'shrink-0 whitespace-nowrap ' : ''}px-2.5 text-xs`} pressed={noGroup} onClick={() => { setNoGroup(!noGroup); resetPaging(); }}>不分組</Chip>
             </>
           )}
-          <Chip className="px-2.5 text-xs" pressed={coreOnly} onClick={() => { setCoreOnly(!coreOnly); resetPaging(); }}>核心通識</Chip>
+          <Chip className={`${phone ? 'shrink-0 whitespace-nowrap ' : ''}px-2.5 text-xs`} pressed={coreOnly} onClick={() => { setCoreOnly(!coreOnly); resetPaging(); }}>核心通識</Chip>
           {(['人文通識', '社會通識', '自然通識'] as const).filter((cat) => categories.includes(cat)).map((cat) => (
             <Chip
               key={cat}
-              className="px-2.5 text-xs"
+              className={`${phone ? 'shrink-0 whitespace-nowrap ' : ''}px-2.5 text-xs`}
               pressed={generalEducation === cat}
               onClick={() => { setGeneralEducation(generalEducation === cat ? '' : cat); resetPaging(); }}
             >
@@ -763,14 +767,14 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
         </div>
       )}
 
-      <fieldset id="search-filters" hidden={!filtersOpen} className="well space-y-1.5 rounded-2xl p-2.5">
+      <fieldset id="search-filters" hidden={!filtersOpen} className="well min-w-0 max-w-full space-y-1.5 rounded-2xl p-2 sm:p-2.5">
         <legend className="sr-only">篩選</legend>
-        {/* 兩排星期意思相反，各自寫清楚（審查 2026-12-13）：這排只找那天的課；下面偏好那排是「這天不排課」。七顆不拆行，「日」不會單獨掉下去。 */}
+        {/* 兩排星期意思相反，各自寫清楚（審查 2026-12-13）：這排只找那天的課；下面偏好那排是「這天不排課」。七顆不拆行且手機等寬自適應，不會爆出卡片。 */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="星期">
           <span className="text-sm font-bold">只找這天</span>
-          <div className="flex flex-nowrap gap-1.5">
+          <div className="flex w-full flex-nowrap gap-1 sm:w-auto sm:gap-1.5">
             {WEEKDAYS.map((day) => (
-              <Chip key={day} label={DAY_LABELS[day]} pressed={weekdays.includes(day)} onClick={() => { setWeekdays(toggle(weekdays, day)); resetPaging(); }}>
+              <Chip key={day} compact label={DAY_LABELS[day]} pressed={weekdays.includes(day)} onClick={() => { setWeekdays(toggle(weekdays, day)); resetPaging(); }}>
                 {DAY_LABELS[day]!.slice(1)}
               </Chip>
             ))}
@@ -799,12 +803,13 @@ export function SearchPanel({ courses, query, onQuery, searchRef, scheduledKeys,
           <div className="space-y-1.5" role="group" aria-label="偏好">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-sm font-bold">想整天空著的日子（這天不排課）</span>
-              <div className="flex flex-nowrap gap-1.5">
+              <div className="flex w-full flex-nowrap gap-1 sm:w-auto sm:gap-1.5">
                 {WEEKDAYS.map((day) => {
                   const free = freeDays.includes(day);
                   return (
                     <Chip
                       key={day}
+                      compact
                       label={`${DAY_LABELS[day]}空下來`}
                       pressed={free}
                       onClick={() => changePreference({ freeDays: free ? freeDays.filter((value) => value !== day) : [...freeDays, day].sort() })}

@@ -620,4 +620,20 @@ describe('2026-12-13 review of the 小山 panel', () => {
     await user.click(screen.getByRole('button', { name: '排課' }));
     expect(onCardUndo).toHaveBeenLastCalledWith('示範：AI 已修改課表');
   });
+
+  // 2026-12-15 組員回饋 #1：結果區（被規則擋下、已套用變更）有語意底色區塊，和說明文字一眼區隔。
+  test('highlights rejected and applied outcomes inside tinted result callouts', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: '試試衝堂攔截' }));
+    const rejectedHeading = await screen.findByText('沒有修改課表，因為：');
+    const rejectedCallout = rejectedHeading.closest('[data-ai-outcome="rejected"]');
+    expect(rejectedCallout).not.toBeNull();
+    expect(rejectedCallout).toHaveClass('ai-result-blocked');
+
+    await user.click(screen.getByRole('button', { name: '看示範' }));
+    const appliedHeading = await screen.findByText(/已幫你加入/);
+    const appliedCallout = appliedHeading.closest('[data-ai-outcome="applied"]');
+    expect(appliedCallout).not.toBeNull();
+    expect(appliedCallout).toHaveClass('ai-result-applied');
+  });
 });

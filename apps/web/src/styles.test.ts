@@ -67,3 +67,12 @@ describe('add buttons in search results', () => {
     expect(block('.btn:not(.btn-ghost):not(.btn-primary):not(.btn-add):not(:disabled):hover')).toBe('background: oklch(0.975 0 0);');
   });
 });
+
+// 2026-12-15 組員回饋 #1：小山回覆裡的結果區塊（擋下、已套用、待確認）加語意淡底色，與底下說明文字區隔。
+describe('AI outcome result callouts', () => {
+  test('define tinted backgrounds for blocked, applied, and note outcomes', () => {
+    expect(block('@utility ai-result-blocked')).toContain('background: var(--color-coral-wash);');
+    expect(block('@utility ai-result-applied')).toContain('background: var(--color-mint-wash);');
+    expect(block('@utility ai-result-note')).toContain('background:');
+  });
+});
