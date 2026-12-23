@@ -3,6 +3,7 @@ import { memoryStorage } from '../test/memoryStorage.ts';
 import { createGeminiClient, GeminiError, KEY_STORAGE } from './gemini.ts';
 
 const KEY = 'AIzaSyTEST-not-a-real-key-000000000000';
+const NEW_KEY = 'AQ.TEST-not-a-real-key_0000000000000000000000000000';
 const ok = (text: string, finishReason = 'STOP') => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason }] }), { status: 200 });
 const failure = (status: number, reason?: string, extra: Record<string, unknown> = {}) => new Response(JSON.stringify({
   error: { code: status, message: `upstream says ${KEY}`, status: 'X', details: reason ? [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason }] : [], ...extra },
@@ -81,6 +82,23 @@ describe('Gemini client', () => {
     const gemini = createGeminiClient({ fetchImpl, session: memoryStorage() });
     expect(await kindOf(gemini.generate(call))).toBe('no-key');
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-23：Google 從 2026-05-28 起發的金鑰改成「AQ.」開頭，中間有一個點；舊的檢查不收，新申請的學生全部卡在這裡。
+  test('accepts the newer Google AI Studio keys that start with AQ. and contain a dot', async () => {
+    const fetchImpl = vi.fn(async () => ok('{}'));
+    const gemini = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    gemini.setKey(NEW_KEY, true);
+    expect(gemini.hasKey()).toBe(true);
+    await gemini.generate(call);
+    expect(new Headers((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers).get('x-goog-api-key')).toBe(NEW_KEY);
+    expect(createGeminiClient({ fetchImpl, session: memoryStorage({ [KEY_STORAGE]: NEW_KEY }) }).hasKey()).toBe(true);
+  });
+
+  test('a new-style key that Google does not accept yet is an invalid key, and the message says to wait a minute', async () => {
+    const response = new Response(JSON.stringify({ error: { code: 401, status: 'UNAUTHENTICATED', message: 'x', details: [{ reason: 'ACCESS_TOKEN_TYPE_UNSUPPORTED' }] } }), { status: 401 });
+    const { gemini } = client(response);
+    await expect(gemini.generate(call)).rejects.toMatchObject({ kind: 'invalid-key', message: expect.stringContaining('剛建立的金鑰要等一分鐘') });
   });
 
   test('rejects a key with characters that cannot be a Gemini key', () => {

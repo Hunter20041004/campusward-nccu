@@ -4,8 +4,8 @@
 
 export const KEY_STORAGE = 'campusward:gemini-key';
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
-// Gemini 金鑰只含英數、底線與連字號；擋掉貼錯的換行、空白與網址。
-const KEY_PATTERN = /^[A-Za-z0-9_-]{20,100}$/;
+// Gemini 金鑰只含英數、底線、連字號與點（2026-05-28 起 Google 新發的是「AQ.」開頭，舊的是「AIza」開頭）；擋掉貼錯的換行、空白與網址。
+const KEY_PATTERN = /^[A-Za-z0-9._-]{20,300}$/;
 // 一次呼叫最多等多久。2026-11-18 真金鑰實測：主模型在尖峰時 100 秒以上不回應，沒有上限畫面就一直卡在「AI 處理中」。
 export const GEMINI_TIMEOUT_MS = 45_000;
 
@@ -14,7 +14,7 @@ export type GeminiErrorKind =
 
 const MESSAGES: Record<GeminiErrorKind, string> = {
   'no-key': '還沒有貼上 Gemini 金鑰。',
-  'invalid-key': 'Gemini 說這把金鑰無效，請重新複製金鑰再貼一次。',
+  'invalid-key': 'Gemini 說這把金鑰無效，請重新複製金鑰再貼一次。剛建立的金鑰要等一分鐘才能用。',
   permission: '這把金鑰不能使用 Gemini API，請到 Google AI Studio 確認金鑰的權限。',
   quota: '這把金鑰的免費額度暫時用完了，請稍後再試，或明天再用。',
   unavailable: '目前使用的 Gemini 模型不能用（可能已停用，或你所在地區、方案不支援），換說法也沒用；請稍後再試，或到 GitHub 回報（https://github.com/Hunter20041004/campusward-nccu/issues）。',
@@ -72,6 +72,8 @@ function classify(status: number, body: unknown): GeminiErrorKind {
   if (reasons.some((reason) => reason.startsWith('API_KEY_') || reason === 'SERVICE_DISABLED' || reason === 'ACCESS_TOKEN_SCOPE_INSUFFICIENT') || status === 403) {
     return 'permission';
   }
+  // 新格式金鑰（AQ. 開頭）無效或剛建立還沒生效時，Google 回的是 401 UNAUTHENTICATED，沒有 API_KEY_INVALID。
+  if (error?.status === 'UNAUTHENTICATED') return 'invalid-key';
   // 模型不存在、退役，或地區／方案不支援：換說法不會好。
   if (status === 404 || error?.status === 'NOT_FOUND' || error?.status === 'FAILED_PRECONDITION') return 'unavailable';
   return status >= 500 ? 'server' : 'bad-request';
