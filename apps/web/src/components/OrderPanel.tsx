@@ -1,8 +1,10 @@
 import {
   buildSlotGroups,
   candidateScheduleSummary,
+  entryAutoEnrollInfo,
   registrationStage,
   safeExternalUrl,
+  selfRegistrationBlock,
   type EnrollmentRules,
   type IdentityProfile,
   type ScheduleEntry,
@@ -11,7 +13,8 @@ import { ChevronDown, ChevronLeft, ChevronUp, GripVertical } from 'lucide-react'
 import { useMemo, useState } from 'react';
 import { DAY_LABELS, formatCredits } from './labels.ts';
 
-const OFFICIAL_QA_URL = safeExternalUrl('https://aca.nccu.edu.tw/zh/course/course-selection', ['aca.nccu.edu.tw']);
+/** 教務處「本校選課」整合頁：分發規則寫在裡面的選課須知。 */
+const OFFICIAL_QA_URL = safeExternalUrl('https://aca.nccu.edu.tw/zh/服務項目/選課/本校選課-整合', ['aca.nccu.edu.tw']);
 
 export interface OrderPanelProps {
   entries: readonly ScheduleEntry[];
@@ -38,6 +41,8 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
   const [overIndex, setOverIndex] = useState<number | null>(null);
 
   const list = analysis.wishlistEntries;
+  const confirmFirst = analysis.fixedEntries.filter((entry) => entryAutoEnrollInfo(entry, profile).conditional);
+  const fixed = analysis.fixedEntries.filter((entry) => !confirmFirst.includes(entry));
 
   return (
     <div className="flex min-h-full flex-col">
@@ -63,7 +68,7 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
               rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center text-sm font-bold text-mist-ink underline underline-offset-2"
             >
-              分發規則依據
+              看學校的分發規則
             </a>
           )}
         </div>
@@ -77,6 +82,7 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
             {list.map((entry, index) => {
               const stage = registrationStage(entry.course, rules).stage;
               const when = candidateScheduleSummary(entry.course, DAY_LABELS) || '時間未定';
+              const blocked = selfRegistrationBlock(entry.course.restrictionText ?? '');
               const isDropTarget = overIndex === index && dragKey !== null && dragKey !== entry.course.key;
               return (
                 <li
@@ -119,6 +125,7 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
                     >
                       {entry.course.title}
                     </button>
+                    {blocked && <span className="block text-xs font-bold text-coral-ink">{blocked}</span>}
                     <span className="tabular block text-xs text-base-content/75">
                       {stage === 1 ? '一階' : '二階'}・{when}・{formatCredits(entry.course.credits)}{isEnglish(entry) ? '・英文班' : ''}
                     </span>
@@ -163,10 +170,16 @@ export function OrderPanel({ entries, profile, rules, termLabel, onBack, onMove,
           </ul>
         )}
 
-        {analysis.fixedEntries.length > 0 && (
+        {fixed.length > 0 && (
           <div className="well rounded-xl px-3 py-2 text-xs text-base-content/80">
             <strong className="text-base-content">不用登記（固定保留）：</strong>
-            {analysis.fixedEntries.map((e) => e.course.title).join('、')}
+            {fixed.map((e) => e.course.title).join('、')}
+          </div>
+        )}
+        {confirmFirst.length > 0 && (
+          <div className="well rounded-xl px-3 py-2 text-xs text-base-content/80">
+            <strong className="text-base-content">登記那天先看選課清單，沒有才登記：</strong>
+            {confirmFirst.map((e) => e.course.title).join('、')}
           </div>
         )}
       </div>

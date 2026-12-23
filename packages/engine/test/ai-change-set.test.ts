@@ -447,6 +447,37 @@ describe('wishlist AI actions and validation (§8, Judge §3.8)', () => {
     expect(dropped.status === 'applied' && dropped.warnings[0]?.code).toBe('required-course-removed');
   });
 
+  test('in wishlist mode, AI cannot remove a course the department enrols, but can remove a rollover course and says the school may still add it', async () => {
+    const enrollment11407 = (await import('../../../data/rules/enrollment-11407.json', { with: { type: 'json' } })).default;
+    const { parseEnrollmentRules } = await import('../src/rules.ts');
+    const rules = parseEnrollmentRules(enrollment11407);
+    const official = (targetGroup: string, requirementKind: string, enrollmentType: string) => ({
+      semesterSpan: '全學年科目', degreeLevel: '學士班', fee: '免費', targetGroup, requirementKind,
+      generalEducation: '', language: '中文', enrollmentType, remoteMode: '', core: false, emi: false,
+    });
+    const enrolled = { ...course('303013001', '稅務法規', { day: 1, start: 550, end: 720 }), official: official('日文二', '必修', '必修灌檔') };
+    const rollover = { ...course('506101002', '日語會話', { day: 2, start: 550, end: 720 }), official: official('日文二', '群修', '上下轉檔') };
+    const requiredRollover = { ...course('506102002', '日語語法', { day: 3, start: 550, end: 720 }), official: official('日文二', '必修', '上下轉檔') };
+    const local = new Map([enrolled, rollover, requiredRollover].map((value) => [value.key, value]));
+    const state = createPlannerState();
+    state.plans[0]!.items = [...local.keys()].map((key) => ({ key, attendance: 'sync' as const, status: 'planned' as const, locked: false }));
+    const context = { profile: { level: 'undergrad', year: 2, className: '日文二' } as const, mode: 'wishlist' as const, rules };
+    const remove = (key: string) => applyAiChangeSet(state, [{ type: 'removeFromSchedule', key }], local, context);
+    const about = (result: AiApplyResult, key: string) => (result.status === 'applied' ? result.warnings.filter(({ courseKeys }) => courseKeys.includes(key)) : []);
+
+    expect(remove(enrolled.key).status).toBe('rejected');
+
+    // 網站不知道他上學期有沒有修，不能說「不用登記」就擋著不給移；移了要提醒學校那邊可能還在。
+    const removed = remove(rollover.key);
+    expect(removed.status).toBe('applied');
+    expect(about(removed, rollover.key).map(({ message }) => message)).toEqual(['日語會話 只是從課表拿掉。上學期及格的話，學校會自動放好，不要就去學校系統退選。']);
+
+    // 本班必修已經有必修提醒，不再多講一句。
+    const removedRequired = remove(requiredRollover.key);
+    expect(removedRequired.status).toBe('applied');
+    expect(about(removedRequired, requiredRollover.key).map(({ code }) => code)).toEqual(['required-course-removed']);
+  });
+
   test('in wishlist mode, 30-course registration limit excludes fixed/enrolled courses', async () => {
     const enrollment11407 = (await import('../../../data/rules/enrollment-11407.json', { with: { type: 'json' } })).default;
     const { parseEnrollmentRules } = await import('../src/rules.ts');

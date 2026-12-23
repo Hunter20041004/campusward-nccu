@@ -1,7 +1,7 @@
-import { exportTransfer, parseTerm, previewImport, termLabel as formatTermLabel, type ImportPreview, type ScheduleEntry, type StoredData } from '@campusward/engine';
+import { exportTransfer, formatBatchCodes, formatTerm, parseTerm, plannedTerms, previewImport, termLabel as formatTermLabel, type Course, type ImportPreview, type ScheduleEntry, type StoredData } from '@campusward/engine';
 import { ClipboardCopy, Download, FileUp, History, Image, ShieldCheck, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { CopyListPreview, type CopyPlan } from './CopyListPreview.tsx';
+import { ADD_DROP_WARNING, BATCH_WARNING, CopyListPreview, batchListOf, type CopyPlan, type CopyRegistration } from './CopyListPreview.tsx';
 
 export interface DataPanelProps {
   entries: readonly ScheduleEntry[];
@@ -39,6 +39,15 @@ export interface DataPanelProps {
   minimumSource?: string;
   /** 課表下方的「複製課號」按一次加一：數字變了就打開預覽。 */
   copyRequest?: number;
+  /** 選課季階段、身分與規則：複製時只勾這個階段能登記的課，照志願順序排。 */
+  registration?: CopyRegistration;
+  /** 正在看舊學期（顯示名稱）：不給複製課號，免得拿去登記下學期。 */
+  readOnlyTerm?: string;
+  onBackToLatest?: () => void;
+  /** 各學期的官方課程：用來判斷舊站存檔是哪個學期的。 */
+  termCourses?: Readonly<Record<string, readonly Course[]>>;
+  /** 可以選的學期代碼；看不出舊存檔是哪個學期時給學生選。沒給就用這學期、上學期和排過課的學期。 */
+  terms?: readonly string[];
   now?: () => Date;
 }
 
@@ -53,9 +62,21 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
+const labelOf = (term: string) => {
+  const parsed = parseTerm(term);
+  return parsed ? formatTermLabel(parsed) : term;
+};
+
+/** 前一個學期的代碼：第 2 學期的前面是同學年第 1 學期，第 1 學期的前面是上學年第 2 學期。 */
+const previousTerm = (term: string): string[] => {
+  const parsed = parseTerm(term);
+  if (!parsed) return [];
+  return [formatTerm(parsed.semester === 2 ? { ...parsed, semester: 1 } : { ...parsed, year: parsed.year - 1, semester: 2 })];
+};
+
 const action = 'btn btn-sm min-h-11 gap-1.5';
 
-export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace, onClear, onWallpaper, canRestoreImport, onRestoreImport, planName, plans, mainPlanId, activePlanId, className, limits, minimumSource, copyRequest = 0, onBackToTimetable, onCopyPreview, visible = true, now = () => new Date() }: DataPanelProps) {
+export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace, onClear, onWallpaper, canRestoreImport, onRestoreImport, planName, plans, mainPlanId, activePlanId, className, limits, minimumSource, copyRequest = 0, registration, readOnlyTerm, onBackToLatest, termCourses, terms, onBackToTimetable, onCopyPreview, visible = true, now = () => new Date() }: DataPanelProps) {
   const parsedTerm = parseTerm(term);
   const displayTerm = termLabel ?? (parsedTerm ? formatTermLabel(parsedTerm) : term);
   const updatedDate = fetchedAt ? fetchedAt.slice(0, 10) : '';
@@ -63,6 +84,7 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
   const [message, setMessage] = useState('');
   const [preview, setPreview] = useState<Extract<ImportPreview, { valid: true }> | null>(null);
   const [importError, setImportError] = useState('');
+  const importText = useRef('');
   const [confirmClear, setConfirmClear] = useState(false);
 
   const [copyOpen, setCopyOpenState] = useState(false);
@@ -81,6 +103,11 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
     setTimeout(() => copyButton.current?.focus(), 0);
   };
   const openCopy = () => {
+    if (readOnlyTerm) return;
+    if (registration?.closed) {
+      setMessage('這學期的加退選已經結束，不能再登記了。');
+      return;
+    }
     if (copyOpen) {
       setCopyOpen(false);
       return;
@@ -99,13 +126,14 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
     if (!copyOpen) openCopy();
     // openCopy 每次渲染都是新函式；只看 copyRequest。
   }, [copyRequest]);
-  const copyCodes = async (codes: string[], copiedPlan: string) => {
+  const copyCodes = async (chosen: ScheduleEntry[], copiedPlan: string) => {
     closeCopy();
+    const codes = formatBatchCodes(batchListOf(chosen));
     try {
-      await navigator.clipboard.writeText(codes.join('\n'));
-      setMessage(`${displayTerm ? `${displayTerm} ` : ''}已複製 ${codes.length} 個課號（${copiedPlan}），依課表順序排列，請確認學校選課系統學期一致後再批量登記。`);
+      await navigator.clipboard.writeText(codes);
+      setMessage(`${displayTerm ? `${displayTerm} ` : ''}已複製 ${chosen.length} 個課號（${copiedPlan}）。${registration?.phase === 'res' || registration?.phase === 'add' ? ADD_DROP_WARNING : BATCH_WARNING}`);
     } catch {
-      setMessage(`無法自動複製，請手動複製：${codes.join(' ')}`);
+      setMessage(`沒複製成功，請自己選取這串：${codes}`);
     }
   };
 
@@ -119,15 +147,30 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
     setPreview(null);
     setImportError('');
     if (!file) return;
-    const result = previewImport(await file.text(), data, { legacyTerm: term });
+    importText.current = await file.text();
+    showImport(previewImport(importText.current, data, { legacyTerm: term, ...(termCourses ? { termCourses } : {}) }));
+  };
+  const showImport = (result: ImportPreview) => {
     if (result.valid) setPreview(result);
     else setImportError(result.error.message);
   };
+  // 舊站存檔看不出學期時讓學生選；匯入是整份取代，檔案裡沒有的學期會不見，要先講。
+  const legacyTerm = preview?.summary.legacyTerm;
+  const termChoices = [...new Set([...(terms ?? [term, ...previousTerm(term), ...Object.keys(termCourses ?? {}), ...plannedTerms(data)]), ...(legacyTerm ? [legacyTerm.term] : [])])]
+    .sort((first, second) => second.localeCompare(first));
+  const imported = new Set(preview ? plannedTerms(preview.data) : []);
+  const lostTerms = preview ? plannedTerms(data).filter((planned) => !imported.has(planned)) : [];
 
   return (
     <section aria-labelledby="data-heading">
       <h2 id="data-heading" className="sr-only">匯出與資料</h2>
-      {displayTerm && (
+      {readOnlyTerm && (
+        <div className="well mt-2 flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2 text-sm">
+          <p className="min-w-0 flex-1 basis-48 font-bold">這是 {readOnlyTerm} 的課表，不能拿來登記下學期。</p>
+          {onBackToLatest && <button type="button" className="btn btn-sm min-h-11" onClick={onBackToLatest}>回到最新學期</button>}
+        </div>
+      )}
+      {displayTerm && !readOnlyTerm && (
         <p className="well mt-2 rounded-2xl px-3 py-2 text-xs text-base-content/80">
           目前課程資料：<strong className="tabular text-base-content">{displayTerm} 學期</strong>
           {updatedDate && <>（更新日期 <span className="tabular">{updatedDate}</span>）</>}
@@ -135,9 +178,11 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
         </p>
       )}
       <div className="mt-2 flex flex-wrap gap-2">
-        <button ref={copyButton} type="button" className={action} aria-expanded={copyOpen} onClick={openCopy}>
-          <ClipboardCopy className="size-4" aria-hidden="true" />複製課號清單
-        </button>
+        {!readOnlyTerm && (
+          <button ref={copyButton} type="button" className={action} aria-expanded={copyOpen} onClick={openCopy}>
+            <ClipboardCopy className="size-4" aria-hidden="true" />複製課號清單
+          </button>
+        )}
         <button type="button" className={action} onClick={onWallpaper}>
           <Image className="size-4" aria-hidden="true" />手機桌布
         </button>
@@ -162,7 +207,7 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
         </a>
       </div>
 
-      {copyOpen && (
+      {copyOpen && !readOnlyTerm && (
         <CopyListPreview
         plans={copyPlans}
         defaultPlanId={activePlanId ?? mainPlanId ?? copyPlans[0]!.id}
@@ -171,7 +216,8 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
         {...(className ? { className } : {})}
         limits={limits}
         {...(minimumSource ? { minimumSource } : {})}
-        onCopy={(codes, copiedPlan) => { void copyCodes(codes, copiedPlan); }}
+        {...(registration ? { registration } : {})}
+        onCopy={(chosen, copiedPlan) => { void copyCodes(chosen, copiedPlan); }}
         onBack={() => { setCopyOpen(false); onBackToTimetable(); }}
         onClose={closeCopy}
         />
@@ -189,6 +235,23 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
             檔案含 {preview.summary.terms.length} 個學期、{preview.summary.scheduled} 門排入的課、{preview.summary.manualCourses} 門手動課程
             {preview.summary.skippedCourses > 0 && `；${preview.summary.skippedCourses} 門舊資料無法對應，會略過`}。
           </p>
+          {legacyTerm?.source === 'assumed' && (
+            <label className="mt-1 flex flex-wrap items-center gap-2">
+              <span>看不出是哪個學期，先放在</span>
+              <select
+                aria-label="這份存檔是哪個學期的"
+                className="select min-h-11 w-auto"
+                value={legacyTerm.term}
+                onChange={(event) => showImport(previewImport(importText.current, data, { legacyTerm: event.target.value }))}
+              >
+                {termChoices.map((choice) => <option key={choice} value={choice}>{labelOf(choice)}</option>)}
+              </select>
+              <span>不對就改。</span>
+            </label>
+          )}
+          {lostTerms.length > 0 && (
+            <p className="mt-1 font-bold text-coral-ink">匯入後，{lostTerms.map(labelOf).join('、')} 的課表會不見（可以還原）。</p>
+          )}
           <p className="mt-1">會取代這台裝置上的課表與設定。匯入前會保留目前的資料，之後可以按「還原匯入前的資料」回到現在的狀態。</p>
           <div className="mt-2 flex gap-2">
             <button type="button" className="btn btn-primary btn-sm min-h-11" onClick={() => { onReplace(preview.data); setPreview(null); setMessage('已匯入，原本的資料已備份。'); }}>確認匯入</button>

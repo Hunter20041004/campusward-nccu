@@ -190,3 +190,26 @@ describe('WishlistTimetable', () => {
     expect(within(agenda).getByText(/1–D 節空著/)).toBeInTheDocument();
   });
 });
+
+// 上下轉檔只有上學期修過的人才會自動有：課表上不能寫成「不用登記」。
+test('a rollover course for this class is marked 先確認 instead of 不用登記', () => {
+  const rollover = makeEntry({
+    key: 'r1',
+    code: '306100001',
+    title: '會計學（二）',
+    official: { ...BASE_OFFICIAL, targetGroup: '資管一乙', requirementKind: '必修', enrollmentType: '上下轉檔', generalEducation: '' },
+  });
+  render(
+    <WishlistTimetable
+      entries={[rollover]}
+      profile={{ className: '資管一乙', level: 'undergrad', year: 1 }}
+      rules={RULES}
+      phase="prep"
+      conflicts={[]}
+      onSelectSlot={vi.fn()}
+    />,
+  );
+  const block = within(screen.getByRole('grid', { name: '每週志願表' })).getByRole('button', { name: /會計學（二）/ });
+  expect(block).toHaveTextContent('先確認');
+  expect(block).not.toHaveTextContent('不用登記');
+});

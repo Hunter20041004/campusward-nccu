@@ -1,4 +1,5 @@
 import { findClashes, periodsForRange, toScheduleCourse, totalCredits, type Course, type ScheduleCourse, type ScheduleEntry } from '@campusward/engine';
+import { openToEveryone } from './localAsk.ts';
 
 const EARLY_PERIODS = new Set(['A', 'B', '1']);
 
@@ -30,7 +31,7 @@ function fitsCreditLimit(currentCredits: number, course: ScheduleCourse, maximum
 
 /**
  * 「看示範」要加的那門課：依官方的通識類別欄位挑（課名幾乎不會寫「通識」），
- * 跳過已排、和目前課表衝堂、沒有固定上課時間，以及違反空堂日／不要早八／學分上限的課。找不到回傳 undefined。
+ * 跳過已排、限定對象、和目前課表衝堂、沒有固定上課時間，以及違反空堂日／不要早八／學分上限的課。找不到回傳 undefined。
  */
 export function pickDemoCourse(
   courses: readonly Course[],
@@ -44,7 +45,7 @@ export function pickDemoCourse(
   const noEarly = Boolean(options?.noEarly);
   const currentCredits = totalCredits(entries);
   for (const course of courses) {
-    if (!course.official?.generalEducation) continue;
+    if (!course.official?.generalEducation || !openToEveryone(course)) continue;
     const key = toScheduleCourse(course).key;
     const scheduleCourse = catalog.get(key);
     if (!scheduleCourse || scheduled.has(key) || usedTitles.has(scheduleCourse.title)) continue;
@@ -141,6 +142,7 @@ export function pickDemoBatch(
     for (const course of courses) {
       if (picked.length >= count) return picked;
       if (generalOnly && !course.official?.generalEducation) continue;
+      if (!openToEveryone(course)) continue;
       const key = toScheduleCourse(course).key;
       const scheduleCourse = catalog.get(key);
       if (!scheduleCourse || usedKeys.has(key) || usedTitles.has(scheduleCourse.title)) continue;

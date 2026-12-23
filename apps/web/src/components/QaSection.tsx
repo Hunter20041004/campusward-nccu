@@ -1,4 +1,4 @@
-import { NCCU_HOSTS, safeExternalUrl, type Course } from '@campusward/engine';
+import { NCCU_HOSTS, safeExternalUrl, syllabusNotUploaded, type Course } from '@campusward/engine';
 import { BookOpenText, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { GeminiClient } from '../ai/gemini.ts';
@@ -19,13 +19,15 @@ export interface QaSectionProps {
 }
 
 const MAX_COURSES = 5;
-const EXAMPLE_QUESTIONS = ['期末交報告', '智慧人機互動評分', '不用分組'] as const;
+// 每學期都查得到東西的問法；不放課名（那門課下學期可能沒開），也不放「不用…」（只會查到寫著要做的課）。
+const EXAMPLE_QUESTIONS = ['期末交報告', '分組報告', '期中考比重'] as const;
 const SYLLABUS_REMOVAL_URL = safeExternalUrl(
   'https://github.com/Hunter20041004/campusward-nccu/issues/new?template=syllabus-removal.yml',
   ['github.com'],
 );
 
 function SyllabusLink({ course }: { course: Course | undefined }) {
+  if (course && syllabusNotUploaded(course)) return null;
   const href = safeExternalUrl(course?.links.syllabus, NCCU_HOSTS);
   if (!href) return null;
   return (
@@ -138,7 +140,7 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
             </p>
           </div>
         )}
-        {found && !found.length && <p>課綱裡找不到相關內容，換個說法試試。</p>}
+        {found && !found.length && <p>課綱裡找不到相關內容，換個說法試試。{courses.some(syllabusNotUploaded) && '有些課還沒上傳課綱，查不到。'}</p>}
         {found && found.length > 0 && (
           <ul aria-label="找到的課綱段落" className="space-y-2">
             {found.map(({ code, title, passages }) => (

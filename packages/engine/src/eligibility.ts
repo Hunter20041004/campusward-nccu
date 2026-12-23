@@ -34,6 +34,8 @@ export interface EligibilityTarget {
   programs?: readonly string[];
   prerequisites?: readonly string[];
   eligibilityRules?: readonly RuleLike[];
+  /** 研究所開的科目代號（開課學制沒有學士班）。 */
+  graduateOnly?: boolean;
 }
 
 export type EligibilityStatus = 'eligible' | 'review' | 'blocked' | 'unavailable';
@@ -88,6 +90,8 @@ export function evaluateEligibility(
     return { status: 'review', reasons: ['碩士班課程，課綱開放大三以上，需確認學分認列'] };
   }
   if (section.level === 'graduate' && profile.level === 'undergrad') reasons.push('僅限碩、博士班');
+  // 選課須知 8-7：學士班一、二年級不得選修研究所開設之科目代號。
+  if (section.graduateOnly && profile.level === 'undergrad' && (year === 1 || year === 2)) reasons.push('大一、大二不能選研究所的課');
   // 學生還沒填年級時不以年級擋下（舊版 undefined < n 為 false，行為一致）。
   if (section.minYear && profile.year !== undefined && year < section.minYear) reasons.push(`限大${section.minYear}以上`);
   if (

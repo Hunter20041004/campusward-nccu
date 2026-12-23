@@ -73,7 +73,13 @@ export interface PlannerApi {
 }
 
 /** 某學期的排課狀態：透過引擎套用變更、存到本機、提供復原。 */
-export function usePlanner({ term, courses, storage }: { term: string; courses: readonly Course[]; storage: StorageLike }): PlannerApi {
+export function usePlanner({ term, courses, storage, readOnly }: {
+  term: string;
+  courses: readonly Course[];
+  storage: StorageLike;
+  /** 看舊學期時的說明；有值就不接受任何改動。 */
+  readOnly?: string;
+}): PlannerApi {
   const initial = useRef<ReturnType<typeof loadStoredData> | null>(null);
   if (!initial.current) initial.current = loadStoredData(storage);
   const [data, setData] = useState<StoredData>(initial.current.data);
@@ -126,29 +132,32 @@ export function usePlanner({ term, courses, storage }: { term: string; courses: 
   const apply = useCallback((changes: Change[], label: string, options?: ApplyOptions): ApplyResult => {
     // 學期尚未載入時不寫入，避免以空學期覆蓋資料。
     if (!term) return { status: 'rejected', errors: ['課程資料還沒載入，沒有存檔。'] };
+    if (readOnly) return { status: 'rejected', errors: [readOnly] };
     const result = applyChanges(latest.current.planner, changes, catalog, options);
     if (result.status !== 'applied') return result;
     if (!savePlanner(result.state)) return { status: 'rejected', errors: ['沒有存檔。'] };
     setUndoEntry({ id: ++undoCount.current, label, planner: result.undo, after: result.state });
     setNewKeys(new Set(result.diff.added));
     return result;
-  }, [catalog, savePlanner, term]);
+  }, [catalog, readOnly, savePlanner, term]);
 
   const applyAi = useCallback((changes: Change[], label: string, context: Omit<AiApplyContext, 'profile'> = {}): AiApplyResult => {
     if (!term) return { status: 'rejected', violations: [{ code: 'unknown-course', message: '課程資料還沒載入，沒有存檔。', courseKeys: [] }] };
+    if (readOnly) return { status: 'rejected', violations: [{ code: 'unknown-course', message: readOnly, courseKeys: [] }] };
     const result = applyAiChangeSet(latest.current.planner, changes, catalog, { ...context, profile: latest.current.data.profile });
     if (result.status !== 'applied') return result;
     if (!savePlanner(result.state)) return { status: 'rejected', violations: [{ code: 'unknown-course', message: '沒有存檔。', courseKeys: [] }] };
     setUndoEntry({ id: ++undoCount.current, label, planner: result.undo, after: result.state, lasting: true });
     setNewKeys(new Set(result.diff.added));
     return result;
-  }, [catalog, savePlanner, term]);
+  }, [catalog, readOnly, savePlanner, term]);
 
   // 只試算、不存檔：自動備案滿了也照樣算（真的套用時才問要不要換掉最舊的），不然預覽會拿不到檢查結果。
   const previewAi = useCallback((changes: Change[], context: Omit<AiApplyContext, 'profile'> = {}): AiApplyResult => {
     if (!term) return { status: 'rejected', violations: [{ code: 'unknown-course', message: '課程資料還沒載入。', courseKeys: [] }] };
+    if (readOnly) return { status: 'rejected', violations: [{ code: 'unknown-course', message: readOnly, courseKeys: [] }] };
     return applyAiChangeSet(latest.current.planner, changes, catalog, { ...context, replaceOldestAutoBackup: true, profile: latest.current.data.profile });
-  }, [catalog, term]);
+  }, [catalog, readOnly, term]);
 
   const clearUndo = useCallback(() => setUndoEntry(null), []);
   const dismissNotice = useCallback(() => setNotice(null), []);
@@ -218,7 +227,7 @@ export function usePlanner({ term, courses, storage }: { term: string; courses: 
     replaceData: (next) => {
       try {
         saveStoredData(storage, data, BACKUP_KEY);
-        savePreImportCopy(storage, data);
+        savePreImportCopy(storage, data, next);
       } catch {
         setNotice('沒有匯入：無法先備份目前的資料（可能是瀏覽器空間不足），目前的資料保持不變。');
         return;

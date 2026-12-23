@@ -108,7 +108,7 @@ test('offers 3 one-click example questions that immediately run local syllabus s
   const generate = vi.fn();
   render(<QaSection source={source} term="1151" courses={courses} client={{ generate }} aiReady={false} />);
   const examples = screen.getByRole('group', { name: '範例問題' });
-  for (const label of ['期末交報告', '智慧人機互動評分', '不用分組']) {
+  for (const label of ['期末交報告', '分組報告', '期中考比重']) {
     expect(within(examples).getByRole('button', { name: label })).toBeInTheDocument();
   }
   await userEvent.setup().click(within(examples).getByRole('button', { name: '期末交報告' }));
@@ -139,6 +139,6 @@ test('shows each hit as its own card with the course title, the code in a separa
 
 test('keeps every example question and the removal link at least 44px tall', () => {
   render(<QaSection source={source} term="1151" courses={courses} client={{ generate: vi.fn() }} aiReady={false} />);
-  for (const name of ['期末交報告', '智慧人機互動評分', '不用分組']) expect(screen.getByRole('button', { name }).className).toContain('min-h-11');
+  for (const name of ['期末交報告', '分組報告', '期中考比重']) expect(screen.getByRole('button', { name }).className).toContain('min-h-11');
   expect(screen.getByRole('link', { name: /申請移除課綱內容/ }).className).toContain('min-h-11');
 });

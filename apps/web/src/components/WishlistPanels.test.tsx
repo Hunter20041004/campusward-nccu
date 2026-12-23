@@ -144,6 +144,7 @@ test('CourseCardPanel shows sibling diff table, grading quotes, and safe externa
         groupWork: 'none',
         attendanceTracked: false,
         gradingItems: [{ label: '期中期末報告', weight: '100%', quote: '期中報告 50%、期末報告 50%' }],
+        gradingTotalOk: true,
         chips: [{ label: '沒有考試', kind: 'good' }],
         summaryText: '課綱以兩份書面報告為主，沒有考試。',
       }}
@@ -194,4 +195,29 @@ test('SlotPanel renders back button fallback instead of blank panel when selecte
   expect(screen.getByText(/這個時段目前已經沒有待登記的課/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '現在該做' }));
   expect(onBack).toHaveBeenCalled();
+});
+
+test('OrderPanel lists rollover courses as "check first", not as "no need to register", and links to a live school page', () => {
+  const rollover = makeCourse({
+    code: '306100001',
+    title: '會計學（二）',
+    meetings: [{ day: 2, start: 550, end: 660, label: '二23' }],
+    official: { ...makeCourse({ code: 'x', title: 'x' }).official, generalEducation: '', requirementKind: '必修', enrollmentType: '上下轉檔', targetGroup: '資管一乙' },
+  });
+  render(
+    <OrderPanel
+      entries={[entryOf(rollover)]}
+      profile={{ className: '資管一乙', level: 'undergrad', year: 1 }}
+      rules={RULES}
+      termLabel="測試學期"
+      onBack={vi.fn()}
+      onMove={vi.fn()}
+      onRelayer={vi.fn()}
+      onOpenCourse={vi.fn()}
+    />,
+  );
+  expect(screen.getByText('登記那天先看選課清單，沒有才登記：').parentElement).toHaveTextContent('會計學（二）');
+  expect(screen.queryByText(/不用登記（固定保留）/)).toBeNull();
+  // 舊網址 /zh/course/course-selection 是 404。
+  expect(decodeURI(screen.getByRole('link', { name: '看學校的分發規則' }).getAttribute('href')!)).toBe('https://aca.nccu.edu.tw/zh/服務項目/選課/本校選課-整合');
 });

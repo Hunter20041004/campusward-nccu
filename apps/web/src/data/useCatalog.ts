@@ -10,6 +10,8 @@ export type CatalogState =
   | {
     status: 'ready';
     terms: TermInfo[];
+    /** 最新的學期；現在看的不是它就只能看、不能改。 */
+    latest: string;
     term: string;
     label: string;
     courses: Course[];
@@ -17,21 +19,23 @@ export type CatalogState =
     insights: TermInsightsArtifact | null;
   };
 
-export function useCatalog(source: CatalogSource): CatalogState {
+/** wanted：想看的學期；沒給或資料裡沒有就用最新的。 */
+export function useCatalog(source: CatalogSource, wanted: string | null = null): CatalogState {
   const [state, setState] = useState<CatalogState>({ status: 'loading' });
   useEffect(() => {
     let active = true;
     (async () => {
       const terms = await source.listTerms();
-      const term = defaultTerm(terms);
+      const latest = defaultTerm(terms);
+      const term = wanted && terms.some((item) => item.term === wanted) ? wanted : latest;
       const parsed = term ? parseTerm(term) : null;
-      if (!term || !parsed) throw new Error('no term');
+      if (!latest || !term || !parsed) throw new Error('no term');
       const [courses, calendars] = await Promise.all([
         source.loadCourses(term),
         source.loadCalendars ? source.loadCalendars().catch(() => []) : Promise.resolve([]),
       ]);
       if (!active) return;
-      setState({ status: 'ready', terms, term, label: termLabel(parsed), courses, calendars, insights: null });
+      setState({ status: 'ready', terms, latest, term, label: termLabel(parsed), courses, calendars, insights: null });
       // 課綱評分與預先整理洞察延遲載入，不阻塞首屏課表呈現。
       if (source.loadInsights) {
         const insights = await source.loadInsights(term).catch(() => null);
@@ -45,6 +49,6 @@ export function useCatalog(source: CatalogSource): CatalogState {
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, wanted]);
   return state;
 }

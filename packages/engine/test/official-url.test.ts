@@ -56,6 +56,11 @@ test('marks a successful lookup without a URL as not uploaded', () => {
     .toEqual({ status: 'not_uploaded', url: '', checkedAt: '2026-07-17T18:00:00.000Z' });
 });
 
+test('the shared blank page the school gives before upload is not a syllabus', () => {
+  expect(officialSyllabusState({ sourceUrl: 'https://newdoc.nccu.edu.tw/teaschm/emptyforqry.htm', lookupStatus: 'success', checkedAt: '2026-12-23T00:00:00.000Z' }))
+    .toEqual({ status: 'not_uploaded', url: '', checkedAt: '2026-12-23T00:00:00.000Z' });
+});
+
 test('keeps a failed official lookup unverified', () => {
   expect(officialSyllabusState({ sourceUrl: '', lookupStatus: 'error', checkedAt: null }))
     .toEqual({ status: 'unverified', url: '', checkedAt: null });

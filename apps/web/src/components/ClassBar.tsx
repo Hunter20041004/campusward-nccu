@@ -6,8 +6,10 @@ import {
   classYear,
   formatClassName,
   parseClassName,
+  resolveClassName,
   toScheduleCourse,
   type ClassName,
+  type ClassOption,
   type Course,
   type CourseGroup,
   type IdentityProfile,
@@ -104,16 +106,24 @@ function ClassBarContent({ courses, profile, onProfile, entries, preferences, su
   useEffect(() => setDraft(profile.className ?? ''), [profile.className]);
   const className = useMemo(() => (profile.className ? parseClassName(profile.className) : null), [profile.className]);
 
-  // 框裡的文字對得到選單上的哪個系級（對不到是 null）。
+  const optionValues = useMemo(() => options.map(({ value }) => value), [options]);
+
+  // 框裡的文字對得到選單上的哪個系級（對不到是 null）。這學期不分班的（會計一甲→會計一）也算對到，留著學生打的班別。
   const resolve = (value: string) => {
     const parsed = parseClassName(value);
     const name = parsed ? formatClassName(parsed) : '';
-    return parsed && options.some((option) => option.value === name) ? { parsed, name } : null;
+    return parsed && resolveClassName(name, optionValues) ? { parsed, name } : null;
   };
   // 系級框和下面的必修清單講的要是同一個系級：框裡的字還沒對到已存的系級時，先不列必修、不能一鍵排入。
-  const settled = !draft.trim() || resolve(draft)?.name === profile.className;
+  const typed = draft.trim();
+  const settled = !typed || (resolve(draft) !== null && resolve(draft)?.name === profile.className);
   // 打到一半（「資訊」→「資訊二」）不算錯；選單裡沒有任何系級是這樣開頭的才提醒。
-  const unknown = draft.trim() && !resolve(draft) && !options.some((option) => option.value.startsWith(draft.trim()));
+  const starts = typed && !resolve(draft) ? options.filter((option) => option.value.startsWith(typed)) : [];
+  const unknown = typed && !resolve(draft) && starts.length === 0;
+  // 只打了系名（「資管」）：直接列出這個系的班讓他按，不用自己想完整寫法。
+  const suggestions = homeClasses(starts, profile.level === 'undergrad' && !profile.className ? profile.year : undefined).slice(0, 12);
+  // 按了年級還沒選系：列出那個年級的班，不讓他卡在「設定好了但什麼都沒排」。
+  const yearClasses = !profile.className && !typed && profile.level === 'undergrad' && profile.year ? homeClasses(options, profile.year) : [];
   const [reverted, setReverted] = useState('');
 
   const commit = (value: string) => {
@@ -130,7 +140,8 @@ function ClassBarContent({ courses, profile, onProfile, entries, preferences, su
   };
   // 離開輸入框時還對不到選單：文字改回已存的系級，並說明沒有改。
   const blur = () => {
-    if (settled) return;
+    // 還沒設過系級、下面正列著可以按的班：留著他打的字。
+    if (settled || (suggestions.length > 0 && !profile.className)) return;
     setReverted(draft.trim());
     setDraft(profile.className ?? '');
   };
@@ -142,7 +153,7 @@ function ClassBarContent({ courses, profile, onProfile, entries, preferences, su
 
   const showSuggestion = suggested && parseClassName(suggested.className) && suggested.className !== profile.className;
   const showRequired = Boolean(className && profile.className && settled);
-  const hasExpansion = Boolean(unknown || reverted || showSuggestion || showRequired);
+  const hasExpansion = Boolean(unknown || reverted || showSuggestion || showRequired || suggestions.length || yearClasses.length);
 
   return (
     <section
@@ -179,6 +190,24 @@ function ClassBarContent({ courses, profile, onProfile, entries, preferences, su
         {unknown ? `找不到「${draft.trim()}」這個系級，請從清單選（例：資訊二、會計二甲）。`
           : reverted ? `找不到「${reverted}」這個系級，${profile.className ? `系級維持「${profile.className}」` : '系級還沒設定'}；請從清單選。` : ''}
       </p>
+      {suggestions.length > 0 && (
+        <div role="group" aria-label="選你的班" className="flex flex-wrap gap-1.5">
+          {suggestions.map(({ value }) => (
+            <button key={value} type="button" className="btn btn-sm min-h-11" onMouseDown={(event) => event.preventDefault()} onClick={() => commit(value)}>
+              {value}
+            </button>
+          ))}
+        </div>
+      )}
+      {yearClasses.length > 0 && (
+        <label className="block text-sm font-bold">
+          <span className="mb-1 block">再選你的班，就能把必修排進來</span>
+          <select className="select min-h-11 w-full font-normal" value="" onChange={(event) => commit(event.target.value)}>
+            <option value="">大{YEAR_CHARS[(profile.year ?? 1) - 1]}，哪一系？</option>
+            {yearClasses.map(({ value, label }) => <option key={value} value={value}>{value}（{label}）</option>)}
+          </select>
+        </label>
+      )}
       {showSuggestion && (
         <p className="flex flex-wrap items-center gap-2 text-sm">
           <span>全人系統資料是「{suggested.className}」，要用這個系級嗎？</span>
@@ -202,6 +231,16 @@ function ClassBarContent({ courses, profile, onProfile, entries, preferences, su
       )}
     </section>
   );
+}
+
+/** 給人選的班：指定年級時只留那個年級；同一系同年級有分班時，不列沒寫班別的那個。 */
+function homeClasses(options: readonly ClassOption[], year?: number): ClassOption[] {
+  const split = new Set(options.filter(({ section, label }) => section && label.endsWith('班')).map(({ department, grade }) => `${department}${grade}`));
+  return options.filter(({ value, department, grade, section }) => {
+    const parsed = parseClassName(value);
+    if (!parsed || (year !== undefined && classYear(parsed) !== year)) return false;
+    return Boolean(section) || !split.has(`${department}${grade}`);
+  });
 }
 
 /** 年級：單選（一個 Tab 停留點，左右鍵切換），延畢的學生選大四（學分下限相同）。 */
@@ -261,7 +300,7 @@ function RequiredCourses({ className, name, courses, entries, preferences, onAdd
   const titleOfKey = (key: string) => entries.find(({ course }) => course.key === key)?.course.title
     ?? courses.find((course) => keyOf(course) === key)?.title ?? '課程';
   const chosen = choice.picks.filter(({ groupId }) => !unticked.has(groupId));
-  const heading = `${name} 本學期必修`;
+  const heading = `${name}，我們找到的必修`;
   // 「全部排入」按下後按鈕自己消失：焦點移到「都在課表上」那一行（還有沒排的就移到清單開頭），不掉回整頁開頭。
   const summary = useRef<HTMLParagraphElement>(null);
   const added = useRef(false);
@@ -275,18 +314,18 @@ function RequiredCourses({ className, name, courses, entries, preferences, onAdd
     <section aria-label={heading} className="space-y-1.5 border-t border-base-300 pt-2 text-sm">
       {required.length === 0 ? (
         <p className="text-base-content/80">{maybe.length + noted.length > 0
-          ? `官方沒有標明哪些是${name}的必修；下面 ${maybe.length + noted.length} 門看看哪些是你要修的（以系上公告為準）。`
-          : `這學期查不到${name}的必修，請看系上公告。`}</p>
+          ? `學校沒標明哪些是${name}的必修；下面 ${maybe.length + noted.length} 門看看哪些是你要修的，再對一次系上的必修科目表。`
+          : `查不到${name}的必修，請看系上的必修科目表。`}</p>
       ) : pending.length === 0 ? (
         <p ref={summary} tabIndex={-1} className="flex items-center gap-1.5">
           <BookCheck className="size-4 text-mist-ink" aria-hidden="true" />
-          <span><strong>{name}</strong> 本學期必修 {required.length} 門都在課表上{more && `，另有 ${more}`}<span className="text-xs text-base-content/75">（以系上公告為準）</span></span>
+          <span><strong>{name}</strong> 我們找到的必修 {required.length} 門都在課表上{more && `，另有 ${more}`}。<span className="text-xs text-base-content/75">再對一次系上的必修科目表。</span></span>
         </p>
       ) : (
         <>
           <p ref={summary} tabIndex={-1}>
-            <strong>{name}</strong> 本學期必修 {required.length} 門{more && `，另有 ${more}`}
-            <span className="text-xs text-base-content/75">（以系上公告為準）</span>
+            <strong>{name}</strong> 我們找到的必修 {required.length} 門{more && `，另有 ${more}`}。
+            <span className="text-xs text-base-content/75">再對一次系上的必修科目表。</span>
           </p>
           <ul className="space-y-0.5">
             {required.map((group) => {

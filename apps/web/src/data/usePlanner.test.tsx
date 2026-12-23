@@ -134,16 +134,19 @@ describe('honest saving', () => {
 
 // 獨立審查修正（2026-11-01，G2）
 describe('restoring an import', () => {
-  test('returns to the data from before the first of several imports', () => {
+  // 2026-12-23：還原是「回到最近一次匯入前」，兩次匯入中間自己加的課才不會不見。
+  test('returns to the data from just before the latest of several imports', () => {
     const storage = memory();
     const { result } = setup(storage);
     act(() => { result.current.apply([{ type: 'addToSchedule', key: '1151:900001001' }], '加入'); });
     expect(result.current.canRestoreImport).toBe(false);
     act(() => { result.current.replaceData({ profile: { year: 2 }, customConditions: [], terms: {} }); });
+    act(() => { result.current.apply([{ type: 'addToSchedule', key: '1151:900003001' }], '匯入後自己加'); });
     act(() => { result.current.replaceData({ profile: { year: 3 }, customConditions: [], terms: {} }); });
     expect(result.current.canRestoreImport).toBe(true);
     act(() => { result.current.restoreBeforeImport(); });
-    expect(result.current.entries.map(({ course }) => course.code)).toEqual(['900001001']);
+    expect(result.current.entries.map(({ course }) => course.code)).toEqual(['900003001']);
+    expect(result.current.data.profile).toEqual({ year: 2 });
     expect(result.current.canRestoreImport).toBe(false);
   });
 

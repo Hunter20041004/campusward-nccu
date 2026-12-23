@@ -10,6 +10,7 @@ import { DEFAULT_INTERNSHIP_SETTINGS, validateInternshipSettings, type Internshi
 import { createPlannerState, type Plan, type PlannerState } from './plans.ts';
 import { parseUntrustedJson } from './safeJson.ts';
 import type { PlanItem, ScheduleCourse } from './schedule/selection.ts';
+import { formatTerm, parseTerm } from './term.ts';
 
 export const STORAGE_KEY = 'campusward:v1';
 export const STORAGE_V2_KEY = 'campusward:v2';
@@ -18,7 +19,7 @@ export const BACKUP_V2_KEY = 'campusward:v2:backup';
 /** 主資料讀不了時，原字串先存到這裡（只存第一次），之後的存檔不會蓋掉它。 */
 export const CORRUPT_KEY = 'campusward:v1:corrupt';
 export const CORRUPT_V2_KEY = 'campusward:v2:corrupt';
-/** 第一次匯入前的資料；連續匯入不覆蓋，還原後清空（以空字串表示沒有）。 */
+/** 最近一次匯入前的資料；還原後清空（以空字串表示沒有）。 */
 export const PRE_IMPORT_KEY = 'campusward:v1:before-import';
 export const PRE_IMPORT_V2_KEY = 'campusward:v2:before-import';
 const FORMAT = 'campusward';
@@ -59,6 +60,14 @@ const ERROR_MESSAGES: Record<StorageErrorCode, string> = {
 
 export function createEmptyData(): StoredData {
   return { profile: {}, customConditions: [], terms: {} };
+}
+
+/** 有排過課的學期（自己的方案裡至少一門課；只在候選清單或自動備案裡的不算），新的在前。換學期後用來說「之前排的還在」。 */
+export function plannedTerms(state: StoredData): string[] {
+  return Object.entries(state.terms)
+    .filter(([, { planner }]) => planner.plans.some(({ auto, items }) => !auto && items.length > 0))
+    .map(([term]) => term)
+    .sort((first, second) => second.localeCompare(first));
 }
 
 /** 純 TypeScript 雙 32-bit FNV-1a 指紋，不依賴 node:crypto，用來偵測 v1 是否被舊版修改。 */
@@ -451,9 +460,14 @@ export function readPreImportCopy(storage: StorageLike): StoredData | null {
   return null;
 }
 
-/** 已有一份匯入前資料時不覆蓋，確保連續匯入也能回到最初的狀態。 */
-export function savePreImportCopy(storage: StorageLike, data: StoredData): void {
-  if (readPreImportCopy(storage)) return;
+const sameData = (first: StoredData, second: StoredData) => JSON.stringify(pickData(first)) === JSON.stringify(pickData(second));
+
+/**
+ * 留一份匯入前的資料（data＝目前的資料），還原時回到最近一次匯入前，兩次匯入中間加的課才不會不見。
+ * next＝要匯入的資料：和目前一模一樣時（同一個檔案連按兩次）這次匯入不會改變什麼，保留先前那份，不然最初的資料就還原不回來了。
+ */
+export function savePreImportCopy(storage: StorageLike, data: StoredData, next?: StoredData): void {
+  if (next && sameData(data, next) && readPreImportCopy(storage)) return;
   saveStoredData(storage, data, PRE_IMPORT_KEY);
 }
 
@@ -504,6 +518,21 @@ export interface ImportSummary {
   manualCourses: number;
   skippedCourses: number;
   replacesSettings: boolean;
+  /** 舊站存檔才有：這份資料歸到哪個學期、怎麼判斷的。source 是 assumed 時只是先放在 legacyTerm，畫面要說明並讓學生改。 */
+  legacyTerm?: LegacyTerm;
+}
+
+export interface LegacyTerm {
+  term: string;
+  /** file＝存檔裡寫了學期；courses＝課號和課名對得上那個學期的課；assumed＝看不出來，用呼叫端給的學期。 */
+  source: 'file' | 'courses' | 'assumed';
+}
+
+export interface ImportOptions {
+  /** 舊站存檔看不出學期時歸到這個學期。 */
+  legacyTerm?: string;
+  /** 各學期的官方課程（學期代碼 → 課程），用來比對舊站存檔是哪個學期的；有幾個學期就給幾個。學生自己選了學期時不要給。 */
+  termCourses?: Readonly<Record<string, readonly { code: string; title: string }[]>>;
 }
 
 export type ImportPreview =
@@ -524,7 +553,7 @@ function summarize(data: StoredData, skippedCourses: number, replacesSettings: b
   };
 }
 
-export function previewImport(raw: string, _current: StoredData, { legacyTerm }: { legacyTerm?: string } = {}): ImportPreview {
+export function previewImport(raw: string, _current: StoredData, { legacyTerm, termCourses }: ImportOptions = {}): ImportPreview {
   const json = parseJson(raw);
   if (!json.ok) return invalid(json.code);
   const document = json.value as { format?: unknown; version?: unknown; state?: unknown } | null;
@@ -540,8 +569,12 @@ export function previewImport(raw: string, _current: StoredData, { legacyTerm }:
   const isLegacyStorage = document.format === undefined && [3, 4, 5, 6].includes(document.version as number) && Boolean(document.state);
   if (!isLegacyTransfer && !isLegacyStorage) return invalid('INVALID_FORMAT');
   if (isLegacyTransfer && document.version !== 1) return invalid('UNSUPPORTED_VERSION');
+  if (invalidLegacyState(document.state)) return invalid('INVALID_STATE');
+  const state = document.state as Record<string, unknown>;
+  const found = legacyTermInFile(document, state) ?? legacyTermByCourses(state, termCourses ?? {});
+  if (found) return convertLegacy(state, found);
   if (!legacyTerm || !/^\d{4}$/.test(legacyTerm)) return invalid('LEGACY_TERM_REQUIRED');
-  return convertLegacy(document.state, legacyTerm);
+  return convertLegacy(state, { term: legacyTerm, source: 'assumed' });
 }
 
 /** 匯入前把目前資料備份到 BACKUP_KEY；回傳目前資料，存回去即可復原。 */
@@ -581,10 +614,52 @@ function invalidLegacyState(state: unknown): boolean {
   return false;
 }
 
+function legacyCode(id: string, sectionCode: unknown): string | undefined {
+  return typeof sectionCode === 'string' && /^[0-9A-Z]{9}$/.test(sectionCode) ? sectionCode : /^ai-([0-9A-Z]{9})$/.exec(id)?.[1];
+}
+
 function legacyKey(id: string, sectionCode: unknown, term: string): string | null {
   if (/^manual-\d{1,6}$/.test(id)) return id;
-  const code = typeof sectionCode === 'string' && /^[0-9A-Z]{9}$/.test(sectionCode) ? sectionCode : /^ai-([0-9A-Z]{9})$/.exec(id)?.[1];
+  const code = legacyCode(id, sectionCode);
   return code ? `${term}:${code}` : null;
+}
+
+const legacyCourses = (state: Record<string, unknown>) => (state.addedCourses as Record<string, unknown>[] | undefined) ?? [];
+
+/** 存檔裡直接寫的學期：學期欄位，或課程附的官方課綱網址（…/teaschm/<學期>/…）。寫了不只一個學期就當作看不出來。 */
+function legacyTermInFile(document: object, state: Record<string, unknown>): LegacyTerm | null {
+  const courses = legacyCourses(state);
+  const written = [document as Record<string, unknown>, state, ...courses]
+    .flatMap((source) => [source.term, source.semester, source.termCode])
+    .filter((value) => typeof value === 'string' || typeof value === 'number')
+    .map(String);
+  const linked = [...JSON.stringify(courses).matchAll(/\/teaschm\/(\d{4})\//g)].map(([, term = '']) => term);
+  const terms = new Set([...written, ...linked].flatMap((value) => {
+    const term = parseTerm(value);
+    return term ? [formatTerm(term)] : [];
+  }));
+  return terms.size === 1 ? { term: [...terms][0]!, source: 'file' } : null;
+}
+
+/** 用課號（有課名就連課名）比對各學期的課：超過一半對得上、而且比其他學期都多才算數；少數巧合或兩學期都有的課不算。 */
+function legacyTermByCourses(state: Record<string, unknown>, termCourses: NonNullable<ImportOptions['termCourses']>): LegacyTerm | null {
+  const plain = (title: string) => title.normalize('NFKC').replace(/\s+/g, '');
+  const wanted = new Map<string, string | null>();
+  ((state.selectedIds as string[] | undefined) ?? []).forEach((id) => {
+    const code = legacyCode(id, undefined);
+    if (code) wanted.set(code, null);
+  });
+  legacyCourses(state).forEach((course) => {
+    const code = legacyCode(String(course.id), course.sectionCode);
+    if (code) wanted.set(code, plain(String(course.title)));
+  });
+  const scores = Object.entries(termCourses).map(([term, courses]) => ({
+    term,
+    hits: courses.filter(({ code, title }) => wanted.has(code) && (wanted.get(code) ?? plain(title)) === plain(title)).length,
+  })).sort((first, second) => second.hits - first.hits);
+  const [best, next] = scores;
+  if (!best || !parseTerm(best.term) || best.hits * 2 <= wanted.size || best.hits === next?.hits) return null;
+  return { term: best.term, source: 'courses' };
 }
 
 function legacyManualCourse(course: Record<string, unknown>, key: string): ScheduleCourse | null {
@@ -632,14 +707,14 @@ function legacyProfile(profile: unknown): IdentityProfile {
   return conditionIds.length ? { ...result, conditionIds } : result;
 }
 
-function convertLegacy(state: unknown, term: string): ImportPreview {
-  if (invalidLegacyState(state)) return invalid('INVALID_STATE');
-  const legacy = state as Record<string, unknown>;
+/** state 要先通過 invalidLegacyState。 */
+function convertLegacy(legacy: Record<string, unknown>, legacyTerm: LegacyTerm): ImportPreview {
+  const { term } = legacyTerm;
   let skipped = 0;
   const idToKey = new Map<string, string>();
   const manualCourses: ScheduleCourse[] = [];
   const candidates: string[] = [];
-  ((legacy.addedCourses as Record<string, unknown>[] | undefined) ?? []).forEach((course) => {
+  legacyCourses(legacy).forEach((course) => {
     const id = String(course.id);
     const key = legacyKey(id, course.sectionCode, term);
     if (!key || idToKey.has(id)) {
@@ -693,6 +768,6 @@ function convertLegacy(state: unknown, term: string): ImportPreview {
   return {
     valid: true,
     data: validated.value,
-    summary: summarize(validated.value, skipped, Boolean(legacy.profile || legacy.internshipSettings)),
+    summary: { ...summarize(validated.value, skipped, Boolean(legacy.profile || legacy.internshipSettings)), legacyTerm },
   };
 }

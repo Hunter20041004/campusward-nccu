@@ -13,6 +13,9 @@ export interface HeaderProps {
   showGraduation?: boolean;
   onGuide: () => void;
   onSelectMore?: (action: MoreAction) => void;
+  /** 有排過課的其他學期（或正在看舊學期時的最新學期）。 */
+  otherTerms?: readonly { term: string; label: string; hint: string }[];
+  onSelectTerm?: (term: string) => void;
 }
 
 export function Header({
@@ -23,6 +26,8 @@ export function Header({
   showGraduation = true,
   onGuide,
   onSelectMore,
+  otherTerms = [],
+  onSelectTerm,
 }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -135,6 +140,12 @@ export function Header({
               <button type="button" role="menuitem" className={itemCls} onClick={() => choose('export')}>
                 <span>匯出與資料</span>
               </button>
+              {otherTerms.map(({ term, label, hint }) => (
+                <button key={term} type="button" role="menuitem" className={itemCls} onClick={() => { setMenuOpen(false); onSelectTerm?.(term); }}>
+                  <span>看 {label} 的課表</span>
+                  <span className="text-xs font-normal text-base-content/75">{hint}</span>
+                </button>
+              ))}
               <hr className="my-1 border-base-300" />
               <button type="button" role="menuitem" className={itemCls} onClick={() => choose('cond')}>
                 <span>我的條件</span>

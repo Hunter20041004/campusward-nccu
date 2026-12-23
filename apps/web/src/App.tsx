@@ -1,14 +1,17 @@
 import {
   activeSeasonPhase,
+  addCourse,
   addToWishlistLayered,
   buildSlotGroups,
   candidateScheduleSummary,
+  chooseSections,
   classOptions,
+  classRequiredCourses,
   clearStudentRecord,
   creditLimits,
   differsFromLayeredOrder,
+  entriesOverlap,
   entryAutoEnrollInfo,
-  findClashes,
   findWishlistConflicts,
   gapGeneralEducation,
   layerWishlistOrder,
@@ -18,15 +21,18 @@ import {
   offeredClassName,
   parseClassName,
   parseEnrollmentRules,
+  parseTerm,
   passedAs as passedCourseTitle,
   periodsForRange,
   pickSeasonCalendar,
+  plannedTerms,
   promoteInSlot,
   RECORD_KEY,
   saveStudentRecord,
   simulateWishlist,
   STORAGE_KEY,
   STORAGE_V2_KEY,
+  termLabel as formatTermLabel,
   toScheduleCourse,
   type ApplyOptions,
   type Change,
@@ -35,6 +41,7 @@ import {
   type IdentityProfile,
   type PlanItemResult,
   type ScheduleCourse,
+  type ScheduleEntry,
   type SeasonPhaseId,
   type Stage1Result,
   type StorageLike,
@@ -99,6 +106,12 @@ type PanelId =
 const NO_COURSES: readonly Course[] = [];
 const RULES = parseEnrollmentRules(enrollmentRules);
 
+/** 「YYYS」→ 給學生看的「YYY-S」。 */
+const termText = (term: string) => {
+  const parsed = parseTerm(term);
+  return parsed ? formatTermLabel(parsed) : term;
+};
+
 function localIsoDate(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -127,13 +140,24 @@ export function App({
   buddyHub?: BuddyHub;
   now?: () => Date;
 }) {
-  const data = useCatalog(catalog);
+  // 想看的學期：null 是最新的那一個。舊學期只能看，不能改也不能拿來登記。
+  const [wantedTerm, setWantedTerm] = useState<string | null>(null);
+  const [termNoticeGone, setTermNoticeGone] = useState(false);
+  const data = useCatalog(catalog, wantedTerm);
   const storageRef = useRef<StorageLike | null>(storage ?? null);
   if (!storageRef.current) storageRef.current = browserStorage();
   const ready = data.status === 'ready';
   const courses = ready ? data.courses : NO_COURSES;
   const classList = useMemo(() => classOptions(courses), [courses]);
-  const planner = usePlanner({ term: ready ? data.term : '', courses, storage: storageRef.current });
+  const oldTerm = ready && data.term !== data.latest ? data.label : undefined;
+  /** 其他學期的課：只在打開「匯出與資料」時載入，用來判斷舊存檔是哪個學期的。 */
+  const [otherTermCourses, setOtherTermCourses] = useState<Record<string, Course[]>>({});
+  const planner = usePlanner({
+    term: ready ? data.term : '',
+    courses,
+    storage: storageRef.current,
+    ...(oldTerm ? { readOnly: `這是 ${oldTerm} 的課表，只能看，不能改。` } : {}),
+  });
   const [buddyHub] = useState(() => givenHub ?? createBuddyHub({ storage: storageRef.current! }));
   const [buddyQuiet, setBuddyQuiet] = useState(() => buddyHub.quiet);
   useEffect(() => {
@@ -299,19 +323,21 @@ export function App({
   const gapCategories = useMemo(() => (record ? gapGeneralEducation(record.audit.gaps, categories) : []), [categories, record]);
   const passedAs = useMemo(() => (record ? (course: Course) => passedCourseTitle(record, toScheduleCourse(course)) : undefined), [record]);
 
-  // 搜課只把「跟不用登記／固定保留課衝堂」標為衝堂，同階段可當備案的課直接列出方便加進志願表！
-  const fixedEntries = wishlistAnalysis.fixedEntries;
+  // 「不衝堂」就是跟志願表裡每一門都不撞（含實習時段）。要排備案的人，展開「另有 N 門會衝堂」或在課表點那一格。
   const clashesOfCourse = useMemo(() => {
     const cache = new Map<string, string[]>();
     return (course: ScheduleCourse) => {
       let titles = cache.get(course.key);
       if (!titles) {
-        titles = findClashes(fixedEntries, course).map((clash) => planner.catalog.get(clash)?.title ?? '課程');
+        const added: ScheduleEntry = { course, item: addCourse([], course)[0]! };
+        titles = planner.entries
+          .filter((entry) => entry.course.key !== course.key && entriesOverlap(entry, added))
+          .map((entry) => entry.course.title);
         cache.set(course.key, titles);
       }
       return titles;
     };
-  }, [fixedEntries, planner.catalog]);
+  }, [planner.entries]);
   const clashesOf = useMemo(() => (course: Course) => {
     const key = toScheduleCourse(course).key;
     return clashesOfCourse(planner.catalog.get(key) ?? toScheduleCourse(course));
@@ -368,6 +394,16 @@ export function App({
   };
 
   // ── 志願表操作（分層加入、設為第一、調整順序、預設重排、標記結果） ──
+  /** 加課時當場說跟哪一門撞：不用登記的課撞到就選不上，志願表裡的課撞到只會上其中一門。 */
+  const clashNote = (sc: ScheduleCourse): string => {
+    const added: ScheduleEntry = { course: sc, item: addCourse([], sc)[0]! };
+    const hits = planner.entries.filter((entry) => entry.course.key !== sc.key && entriesOverlap(entry, added));
+    if (!hits.length) return '';
+    const fixed = hits.find((entry) => entryAutoEnrollInfo(entry, planner.profile).isFixed);
+    if (fixed) return `，但跟「${fixed.course.title}」撞時間，會選不上`;
+    return `，跟「${hits[0]!.course.title}」${hits.length > 1 ? `等 ${hits.length} 門` : ''}同時段，只會上其中一門`;
+  };
+
   const addCourseLayered = (course: Course) => {
     const sc = planner.catalog.get(keyOf(course)) ?? toScheduleCourse(course);
     if (scheduledKeys.has(sc.key)) return;
@@ -376,7 +412,7 @@ export function App({
     courseChange(
       'add',
       [{ type: 'addToSchedule', key: sc.key }, { type: 'reorderItems', keys }],
-      `已把「${course.title}」加進志願表`,
+      `已把「${course.title}」加進志願表${clashNote(sc)}`,
     );
   };
 
@@ -384,6 +420,15 @@ export function App({
     if (!keys.length) return;
     const changes: Change[] = keys.map((key) => ({ type: 'addToSchedule', key }));
     courseChange('add', changes, label, { autoBackup: false });
+  };
+
+  /** 一次把本班必修放進來（和系級列的「全部排入」同一套挑班規則）。 */
+  const addRequired = () => {
+    if (!identityClass || !planner.profile.className) return;
+    const pending = classRequiredCourses(courses, identityClass).required.filter((group) => !group.courses.some((course) => scheduledKeys.has(keyOf(course))));
+    const { picks } = chooseSections(pending.map(({ id, courses: sections }) => ({ id, options: sections.map(toScheduleCourse) })), planner.entries, planner.planner.preferences);
+    if (picks.length) addMultipleCourses(picks.map(({ key }) => key), `已排入${planner.profile.className}必修 ${picks.length} 門`);
+    else notifyTransient('找不到可以直接放的必修，請用「找課」自己加。');
   };
 
   const removeFromWishlist = (key: string) => {
@@ -440,7 +485,9 @@ export function App({
     const locked = ownPlans.find(({ items }) => items.some((item) => item.key === key && item.locked));
     const label = locked
       ? `「${title}」在「${locked.name}」已鎖定，先解鎖才能移出候選`
-      : `已移出候選「${title}」`;
+      : ownPlans.some(({ items }) => items.some((item) => item.key === key))
+        ? `已把「${title}」從候選和志願表移除`
+        : `已移出候選「${title}」`;
     courseChange('candidate', [{ type: 'removeCandidate', key }], label);
   };
 
@@ -550,9 +597,9 @@ export function App({
   const copyRegistrationList = async (_stage: 1 | 2, text: string, count: number) => {
     try {
       await navigator.clipboard.writeText(text);
-      notifyTransient(`已複製 ${count} 個代碼和志願序，請在電腦版學校選課系統貼上。`);
+      notifyTransient(`已複製 ${count} 個課號。貼到學校的「批量登記」，會蓋掉那邊原本的清單。`);
     } catch {
-      notifyTransient('瀏覽器不允許自動複製，請手動選取代碼。');
+      notifyTransient('瀏覽器不允許自動複製，請手動選取課號。');
     }
   };
 
@@ -569,7 +616,7 @@ export function App({
       await navigator.clipboard.writeText(text);
       notifyTransient('已複製純文字清單，可以直接貼到電腦版 LINE 或信箱傳給自己。');
     } catch {
-      notifyTransient('這個瀏覽器無法直接分享或複製，請手動複製代碼。');
+      notifyTransient('這個瀏覽器無法直接分享或複製，請手動複製課號。');
     }
   };
 
@@ -584,6 +631,19 @@ export function App({
       if (cell) buddyHub.glanceAt?.(cell.getBoundingClientRect(), 1600);
     }, 60);
   };
+
+  const exportOpen = panel === 'more:export';
+  useEffect(() => {
+    if (!exportOpen || data.status !== 'ready') return undefined;
+    let active = true;
+    for (const { term } of data.terms) {
+      if (term === data.term) continue;
+      void catalog.loadCourses(term).then((list) => {
+        if (active) setOtherTermCourses((prev) => (prev[term] ? prev : { ...prev, [term]: list }));
+      }, () => { /* 載不到就少一個學期可比，匯入時會請學生自己選。 */ });
+    }
+    return () => { active = false; };
+  }, [exportOpen, catalog, data]);
 
   // ── 舊工具輔助資料（候選、條件、畢業、匯出） ──
   const catalogList = useMemo(() => [...planner.catalog.values()], [planner.catalog]);
@@ -639,8 +699,29 @@ export function App({
   const selectedManualCourse = !selectedCourse && selectedCourseKey ? planner.catalog.get(selectedCourseKey) : undefined;
   const creditsLabel = phase === 'res' || phase === 'add' ? '已選上＋不用登記' : '如果每門都有位子';
   // 還沒設系級／學制，或剛選好大學部系級但還沒排進任何必修課時，把系級起點卡留在「現在該做」讓學生按「全部排入」。
-  const needsClassStart = (!planner.profile.className && !planner.profile.level)
+  // 只按了年級、還沒選系的也留著，不然框會整個消失、什麼都沒排。
+  const needsClassStart = (!planner.profile.className && planner.profile.level !== 'graduate')
     || (Boolean(planner.profile.className) && planner.entries.length === 0);
+  // 換學期後，之前排的課在舊學期裡：說一聲還在，並給得回去的路。
+  const otherTerms = useMemo(() => {
+    if (!ready) return [];
+    if (data.term !== data.latest) return [{ term: data.latest, label: termText(data.latest), hint: '要選課的這個學期' }];
+    const planned = new Set(plannedTerms(planner.data));
+    return data.terms
+      .filter(({ term }) => term !== data.latest && planned.has(term))
+      .map(({ term }) => ({ term, label: termText(term), hint: '以前排的，只能看' }));
+  }, [data, planner.data, ready]);
+  const showTermNotice = !termNoticeGone && !oldTerm && otherTerms.length > 0 && planner.entries.length === 0;
+  const switchTerm = (term: string) => {
+    setWantedTerm(ready && term === data.latest ? null : term);
+    setTermNoticeGone(true);
+    setPhaseOverride(null);
+    setSelectedSlotKey(null);
+    setSelectedCourseKey(null);
+    setPreviewCourses([]);
+    setSlot(null);
+    openPanel('now');
+  };
   const previewNote = pickedCalendar?.isUpcomingPreview ? '選課季時程預覽（目前載入現行課程資料）' : undefined;
 
   const backButton = (
@@ -668,20 +749,30 @@ export function App({
           showGraduation={FEATURES.graduation}
           onGuide={() => setGuideOpen(true)}
           onSelectMore={handleMore}
+          otherTerms={otherTerms}
+          onSelectTerm={switchTerm}
         />
 
         <SeasonTimeline
           calendar={activeCalendar}
           activePhase={phase}
           todayLabel={todayLabel}
+          todayIso={todayIso}
           onSelectPhase={handleSelectPhase}
         />
 
-        {(data.status === 'error' || recordNotice || planner.notice) && (
+        {(data.status === 'error' || recordNotice || planner.notice || showTermNotice) && (
           <div className="mx-auto w-full max-w-[1600px] shrink-0 space-y-2 px-3 pt-2 md:px-6">
             {data.status === 'error' && (
               <p role="alert" className="well rounded-2xl px-4 py-2.5 text-sm text-coral-ink">
                 課程資料暫時載入不了，請檢查網路後重新整理。已排的志願表仍保存在這台裝置。
+              </p>
+            )}
+            {showTermNotice && ready && (
+              <p role="status" className="well flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl px-4 py-2 text-sm">
+                <span className="min-w-0 flex-1 basis-60">現在是 {data.label} 的課。你之前排的 {otherTerms[0]!.label} 還留著。</span>
+                <button type="button" className="btn btn-sm min-h-11" onClick={() => switchTerm(otherTerms[0]!.term)}>看 {otherTerms[0]!.label}</button>
+                <button type="button" className="btn btn-sm min-h-11" onClick={() => setTermNoticeGone(true)}>知道了</button>
               </p>
             )}
             {recordNotice && <p role="alert" className="well rounded-2xl px-4 py-2.5 text-sm">{recordNotice}</p>}
@@ -794,6 +885,8 @@ export function App({
                   profile={planner.profile}
                   rules={RULES}
                   termLabel={termLabel}
+                  {...(oldTerm && ready ? { readOnlyTerm: oldTerm, onBackToLatest: () => switchTerm(data.latest) } : {})}
+                  {...(planner.profile.className ? { onAddRequired: addRequired } : {})}
                   differsFromLayered={differsFromLayered}
                   startCard={ready && needsClassStart ? (
                     <ClassBar
@@ -860,6 +953,7 @@ export function App({
               {panel === 'course' && selectedCourse && (
                 <CourseCardPanel
                   course={selectedCourse}
+                  calendar={activeCalendar}
                   allCourses={courses}
                   entries={planner.entries}
                   candidateKeys={candidateKeys}
@@ -1074,6 +1168,10 @@ export function App({
                       data={planner.data}
                       term={data.term}
                       termLabel={data.label}
+                      terms={data.terms.map(({ term }) => term)}
+                      termCourses={{ ...otherTermCourses, [data.term]: courses }}
+                      registration={{ phase, profile: planner.profile, rules: RULES, closed: phase === 'add' && Boolean(activeCalendar?.phases.find(({ id }) => id === 'add')?.closed) }}
+                      {...(oldTerm ? { readOnlyTerm: oldTerm, onBackToLatest: () => switchTerm(data.latest) } : {})}
                       {...(fetchedAt ? { fetchedAt } : {})}
                       onReplace={planner.replaceData}
                       onClear={() => {
@@ -1191,6 +1289,7 @@ export function App({
           view={mobileView}
           onView={(next) => {
             setMobileView(next);
+            window.scrollTo?.({ top: 0 });
             if (next === 'now') setPanel('now');
             else if (next === 'search') setPanel('search');
             else if (next === 'shan') setPanel('shan');

@@ -13,6 +13,7 @@ import {
   createEmptyData,
   exportTransfer,
   loadStoredData,
+  plannedTerms,
   previewImport,
   readExternalChange,
   saveStoredData,
@@ -232,6 +233,109 @@ describe('legacy transfer files', () => {
   });
 });
 
+// 換學期後匯入舊站存檔（2026-12-23）：舊站存檔沒有統一的學期欄位，不能一律當成目前學期。
+describe('which semester a legacy file belongs to', () => {
+  const file = (state: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ format: 'sunbreak-planner', version: 1, state, ...extra });
+  const added = (code: string, title: string, extra: Record<string, unknown> = {}) => ({ id: `ai-${code}`, title, sectionCode: code, source: 'nccu-verified-import', ...extra });
+  const termCourses = {
+    '1151': [{ code: '900055001', title: '人機互動' }, { code: '900056001', title: '統計學（一）' }, { code: '900057001', title: '體育' }],
+    '1152': [{ code: '900057001', title: '體育' }, { code: '900055001', title: '服務設計' }, { code: '900058001', title: '統計學（二）' }],
+  };
+  const read = (raw: string, options: Parameters<typeof previewImport>[2] = { legacyTerm: '1152', termCourses }) => {
+    const result = previewImport(raw, createEmptyData(), options);
+    if (!result.valid) throw new Error(result.error.code);
+    return { terms: Object.keys(result.data.terms), legacyTerm: result.summary.legacyTerm, data: result.data };
+  };
+
+  test('uses the semester whose courses match by code and title', () => {
+    const result = read(file({ selectedIds: ['ai-900055001'], addedCourses: [added('900055001', '人機互動'), added('900056001', '統計學(一)'), added('900057001', '體育')] }));
+    expect(result.terms).toEqual(['1151']);
+    expect(result.legacyTerm).toEqual({ term: '1151', source: 'courses' });
+    expect(result.data.terms['1151']!.planner.plans[0]!.items.map(({ key }) => key)).toEqual(['1151:900055001']);
+  });
+
+  test('uses a semester written in the file before anything else', () => {
+    const courses = [added('900057001', '體育')];
+    expect(read(file({ addedCourses: courses }, { term: '115-1' })).legacyTerm).toEqual({ term: '1151', source: 'file' });
+    expect(read(file({ addedCourses: courses, semester: '1151' })).legacyTerm).toEqual({ term: '1151', source: 'file' });
+    expect(read(file({ addedCourses: [added('900057001', '體育', { term: '115-1' })] })).legacyTerm).toEqual({ term: '1151', source: 'file' });
+    expect(read(file({ addedCourses: [added('900057001', '體育', { syllabusUrl: 'https://newdoc.nccu.edu.tw/teaschm/1151/schmPrv.jsp-yy=115&smt=1&num=900057&gop=00&s=1.html' })] })).legacyTerm)
+      .toEqual({ term: '1151', source: 'file' });
+  });
+
+  test('says it only assumed the semester when the file does not tell', () => {
+    // 兩學期都有的課、只有手動行程、課號兩邊都對不上、兩個學期的課混在一起。
+    expect(read(file({ addedCourses: [added('900057001', '體育')] })).legacyTerm).toEqual({ term: '1152', source: 'assumed' });
+    expect(read(file({ selectedIds: ['manual-1'], addedCourses: [{ id: 'manual-1', title: '社團', source: 'manual' }] })).legacyTerm).toEqual({ term: '1152', source: 'assumed' });
+    expect(read(file({ addedCourses: [added('900099001', '不存在的課')] })).legacyTerm).toEqual({ term: '1152', source: 'assumed' });
+    expect(read(file({ addedCourses: [added('900056001', '統計學（一）', { term: '1151' }), added('900058001', '統計學（二）', { term: '1152' })] })).legacyTerm).toEqual({ term: '1152', source: 'assumed' });
+  });
+
+  test('a few coincidental matches are not enough', () => {
+    const courses = [added('900055001', '人機互動'), added('900091001', '甲'), added('900092001', '乙'), added('900093001', '丙')];
+    expect(read(file({ addedCourses: courses })).legacyTerm).toEqual({ term: '1152', source: 'assumed' });
+  });
+
+  test('the student can name the semester: without course lists the given one is used', () => {
+    const raw = file({ addedCourses: [added('900057001', '體育')] });
+    expect(read(raw, { legacyTerm: '1151' })).toMatchObject({ terms: ['1151'], legacyTerm: { term: '1151', source: 'assumed' } });
+  });
+
+  test('a file that tells its own semester needs no fallback; others still ask', () => {
+    const known = previewImport(file({ addedCourses: [added('900055001', '人機互動')] }), createEmptyData(), { termCourses });
+    expect(known.valid && known.summary.legacyTerm).toEqual({ term: '1151', source: 'courses' });
+    const unknown = previewImport(file({ addedCourses: [added('900057001', '體育')] }), createEmptyData(), { termCourses });
+    expect(unknown.valid ? 'VALID' : unknown.error.code).toBe('LEGACY_TERM_REQUIRED');
+  });
+
+  test('files from this site already carry their semesters', () => {
+    const result = previewImport(exportTransfer(sampleData(), '2026-10-28T00:00:00.000Z'), createEmptyData(), { legacyTerm: '1152', termCourses });
+    expect(result.valid && result.summary.legacyTerm).toBeUndefined();
+    expect(result.valid && Object.keys(result.data.terms)).toEqual(['1151']);
+  });
+});
+
+// 換學期（2026-12-23）：每個學期的課表各存各的。
+describe('each semester keeps its own timetable', () => {
+  const nextTerm = (): StoredData['terms'][string] => {
+    const planner = createPlannerState();
+    planner.candidates = ['1152:900123002'];
+    planner.plans[0]!.items = [{ key: '1152:900123002', attendance: 'sync', status: 'planned', locked: false }];
+    return { planner, manualCourses: [], deletedKeys: [] };
+  };
+
+  test('planning the new semester leaves the old one exactly as it was, through save, load, export and import', () => {
+    const storage = memoryStorage();
+    const data = sampleData();
+    saveStoredData(storage, { ...data, terms: { ...data.terms, '1152': nextTerm() } });
+    const loaded = loadStoredData(storage).data;
+    expect(loaded.terms['1151']).toEqual(sampleData().terms['1151']);
+    expect(loaded.terms['1152']).toEqual(nextTerm());
+    const imported = previewImport(exportTransfer(loaded, '2026-12-23T00:00:00.000Z'), createEmptyData());
+    expect(imported.valid && imported.data).toEqual(loaded);
+  });
+
+  test('plannedTerms lists the semesters with courses on a plan, newest first', () => {
+    const data = sampleData();
+    expect(plannedTerms(createEmptyData())).toEqual([]);
+    expect(plannedTerms(data)).toEqual(['1151']);
+    data.terms['1152'] = nextTerm();
+    data.terms['1142'] = { planner: createPlannerState(), manualCourses: [], deletedKeys: [] };
+    expect(plannedTerms(data)).toEqual(['1152', '1151']);
+  });
+
+  test('plannedTerms ignores automatic backups and courses that are only candidates', () => {
+    const data = createEmptyData();
+    const planner = createPlannerState();
+    planner.candidates = ['1151:900123001'];
+    planner.plans.push({ id: 'plan-2', name: '自動備案 1（改動前）', auto: true, items: [{ key: '1151:900123001', attendance: 'sync', status: 'planned', locked: false }] });
+    data.terms['1151'] = { planner, manualCourses: [], deletedKeys: [] };
+    expect(plannedTerms(data)).toEqual([]);
+    planner.plans.push({ id: 'plan-3', name: '第二份', auto: false, items: [{ key: '1151:900123001', attendance: 'sync', status: 'planned', locked: false }] });
+    expect(plannedTerms(data)).toEqual(['1151']);
+  });
+});
+
 // 移植自舊專案 tests/planner-storage.test.mjs：舊站存在瀏覽器的資料（version 3–6）
 describe('legacy browser storage', () => {
   test('imports a saved version-three to six state', () => {
@@ -303,14 +407,52 @@ describe('write-time validation', () => {
   });
 });
 
-// 獨立審查修正（2026-11-01，G2）：匯入可以還原；連續匯入保留第一次匯入前的資料。
+// 獨立審查修正（2026-11-01，G2）：匯入可以還原。
+// 2026-12-23 改成回到「最近一次」匯入前：原本固定回到第一次匯入前，兩次匯入中間加的課會永久消失（x-corners 第 1 項）。
 describe('restoring data from before an import', () => {
-  test('keeps the data from before the first import across several imports', () => {
+  /** 和畫面的「確認匯入」同一個順序：先留匯入前的資料，再換成匯入的資料。 */
+  const importInto = (storage: StorageLike, next: StoredData) => {
+    savePreImportCopy(storage, loadStoredData(storage).data, next);
+    saveStoredData(storage, next);
+  };
+  const addCourseTo = (data: StoredData, key: string): StoredData => {
+    const next = JSON.parse(JSON.stringify(data)) as StoredData;
+    next.terms['1151']!.planner.plans[0]!.items.push({ key, attendance: 'sync', status: 'planned', locked: false });
+    return next;
+  };
+
+  test('goes back to just before the latest import, so a course added between two imports is not lost', () => {
     const storage = memoryStorage();
-    const original = sampleData();
-    savePreImportCopy(storage, original);
-    savePreImportCopy(storage, { ...createEmptyData(), profile: { year: 2 } });
+    saveStoredData(storage, { ...createEmptyData(), profile: { year: 2 } });
+    importInto(storage, sampleData());
+    const edited = addCourseTo(sampleData(), '1151:000211012');
+    saveStoredData(storage, edited);
+    importInto(storage, sampleData());
+    expect(readPreImportCopy(storage)).toEqual(edited);
+  });
+
+  test('a different file imported right after: still the data on screen just before it', () => {
+    const storage = memoryStorage();
+    saveStoredData(storage, { ...createEmptyData(), profile: { year: 2 } });
+    importInto(storage, sampleData());
+    importInto(storage, { ...createEmptyData(), profile: { year: 4 } });
+    expect(readPreImportCopy(storage)).toEqual(sampleData());
+  });
+
+  test('importing the same file twice changes nothing, so the original data stays restorable', () => {
+    const storage = memoryStorage();
+    const original: StoredData = { ...createEmptyData(), profile: { year: 2 } };
+    saveStoredData(storage, original);
+    importInto(storage, sampleData());
+    importInto(storage, sampleData());
     expect(readPreImportCopy(storage)).toEqual(original);
+  });
+
+  test('without knowing what is being imported it keeps the current data', () => {
+    const storage = memoryStorage();
+    savePreImportCopy(storage, sampleData());
+    savePreImportCopy(storage, createEmptyData());
+    expect(readPreImportCopy(storage)).toEqual(createEmptyData());
   });
 
   test('forgets the copy once restored so the next import keeps a fresh one', () => {

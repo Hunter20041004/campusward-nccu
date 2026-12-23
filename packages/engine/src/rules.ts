@@ -126,13 +126,18 @@ const CATEGORY_LABELS: Record<Exclude<Category, 'professional'>, string> = {
 
 const MAJOR_LABELS = { none: '無加修學系', minor: '輔系', double: '雙主修' } as const;
 
-/** 依身分的學分上下限；大學部且填了年級才有（研究所與未設定年級不檢查）。 */
+/** 依身分的學分上下限；大學部且填了年級才有（研究所與未設定年級不檢查）。大五以上是延畢生，只要求至少一門課。 */
 export function creditLimits(profile: IdentityProfile, rules: EnrollmentRules): { minimum: number; maximum: number } | null {
   if (profile.level === 'graduate' || !profile.year) return null;
   return {
-    minimum: profile.year >= 4 ? rules.credits.minimum.year4plus : rules.credits.minimum.year1to3,
+    minimum: profile.year > 4 ? 1 : profile.year === 4 ? rules.credits.minimum.year4plus : rules.credits.minimum.year1to3,
     maximum: rules.credits.maximum[profile.additionalMajor ?? 'none'],
   };
+}
+
+/** 學分下限提醒要補的一句：年級只能選到大四，延畢生會選大四，但下限是至少一門課（學則第 34 條、教務處 Q&A）。 */
+export function creditMinimumNote(profile: IdentityProfile): string | null {
+  return profile.level !== 'graduate' && (profile.year ?? 0) >= 4 ? '延畢生至少一門課就好。' : null;
 }
 
 export function checkEnrollmentRules(
@@ -154,7 +159,7 @@ export function checkEnrollmentRules(
     const { minimum, maximum } = limits;
     const major = profile.additionalMajor ?? 'none';
     if (total < minimum) {
-      remind('credit-minimum', 'warn', `目前 ${total} 學分，低於大${'一二三四五六七'[profile.year - 1] ?? profile.year}學分下限 ${minimum} 學分；如確定要少修，請於規定期限上網申請「超減修習學分數」。`);
+      remind('credit-minimum', 'warn', `目前 ${total} 學分，低於大${'一二三四五六七'[profile.year - 1] ?? profile.year}學分下限 ${minimum} 學分；如確定要少修，請於規定期限上網申請「超減修習學分數」。${creditMinimumNote(profile) ?? ''}`);
     }
     if (total > maximum) {
       remind('credit-maximum', 'warn', `目前 ${total} 學分，超過${MAJOR_LABELS[major]}學分上限 ${maximum} 學分，初選選上學分不得超過上限；如需多修，請於規定期限上網申請「超減修習學分數」。`);

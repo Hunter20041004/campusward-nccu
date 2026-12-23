@@ -19,13 +19,17 @@ export interface CourseLinks {
   links?: { syllabus?: unknown };
 }
 
+/** 學校給「還沒上傳課綱」的課用的空白頁。 */
+export const isEmptySyllabusUrl = (url: string) => /\/emptyforqry\.html?$/i.test(new URL(url).pathname);
+
 /** 快照課程 → 要抓的頁面；沒有網址或網址不受信任的課算「沒有課綱」。 */
 export function syllabusTargets(courses: readonly CourseLinks[]): { targets: Target[]; missing: string[] } {
   const targets: Target[] = [];
   const missing: string[] = [];
   for (const course of courses) {
     const url = trustedNccuUrl(course.links?.syllabus);
-    if (url) targets.push({ code: course.code, url });
+    // 還沒上傳課綱的課，學校給的是同一張空白頁，不用抓。
+    if (url && !isEmptySyllabusUrl(url)) targets.push({ code: course.code, url });
     else missing.push(course.code);
   }
   return { targets, missing };
@@ -54,7 +58,8 @@ type CacheEntry =
   | { url: string; missing: true };
 
 export const MAX_PAGE_BYTES = 1_500_000;
-const USER_AGENT = 'CampuswardSyllabusPipeline/1.0 (+https://github.com/Hunter20041004/campusward-nccu)';
+// 不具名：不把儲存庫或帳號送給學校主機。
+const USER_AGENT = 'SyllabusPipeline/1.0';
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');

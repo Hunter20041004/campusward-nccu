@@ -21,7 +21,11 @@ export function toScheduleCourse(course: Course): ScheduleCourse {
     meetings: course.meetings,
     events: course.events,
     delivery: course.delivery,
-    eligibility: { title: course.title, eligibilityRules: course.notes.eligibilityRules },
+    eligibility: {
+      title: course.title,
+      eligibilityRules: course.notes.eligibilityRules,
+      ...(/[碩博]士/.test(course.official.degreeLevel) && !course.official.degreeLevel.includes('學士') ? { graduateOnly: true } : {}),
+    },
     ...(course.correctionId ? { correctionId: course.correctionId } : {}),
     source: 'official',
     official: course.official,

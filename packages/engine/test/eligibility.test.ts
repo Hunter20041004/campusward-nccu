@@ -245,3 +245,12 @@ test('rejects a custom condition whose normalized name already exists', () => {
 test('does not block a year-limited course before the student sets their year', () => {
   expect(evaluateEligibility({ minYear: 3 }, { level: 'undergrad' })).toEqual({ status: 'eligible', reasons: [] });
 });
+
+// 選課須知 8-7：學士班一、二年級不得選修研究所開設之科目代號。
+test('first- and second-years cannot take a graduate course; others are unaffected', () => {
+  const graduate = { graduateOnly: true };
+  expect(evaluateEligibility(graduate, { level: 'undergrad', year: 2 })).toEqual({ status: 'blocked', reasons: ['大一、大二不能選研究所的課'] });
+  expect(evaluateEligibility(graduate, { level: 'undergrad', year: 3 }).status).toBe('eligible');
+  expect(evaluateEligibility(graduate, { level: 'undergrad' }).status).toBe('eligible');
+  expect(evaluateEligibility(graduate, { level: 'graduate', year: 1 }).status).toBe('eligible');
+});

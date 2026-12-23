@@ -118,14 +118,19 @@ export function classOptions(courses: readonly Course[]): ClassOption[] {
 }
 
 /**
- * 外來的系級文字（全人系統匯出檔）對到系級選單的值：選單沒有這個班別（本學期沒有分班開課）就退回不分班的寫法；
- * 研究所、選單沒有的系級或看不懂的文字回傳 undefined，不存一個對不到任何課的系級。
+ * 存過的系級對到這學期選單（options：classOptions 的 value）的哪一個：一樣的就用它；這學期不分班就退回同系同年級不分班的
+ * （會計一甲 → 會計一）。只剩別班、別的年級、研究所或看不懂的文字回傳 null，不替學生猜班別。
  */
+export function resolveClassName(className: string, options: readonly string[]): string | null {
+  if (options.includes(className)) return className;
+  const parsed = parseClassName(className);
+  if (!parsed) return null;
+  return [formatClassName(parsed), formatClassName({ ...parsed, section: '' })].find((value) => options.includes(value)) ?? null;
+}
+
+/** 外來的系級文字（全人系統匯出檔）對到系級選單的值，規則同 resolveClassName；對不到回傳 undefined，不存一個對不到任何課的系級。 */
 export function offeredClassName(text: string, options: readonly ClassOption[]): string | undefined {
-  const parsed = parseClassName(text);
-  if (!parsed) return undefined;
-  const values = new Set(options.map(({ value }) => value));
-  return [formatClassName(parsed), formatClassName({ ...parsed, section: '' })].find((value) => values.has(value));
+  return resolveClassName(text, options.map(({ value }) => value)) ?? undefined;
 }
 
 /** 同一門課的各班：科目代碼（課號前六碼）＋課名相同。 */
@@ -234,32 +239,39 @@ export function isClassAutoEnrolled(course: ScheduleCourse, className: ClassName
   return classNoteMatch(course.restrictionText, className) === 'enrolled';
 }
 
+const isRollover = (course: ScheduleCourse) => (course.official?.enrollmentType ?? '').includes('轉檔');
+
+export interface AutoEnrollInfo {
+  /** 給學生看的白話原因。 */
+  reason: string;
+  /** true＝不是人人都有（上下轉檔要上學期及格、分派的選修要系上挑）；網站不知道，學生要自己去選課清單確認。 */
+  conditional: boolean;
+}
+
 /**
- * 判斷這門課是否「不用自己登記」（規格 4.3、10；須知 8-1(三)1、8-2(三)2）：
+ * 學校會不會幫這個學生放好這門課（規格 4.3、10；須知 8-1(三)1、8-2(三)2）：
  * 1. 必修灌檔（本班或備註明寫本班灌檔）；
- * 2. 系所分派（enrollmentType 為「分派」，開課班級或備註對到本班）；
- * 3. 上下轉檔（enrollmentType 含「轉檔」，全學年課自動轉檔）；
- * 4. 大一大學英文由外文中心灌檔（大一＋032／外文中＋課名含大學英文＋必修灌檔）。
- * 回傳白話原因，否則回傳 null。
+ * 2. 系所分派（enrollmentType 為「分派」，開課班級或備註對到本班）；選修和群修只有系上挑的人才有，所以 conditional；
+ * 3. 大一大學英文由外文中心灌檔（大一＋032／外文中＋課名含大學英文＋必修灌檔）；
+ * 4. 上下轉檔（全學年課的下學期），而且開課班級連年級都對上本班：上學期有修的人才會有，所以 conditional。
+ * 沒設系級、開課班級只寫系或寫別的年級的轉檔課一律當作要自己登記：寧可多登記，不能讓他以為學校會放好。
  */
-export function autoEnrollReason(
+export function autoEnrollInfo(
   course: ScheduleCourse,
   className: ClassName | null,
   profile?: { level?: 'undergrad' | 'graduate'; year?: number; className?: string },
-): string | null {
+): AutoEnrollInfo | null {
   const enrollment = course.official?.enrollmentType ?? '';
+  const certain = (reason: string): AutoEnrollInfo => ({ reason, conditional: false });
   if (className && isClassAutoEnrolled(course, className)) {
-    return `灌檔給${formatClassName(className)}，不用登記`;
+    return certain(`灌檔給${formatClassName(className)}，不用登記`);
   }
   if (className && enrollment.includes('分派')) {
     const byTarget = classUnitMatch(course.official?.targetGroup ?? '', className) === 'class';
     const byNote = classNoteMatch(course.restrictionText, className) !== null;
-    if (byTarget || byNote) return `系所分派給${formatClassName(className)}，不用登記`;
-  }
-  if (enrollment.includes('轉檔')) {
-    if (!className || !course.official?.targetGroup || classUnitMatch(course.official.targetGroup, className) !== null) {
-      return '上下學期轉檔，不用登記';
-    }
+    // 分派的選修、群修只有系上挑的人才有，不是全班都有。
+    if ((byTarget || byNote) && /選修|群修/.test(course.official?.requirementKind ?? '')) return { reason: '系上可能會先幫你選上', conditional: true };
+    if (byTarget || byNote) return certain(`系所分派給${formatClassName(className)}，不用登記`);
   }
   const year = profile?.year ?? (className ? classYear(className) : undefined);
   const isFreshman = profile?.level !== 'graduate' && year === 1;
@@ -269,18 +281,35 @@ export function autoEnrollReason(
     && course.title.includes('大學英文')
     && ((course.code ?? '').startsWith('032') || (course.official?.targetGroup ?? '').includes('外文中'))
   ) {
-    return '大一大學英文由外文中心灌檔，不用登記';
+    return certain('大一大學英文由外文中心灌檔，不用登記');
+  }
+  if (className && isRollover(course) && classUnitMatch(course.official?.targetGroup ?? '', className) === 'class') {
+    return { reason: '上學期及格的話，學校會自動放好', conditional: true };
   }
   return null;
 }
 
-/** 這門課對該學生來說是否不用自己登記（含灌檔、分派、上下轉檔、大一英文）。 */
+/** autoEnrollInfo 的原因文字；要分辨「一定」和「上學期有修過才會」的地方請直接用 autoEnrollInfo。 */
+export function autoEnrollReason(
+  course: ScheduleCourse,
+  className: ClassName | null,
+  profile?: { level?: 'undergrad' | 'graduate'; year?: number; className?: string },
+): string | null {
+  return autoEnrollInfo(course, className, profile)?.reason ?? null;
+}
+
+/** 上下轉檔的課不論對誰都要講的一句話；其他選課方式回傳 null。 */
+export function rolloverHint(course: ScheduleCourse): string | null {
+  return isRollover(course) ? '上學期及格的話，學校會先放好；沒修過或沒過要自己登記，可能要先申請' : null;
+}
+
+/** 這門課對該學生來說是否「確定」不用自己登記（灌檔、分派、大一英文）；上下轉檔要看上學期，不算確定。 */
 export function isAutoEnrolledForStudent(
   course: ScheduleCourse,
   className: ClassName | null,
   profile?: { level?: 'undergrad' | 'graduate'; year?: number; className?: string },
 ): boolean {
-  return autoEnrollReason(course, className, profile) !== null;
+  return autoEnrollInfo(course, className, profile)?.conditional === false;
 }
 
 /** 這門課是不是這個系級本學期的必修；判斷與 classRequiredCourses 的 required 相同（開課班級寫了這個系級，或備註寫這個年級灌檔）。 */
@@ -346,12 +375,12 @@ export const DEFAULT_SECTION_SEARCH_LIMIT = 5000;
 const asEntry = (course: ScheduleCourse): ScheduleEntry => ({ course, item: addCourse([], course)[0]! });
 const firstMeeting = (course: ScheduleCourse) => Math.min(Infinity, ...course.meetings.map(({ day, start }) => day * 1440 + start));
 
-/** 偏好的代價：每段落在空堂日的上課 10、每段碰到早八 3。 */
+/** 偏好的代價：每占掉一個空堂日 10（同一天有兩段只算一次）、每段碰到早八 3。 */
 function preferenceCost(course: ScheduleCourse, { freeDays = [], noEarly = false }: SectionPreferences): number {
-  const days = new Set(freeDays);
+  const usedDays = new Set(course.meetings.map(({ day }) => day));
+  const freeDayCost = [...new Set(freeDays)].filter((day) => usedDays.has(day)).length * 10;
   return course.meetings.reduce((cost, meeting) => cost
-    + (days.has(meeting.day) ? 10 : 0)
-    + (noEarly && periodsForRange(meeting.start, meeting.end).some(({ code }) => EARLY.has(code)) ? 3 : 0), 0);
+    + (noEarly && periodsForRange(meeting.start, meeting.end).some(({ code }) => EARLY.has(code)) ? 3 : 0), freeDayCost);
 }
 
 /**

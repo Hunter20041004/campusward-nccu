@@ -88,21 +88,27 @@ export function gridPlacement(schedule: Pick<Meeting, 'start' | 'end'> & Partial
   };
 }
 
-/** 解析官方節次文字（例「四D56」「一34日EF」）。移植自舊 meetingsFromNccuText。 */
+/**
+ * 解析官方節次文字（例「四D56」「一34日EF」）。移植自舊 meetingsFromNccuText。
+ * 節次有跳號就拆成好幾段：「三23456」中間隔著 C、D 沒課，是「三234」加「三56」，不能算成一整段。
+ */
 export function parseMeetings(scheduleText: string): Meeting[] {
   const meetings: Meeting[] = [];
   for (const match of String(scheduleText || '').matchAll(/([一二三四五六日])([ABCD12345678EFGH]+)/g)) {
     const [, dayChar = '', codes = ''] = match;
-    const slots = [...codes]
-      .map((code) => NCCU_PERIODS.find((slot) => slot.code === code))
-      .filter((slot): slot is Period => Boolean(slot));
-    if (!slots.length) continue;
-    meetings.push({
-      day: DAY_CHARS.indexOf(dayChar) + 1,
-      start: Math.min(...slots.map((slot) => slot.start)),
-      end: Math.max(...slots.map((slot) => slot.end)),
-      label: `${dayChar}${codes}`,
+    const runs: Period[][] = [];
+    NCCU_PERIODS.forEach((slot, index) => {
+      if (!codes.includes(slot.code)) return;
+      const run = runs.at(-1);
+      if (run && run.at(-1) === NCCU_PERIODS[index - 1]) run.push(slot);
+      else runs.push([slot]);
     });
+    runs.forEach((run) => meetings.push({
+      day: DAY_CHARS.indexOf(dayChar) + 1,
+      start: run[0]!.start,
+      end: run.at(-1)!.end,
+      label: `${dayChar}${run.map(({ code }) => code).join('')}`,
+    }));
   }
   return meetings;
 }

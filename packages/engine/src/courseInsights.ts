@@ -1,6 +1,7 @@
 // 課程洞察（規格第 6、7 節）：
 // 1. 固定規則從官方欄位與備註抽出：實習時段（納入衝堂與群組）、週末會考、不計入畢業學分、不加簽、第一堂必到、某系優先、全英、遠距、收費。
-// 2. 固定規則從課綱評分抽出：有沒有考試、報告為主、分組、點名、評分項目（每項附 ≤40 字課綱原文引文）。
+//    另外認出備註寫明整門課不讓學生自己登記的課（selfRegistrationBlock）。
+// 2. 固定規則從課綱抽出：有沒有考試（有、沒寫到、不確定）、報告為主、分組、點名、評分項目（每項附 ≤40 字課綱原文引文）。
 // 3. AI 預先整理驗證器：嚴格 Zod、引文必須真的出現在課綱原文、移除網址／HTML／Markdown、拒收信箱與電話、只允許固定詞表標籤、hash 過期標記。
 
 import { z } from 'zod';
@@ -40,11 +41,15 @@ export interface OfficialInsights {
 export interface SyllabusInsights {
   code: string;
   hash: string;
+  /** none＝整份課綱都沒寫到考試（不等於保證不考）；評分表沒列、別處卻提到時是 unknown。 */
   hasExam: 'none' | 'yes' | 'unknown';
   reportHeavy: boolean;
   groupWork: 'yes' | 'none' | 'unknown';
   attendanceTracked: boolean;
+  /** 沒有加總到 100% 時不附 weight，畫面就不會顯示對不起來的數字。 */
   gradingItems: GradingItem[];
+  /** 評分百分比加起來在 95 到 105 之間。不是的話標籤和畫面都不顯示百分比。 */
+  gradingTotalOk: boolean;
   chips: CourseChip[];
   summaryText: string;
   /** 課綱原文裡是否出現看似提示注入的字樣（需人工看）。 */
@@ -61,12 +66,16 @@ export interface MergedCourseInsights {
   groupWork: 'yes' | 'none' | 'unknown';
   attendanceTracked: boolean;
   gradingItems: GradingItem[];
+  gradingTotalOk: boolean;
   summaryText: string;
   summarySource: 'ai' | 'syllabus' | 'none';
   summaryUpdatedAt?: string;
   stale?: boolean;
   tags: string[];
 }
+
+/** hasExam 為 none 時的標籤。課綱沒寫不代表老師不考，所以不說「沒有考試」。 */
+export const NO_EXAM_LABEL = '課綱沒寫到考試';
 
 const CHIP_ORDER: Record<CourseChipKind, number> = { bad: 0, note: 1, good: 2, neutral: 3 };
 
@@ -122,8 +131,8 @@ export function extractPracticeMeetings(restrictionText: string): { meetings: Me
     add(day, start, end);
   }
 
-  // 2. 節次式（前綴「實習…」）：支援四7、8 與多日一C、三D（排除 16:10 這類鐘點）
-  const afterPractice = /(?:實習(?:課|時間)?(?:時間)?(?:暫定|為|[:：])?\s*|實習[^。；\n]{0,24}?(?:上課)?時間[:：為]?\s*)((?:(?:星期|週)?[一二三四五六日天][、,\s]*[A-H1-8](?:[、,]?[A-H1-8]){0,3}(?!\s*[:：點]|\d)(?:[、,/\s]+)?){1,3})/g;
+  // 2. 節次式（前綴「實習…」）：支援四7、8 與多日一C、三D、「二、C與四、E」（排除 16:10 這類鐘點）
+  const afterPractice = /(?:實習(?:課|時間)?(?:時間)?(?:暫定|為|[:：])?\s*|實習[^。；\n]{0,24}?(?:上課)?時間[:：為]?\s*)((?:(?:星期|週)?[一二三四五六日天][、,\s]*[A-H1-8](?:[、,]?[A-H1-8]){0,3}(?!\s*[:：點]|\d)(?:[、,/\s與和及]+)?){1,3})/g;
   const slotChunk = /(?:星期|週)?([一二三四五六日天])[、,\s]*([A-H1-8](?:[、,]?[A-H1-8]){0,3})(?!\s*[:：點]|\d)/g;
   for (const match of normalized.matchAll(afterPractice)) {
     for (const part of match[1]!.matchAll(slotChunk)) {
@@ -167,6 +176,48 @@ export function extractExtraExamEvents(restrictionText: string): CourseEvent[] {
     });
   }
   return events;
+}
+
+const REGISTER_WORD = '(?:登記選課|登記|加選|選課|選修)';
+// 「不開放加選」「不開放線上選課」「不開放自行選課」；中間夾別的字（外系、會計系學生、跨校、同時、非原專班）就不是在講整門課。
+const CLOSED_TO_SELF = new RegExp(`不(?:開放|接受|受理)(?:加簽[、及與和]?)?(?:學生)?(?:線上|電腦|系統|自由|自行)*${REGISTER_WORD}|系統無法選課|請勿自行選課`);
+// 「只開放加簽」「僅開放加簽階段辦理加簽」「僅開放教師手動加簽」；「僅開放5位加簽名額」「僅開放第一堂出席同學加簽」不算。
+const SIGN_ONLY = /[僅只](?:開放|接受|收|能|限)(?:加簽階段辦理)?(?:(?:授課|任課)?(?:教師|老師))?(?:手動|人工)?加簽|以加簽方式選課|辦理人工加簽/;
+// 「由助教統一加簽」不算：法律系的備註是在講搭配的另一門課，這門照常登記。
+const BY_OFFICE = /由[^，,。；;]{0,6}(?:辦公室|系辦|本所|系所|助教)[^，,。；;]{0,4}(?:灌檔選課|統一加選|人工加選|登錄選課|輸入選課名單)|採人工選課/;
+// 只限某些人的句子（「法律系不開放加選」「外所同學如需加簽……由本所統一加選」）不是整門課。
+const GROUP_END = /(?:系|所|院|班|級|組|生|者|同學|學程|外)$/;
+const OUTSIDER = /外[系所院校]|他[系所院校]|其他|非本|跨校/;
+
+/**
+ * 備註寫明整門課不讓學生自己登記時，回傳給學生看的原因；否則回傳 null。
+ * 只認對整門課的敘述：不開放加簽、某系不開放、只在某個階段不開放都不算。
+ */
+export function selfRegistrationBlock(note: string): string | null {
+  const text = note.normalize('NFKC');
+  let closed = false;
+  let signOnly = false;
+  let byOffice = false;
+  for (const sentence of text.split(/[。;\n/]+/)) {
+    const clauses = sentence.split(/[,()]+/).map((clause) => clause.trim()).filter(Boolean);
+    clauses.forEach((clause, index) => {
+      const hit = CLOSED_TO_SELF.exec(clause);
+      if (hit) {
+        // 「法律系同學，不開放加選」：主詞可能寫在前一個逗號。
+        const subject = clause.slice(0, hit.index).trim() || (/^[僅限]/.test(clauses[index - 1] ?? '') ? '' : clauses[index - 1] ?? '');
+        if (!GROUP_END.test(subject) && !/初選|階段|[一二]階|日起|日前/.test(clause.slice(0, hit.index))) closed = true;
+      }
+      if (SIGN_ONLY.test(clause)) signOnly = true;
+      if (BY_OFFICE.test(clause) && !OUTSIDER.test(sentence)) byOffice = true;
+    });
+  }
+  if (signOnly) return '這門只收加簽';
+  if (byOffice) return '這門由系上幫你加，不能自己登記';
+  if (!closed) return null;
+  if (/[僅只]接受[^。;]*加簽|[以採](?:人工)?加簽|加簽方式/.test(text)) return '這門只收加簽';
+  if (/灌檔|分派/.test(text)) return '這門由系上幫你加，不能自己登記';
+  if (/報名|徵選制/.test(text) && !/已(?:完成|徵選)/.test(text)) return '這門要先報名，不能自己登記';
+  return '這門不開放自己登記';
 }
 
 /** 固定規則抽出官方欄位與備註的隱藏成本、實習時段與不計畢業學分警語。 */
@@ -237,7 +288,11 @@ export function extractOfficialInsights(course: Course, studentClass?: ClassName
     if (signMatch?.[1]) addSignNote = signMatch[1].trim();
   }
 
-  // 8. 某系優先
+  // 8. 整門課不讓學生自己登記
+  const blocked = selfRegistrationBlock(note);
+  if (blocked) chips.push({ label: blocked.includes('加簽') ? '只收加簽' : '不能自己登記', kind: 'note' });
+
+  // 9. 某系優先
   const priorityMatch = note.match(/([\u4e00-\u9fffA-Za-z0-9、及與和]{2,18}?)學生?優先/);
   if (priorityMatch?.[1] && !/加簽/.test(priorityMatch[1])) {
     const group = priorityMatch[1].replace(/^本課程/, '').trim();
@@ -258,15 +313,113 @@ export function extractOfficialInsights(course: Course, studentClass?: ClassName
 
 // ── 課綱評分與負擔固定規則抽取（不呼叫 AI，每項附 ≤40 字原文引文）──
 
-// 避開「扣考」「參考」「思考」「考量」「考查」等非考試用語；納入筆試、口試、申論題、期中／期末評量。
-const EXAM_WORD = /(?:期中|期末|隨堂|上機|統一|會)考|筆試|口試|申論題|(?:期中|期末)評量|考試|小考|測驗|midterm|final\s*exam|exam(?:ination)?s?|quiz(?:zes)?|\btests?\b/i;
-// 全面無考試（排除 "No exam grades are dropped" / "no exam makeup" 這類其實有考試的規定）。
-const FULL_NO_EXAM_PHRASE = /無(?:期中(?:與|及|或|、)?期末)?考試|沒有(?:期中(?:與|及|或|、)?期末)?考試|無考試|沒有考試|不考試|免考試?|無期中(?:與|及|或|、)?期末考|\bno\s+(?:written\s+)?exams?\b(?![\s-]+(?:grades?|scores?|questions?|papers?|make-?ups?|retakes?|reschedul|are\s+dropped|will\s+be\s+dropped|policy|dates?))/i;
-// 單場否定（如「無期中考」「無期末考」「no midterm exam」）：不能單獨推論完全沒考試，但須先剝除以免誤觸 EXAM_WORD。
-const PARTIAL_NO_EXAM_PHRASE = /(?:無|沒有|不考|免)(?:期中|期末)考|\bno\s+(?:midterm|final)\s+exams?\b/gi;
-// 每週進度裡明確寫出考試（排除學校行事曆慣用的「期中考週／期末考週」）。
-const WEEKLY_EXAM_WORD = /(?:期中|期末)考(?![週周])|\b(?:midterm(?:\s+exam(?:ination)?)?|final\s+exam(?:ination)?|exam\s*[1-9一二三])\b/i;
-const PLACEHOLDER_GRADING = /see\s+(?:the\s+)?attached|attached\s+syllabus|詳見附件|見附件|第一週公布|開學後公布|另行公布|\bTBA\b|\bTBD\b/i;
+// 有沒有考試的規則，用 140 份人工標記的公開課綱驗過。
+// 寧可說不確定，也不把會考的課說成沒考試。
+
+// 看起來像考試、其實不是：先遮掉再找考試的字。
+const NOT_EXAM = new RegExp([
+  '考試院|考試法|國家考試|高普?考|證照考試|公職考試|入學考試|研究所考試|(?:期中|期末)?(?:隨堂)?考試?[週周]',
+  '扣考|參考|思考|考量|考查|考察|考古|考核|備考|報考|考慮|考據|考證',
+  '測驗藍圖|測驗與評量|測驗編製|心理測驗|語言測驗',
+  '(?:軟體|系統|使用者?|用戶|易用性|可用性|功能|產品|整合|壓力|原型|模型|程式|驗收|市場|概念|介面|效能|網站|遊戲|玩家|A\\/B)測試|測試(?:驅動|案例|資料|集|版|工具|環境|系統)',
+  '原型[^，,。；;]{0,8}測試|測試\\s*[與和及、]\\s*(?:修正|改良|改善|迭代|除錯|優化|討論|驗證|上線)|prototyp\\w*\\W{0,12}(?:and\\s+)?test(?:s|ing)?\\b|turing test',
+  'exam(?:ine[sd]?|ining|ples?)\\b|examination of|mediation examination|exam design|assessment design',
+  '(?:hypothes[ie]s|statistical|significance|usability|user|software|stress|a\\/b|chi-?squared?|\\b[tfz])[\\s-]*test(?:s|ing)?\\b|test[\\s-](?:driven|data|set|statistics?|cases?)\\b',
+].join('|'), 'gi');
+
+type ExamKind = 'midterm' | 'final' | 'quiz' | 'exam' | 'test';
+const EXAM_PATTERNS: readonly [ExamKind, RegExp][] = [
+  ['midterm', /期中(?:考|測驗|測試|筆試|會考|上機|試驗)|mid-?\s?terms?\s*(?:exam(?:ination)?s?|tests?|quiz(?:zes)?)(?![a-z])/gi],
+  ['final', /期末(?:考|測驗|測試|筆試|會考|上機|試驗)|finals?\s*(?:exam(?:ination)?s?|tests?|quiz(?:zes)?)(?![a-z])/gi],
+  ['quiz', /小考|隨堂(?:考|測)|平[時常](?:考(?![慮量])|測)|週考|抽考|單元(?:考|測)|測驗|小測|聽寫|quiz(?:zes)?|\btests?(?![a-z])/gi],
+  ['exam', /筆試|口試|會考|統一考|考試|上機考|段考|申論題|(?<=課堂|線上)測試|\bexam(?:ination)?s?(?![a-z])/gi],
+  // 光寫「測試」最不確定：評分表有配分才算考試，別處提到只當不確定。
+  ['test', /測試/g],
+];
+const NEGATED_BEFORE = /(?:無|沒有|沒|不|免|毋須|無須|無需|不需|不用|不會有?|不舉行|不進行|取消|代替|取代|替代|\bno|\bnot|\bwithout|instead of|in lieu of|replac\w+)\s*(?:舉行|進行|安排|設|辦理|實施|要|有|the|any|a|written|in-class|紙筆|書面)?\s*(?:期中|(?:期[中末](?:考試?)?\s*[與和及或、/]\s*){1,2}(?:任何)?|mid-?\s?terms?\s*(?:exams?\s*)?(?:or|and|nor|\/|&|,)\s*)?$/i;
+const NEGATED_AFTER = /^(?:試)?\s*(?:改|以|由|用)[^,，]{0,8}(?:報告|專題|作業|心得)[^,，]{0,4}(?:代替|取代|替代)|^\s*(?:取消|免)/;
+// 外語系的課綱常整份用那個語言寫：韓、日、俄、法西葡、德、泰、阿拉伯、土耳其、越南、印尼。
+const FOREIGN_EXAM = /시험|고사|퀴즈|테스트|試験|テスト|экзамен|зач[её]т|контрольн\S*\s+работ|(?<![а-яё])тест|\bex[aá]m[eé]n(?:es|s)?(?![a-zà-ÿ])|\bprueba|\bparcial|\bépreuve|contr[oô]le\s+(?:continu|écrit|oral|de connaissances)|klausur|prüfung|สอบ|امتحان|اختبار|s[ıi]nav|ki[eểê]m tra|\bthi (?:giữa|cuối)|\bujian\b|\bUTS\b|\bUAS\b/i;
+const FOREIGN_NEGATED = /(?:\bpas d['’]\s?|\bsans\s|\bsin\s|\bno hay\s|\bkeine?n?\s|\bohne\s|(?:нет|без)\s)$/i;
+const OTHER_SCRIPT = /[\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff\u0e00-\u0e7f\u0600-\u06ff]/g;
+const ACCENTED_LATIN = /[а-яàâçéèêëîïôûùüÿñæœß]/gi;
+const FULL_NO_EXAM = /(?:無|沒有|不|免|毋須|無須|無需|不需|不用|不會有?)(?:舉行|進行|安排|設|辦理|實施)?(?:任何)?(?:紙筆|書面|期中(?:與|及|或|、|\/)?(?:考)?(?:與|及|或|、|\/)?期末)?(?:考試|測驗|筆試|考)(?![慮量])|\bno\s+(?:written\s+|in-class\s+)?(?:exams?|tests?|midterms?\s+(?:or|and)\s+finals?)\b(?!\s*(?:make|will be dropped|grades?))/i;
+// 寫了期中、期末，但沒說是考試還是報告。
+const TERM_ASSESSMENT = /期中|期末|mid-?term|\bfinal\b|assessment|評量/i;
+const NOT_EXAM_ITEM = /出席|attend|participat|報告|心得|個案|練習|企[畫劃]|展|反思|reflection|專題|作業|作品|論文|計[畫劃]|發表|成果|簡報|提案|創作|演出|呈現|實作|paper|report|project|essay|present|proposal|portfolio|assignment|performance|exhibition/i;
+// 進度那一週只寫 Midterm 或 Final，看不出是考試還是交報告。
+const BARE_TERM_WEEK = /^\W*(?:mid-?\s?terms?|finals?)\W*$/i;
+const WEIGHTED_LINE = /(\d{1,3})\s*(?:%|分(?![鐘組享析]))/;
+
+const normalizeText = (text: string) => text.normalize('NFKC').replace(/[ \t]+/g, ' ');
+const isFullTotal = (total: number) => total >= 95 && total <= 105;
+
+/** 一段文字裡提到的考試（已去掉「不考試」「以報告代替」這類否定）。 */
+function examMentions(text: string): { kind: ExamKind; weighted: boolean }[] {
+  const found: { kind: ExamKind; weighted: boolean }[] = [];
+  for (const line of normalizeText(text).split(/[\n。;；]+/)) {
+    const masked = line.replace(NOT_EXAM, (match) => '〇'.repeat(match.length));
+    const used: [number, number][] = [];
+    for (const [kind, pattern] of EXAM_PATTERNS) {
+      for (const match of masked.matchAll(pattern)) {
+        const start = match.index;
+        const end = start + match[0].length;
+        if (used.some(([from, to]) => start < to && end > from)) continue;
+        used.push([start, end]);
+        if (NEGATED_BEFORE.test(masked.slice(Math.max(0, start - 16), start)) || NEGATED_AFTER.test(masked.slice(end, end + 10))) continue;
+        found.push({ kind, weighted: WEIGHTED_LINE.test(line) });
+      }
+    }
+  }
+  return found;
+}
+
+// 日文寫法（試験）和中文的「期末試驗」；介紹裡的「臨床試驗」「試驗場」不是考試，所以只看評分表。
+const TRIAL_EXAM = /[試试][驗验](?!場|室|所|設計)/;
+
+function mentionsForeignExam(text: string): boolean {
+  return normalizeText(text).split('\n').some((line) => {
+    const at = line.search(FOREIGN_EXAM);
+    return at >= 0 && !FOREIGN_NEGATED.test(line.slice(0, at)) && !/^\S*\s*없/.test(line.slice(at));
+  });
+}
+
+/** 評分表這一行（或這一項）算不算考試。光寫「測試」要有配分才算。 */
+function isExamItem(text: string): boolean {
+  return examMentions(text).some(({ kind, weighted }) => kind !== 'test' || weighted) || TRIAL_EXAM.test(text) || mentionsForeignExam(text);
+}
+
+/** 有沒有考試：yes＝課綱寫了要考；none＝配分寫滿而且整份都沒提到考試，或明講不考；其餘 unknown。 */
+function examVerdict(syllabus: SyllabusEntry): SyllabusInsights['hasExam'] {
+  const grading = normalizeText(syllabus.grading);
+  const weekly = [...syllabus.weekly.map(({ topic }) => topic), syllabus.weeklyText].join('\n');
+  const intro = `${syllabus.description}\n${syllabus.objectives}`;
+  if (isExamItem(grading)) return 'yes';
+
+  const lines = grading.split('\n').filter((line) => WEIGHTED_LINE.test(line));
+  const weights = lines.map((line) => Number(WEIGHTED_LINE.exec(line)![1]));
+  const percents = [...grading.matchAll(/(\d{1,3})\s*%/g)].map((match) => Number(match[1]));
+  // 配分後面常接著細項或備註的百分比，所以加到一半剛好滿也算寫滿。
+  const adds = (values: readonly number[]) => {
+    let total = 0;
+    return values.some((value) => isFullTotal(total += value));
+  };
+  const full = adds(weights) || adds(percents);
+  const vague = lines.some((line) => (
+    /(?:mid-?\s?term|final)\s+assessment/i.test(line) || (TERM_ASSESSMENT.test(line) && !NOT_EXAM_ITEM.test(line))
+  ));
+
+  const weeklyMentions = examMentions(weekly);
+  // 評分表沒寫清楚，進度又明寫期中考或期末考。
+  if (weeklyMentions.some(({ kind }) => kind === 'midterm' || kind === 'final') && !(full && !vague)) return 'yes';
+  // 評分表沒列，別處卻提到（評分說明裡沒有配分的「測試」也算）。
+  if (syllabus.weekly.some(({ topic }) => BARE_TERM_WEEK.test(topic))) return 'unknown';
+  if (weeklyMentions.length || examMentions(`${intro}\n${grading}`).length || mentionsForeignExam(`${weekly}\n${intro}`)) return 'unknown';
+  // 課綱大半是外文又認不出考試的字：沒看懂，不能說沒考試。
+  if ((grading.match(OTHER_SCRIPT) ?? []).length > 8 || (grading.match(ACCENTED_LATIN) ?? []).length > 12) return 'unknown';
+  if (FULL_NO_EXAM.test(grading) || FULL_NO_EXAM.test(normalizeText(weekly))) return 'none';
+  return full && !vague ? 'none' : 'unknown';
+}
 const REPORT_WORD = /報告|心得|專題|論文|專案|書面|簡報|paper|essay|project|report|presentation/i;
 const ATTENDANCE_WORD = /出席|點名|缺席|曠課|參與|attendance|participation/i;
 const GROUP_YES = /分組|小組|團體報告|團隊|group\s*(?:project|report|work|presentation)|team\s*(?:project|work)/i;
@@ -321,54 +474,48 @@ function gradingLabel(line: string): string {
   return text.replace(/\s+/g, '').slice(0, 8);
 }
 
+/** 評分表裡有百分比的每一項；一行寫好幾項（「筆試25% 報告25%」）就拆開，合計那一行不算。 */
+function gradingParts(grading: string): string[] {
+  return grading
+    .split(/\r?\n/)
+    .flatMap((line) => line.split(/(?<=\d\s?%\s?[)）]?)[、,，;；。\s]+(?=\S)/))
+    .map((part) => part.trim())
+    .filter((part) => /\d{1,3}\s*%/.test(part) && !/^(?:合計|總計|總和|總分|total|sum)?[\s:：|=_-]*100\s*%$/i.test(part));
+}
+
 /** 固定規則解析課綱評分、考試、報告、分組、點名與一段白話簡介（全數帶原文引文）。 */
 export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsights {
-  const grading = syllabus.grading ?? '';
-  const lines = grading.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const { grading } = syllabus;
   const gradingItems: GradingItem[] = [];
+  let total = 0;
   let examPct = 0;
   let reportPct = 0;
   let attendPct = 0;
-  let sawPercent = false;
 
-  for (const line of lines) {
-    const pctMatch = line.match(/(\d{1,3})\s*%/);
-    const pct = pctMatch ? Number(pctMatch[1]) : undefined;
-    if (pct !== undefined && pct <= 100) sawPercent = true;
-    const quote = clipQuote(line, grading);
+  for (const part of gradingParts(grading)) {
+    const pct = Number(/(\d{1,3})\s*%/.exec(part)![1]);
+    if (pct > 100) continue;
+    total += pct;
+    const quote = clipQuote(part, grading);
     if (!quote || hasContactInfo(quote)) continue;
-    const lineWithoutPartialNo = line.replace(PARTIAL_NO_EXAM_PHRASE, '');
-    if (pct !== undefined && pct <= 100) {
-      if (EXAM_WORD.test(lineWithoutPartialNo) && !FULL_NO_EXAM_PHRASE.test(line)) {
-        examPct += pct;
-        gradingItems.push({ label: '考試', weight: `${pct}%`, quote });
-      } else if (REPORT_WORD.test(line)) {
-        reportPct += pct;
-        gradingItems.push({ label: '報告／作業', weight: `${pct}%`, quote });
-      } else if (ATTENDANCE_WORD.test(line)) {
-        attendPct += pct;
-        gradingItems.push({ label: '出席／參與', weight: `${pct}%`, quote });
-      } else {
-        gradingItems.push({ label: gradingLabel(line) || '平時', weight: `${pct}%`, quote });
-      }
+    const weight = `${pct}%`;
+    if (isExamItem(part)) {
+      examPct += pct;
+      gradingItems.push({ label: '考試', weight, quote });
+    } else if (REPORT_WORD.test(part)) {
+      reportPct += pct;
+      gradingItems.push({ label: '報告／作業', weight, quote });
+    } else if (ATTENDANCE_WORD.test(part)) {
+      attendPct += pct;
+      gradingItems.push({ label: '出席／參與', weight, quote });
+    } else {
+      gradingItems.push({ label: gradingLabel(part) || '平時', weight, quote });
     }
   }
 
-  const weeklyTopics = `${(syllabus.weekly ?? []).map((w) => w.topic).join('\n')}\n${syllabus.weeklyText ?? ''}`;
-  const gradingStripped = grading.replace(PARTIAL_NO_EXAM_PHRASE, '');
-  const hasFullNoExam = FULL_NO_EXAM_PHRASE.test(grading);
-  const hasOtherExam = examPct > 0 || EXAM_WORD.test(gradingStripped.replace(FULL_NO_EXAM_PHRASE, '')) || WEEKLY_EXAM_WORD.test(weeklyTopics);
-  const isPlaceholder = PLACEHOLDER_GRADING.test(grading);
-  const hasExam: SyllabusInsights['hasExam'] = !grading.trim() || isPlaceholder
-    ? (WEEKLY_EXAM_WORD.test(weeklyTopics) ? 'yes' : 'unknown')
-    : hasOtherExam
-      ? 'yes'
-      : hasFullNoExam
-        ? 'none'
-        : sawPercent && gradingItems.length >= 1
-          ? 'none'
-          : 'unknown';
-
+  const gradingTotalOk = isFullTotal(total);
+  if (!gradingTotalOk) gradingItems.forEach((item) => { delete item.weight; });
+  const hasExam = examVerdict(syllabus);
   const reportHeavy = reportPct >= 50 || (hasExam === 'none' && REPORT_WORD.test(grading));
   const attendanceTracked = ATTENDANCE_WORD.test(grading);
   const groupWork: SyllabusInsights['groupWork'] = GROUP_NO.test(grading)
@@ -379,22 +526,21 @@ export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsigh
 
   const chips: CourseChip[] = [];
   if (hasExam === 'none') {
-    chips.push({ label: '沒有考試', kind: 'good', ...(gradingItems[0]?.quote ? { quote: gradingItems[0].quote } : {}) });
+    chips.push({ label: NO_EXAM_LABEL, kind: 'good', ...(gradingItems[0]?.quote ? { quote: gradingItems[0].quote } : {}) });
   } else if (hasExam === 'yes') {
-    chips.push({ label: examPct > 0 ? `考試 ${Math.min(100, examPct)}%` : '有考試', kind: 'neutral' });
+    chips.push({ label: examPct > 0 && gradingTotalOk ? `考試 ${Math.min(100, examPct)}%` : '有考試', kind: 'neutral' });
   }
-  if (reportPct > 0) {
+  if (reportPct > 0 && gradingTotalOk) {
     chips.push({ label: `報告 ${Math.min(100, reportPct)}%`, kind: 'neutral' });
   } else if (reportHeavy) {
     chips.push({ label: '報告為主', kind: 'neutral' });
   }
-  if (attendPct > 0) {
+  if (attendPct > 0 && gradingTotalOk) {
     chips.push({ label: `出席 ${Math.min(100, attendPct)}%`, kind: 'neutral' });
   } else if (attendanceTracked) {
     chips.push({ label: '會點名', kind: 'neutral' });
   }
   if (groupWork === 'yes') chips.push({ label: '分組', kind: 'neutral' });
-  if (groupWork === 'none') chips.push({ label: '不分組', kind: 'good' });
 
   // 簡短純文字摘要（取課綱課程簡介第一句；詳情頁可完整閱讀，搜尋列再用 line-clamp-1 折行）
   const rawDesc = syllabus.description || syllabus.objectives || '';
@@ -410,6 +556,7 @@ export function extractSyllabusInsights(syllabus: SyllabusEntry): SyllabusInsigh
     groupWork,
     attendanceTracked,
     gradingItems: gradingItems.slice(0, 6),
+    gradingTotalOk,
     chips: rankCourseChips(chips),
     summaryText: cleanSummary,
     ...(injectionSuspected ? { injectionSuspected: true } : {}),
@@ -533,7 +680,7 @@ export function mergeCourseInsights(
   const officialHasExam = official.extraEvents.some((event) => /考|測驗/.test(event.label));
   const rawSyllabusChips = syllabus?.chips ?? [];
   const filteredSyllabusChips = officialHasExam
-    ? rawSyllabusChips.filter((chip) => chip.label !== '沒有考試')
+    ? rawSyllabusChips.filter((chip) => chip.label !== NO_EXAM_LABEL)
     : rawSyllabusChips;
   const chips: CourseChip[] = [...official.chips, ...filteredSyllabusChips];
   if (ai && !ai.stale) {
@@ -550,6 +697,7 @@ export function mergeCourseInsights(
     groupWork: syllabus?.groupWork ?? 'unknown',
     attendanceTracked: syllabus?.attendanceTracked ?? false,
     gradingItems: syllabus?.gradingItems ?? [],
+    gradingTotalOk: syllabus?.gradingTotalOk ?? false,
     summaryText: hasFreshAiSummary ? ai!.summary!.value : (syllabus?.summaryText ?? ''),
     summarySource: hasFreshAiSummary ? 'ai' : syllabus?.summaryText ? 'syllabus' : 'none',
     ...(ai?.updatedAt ? { summaryUpdatedAt: ai.updatedAt } : {}),

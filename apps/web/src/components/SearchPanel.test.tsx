@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { rowToCourse, toScheduleCourse, type Course } from '@campusward/engine';
+import { rowToCourse, toScheduleCourse, type Course, type SyllabusInsights } from '@campusward/engine';
 import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
@@ -1045,4 +1045,98 @@ describe('grouping sections of the same course', () => {
       }
     } finally { restore(); }
   });
+});
+
+// 下學期約四成的課還沒上傳課綱：「還沒上傳」和「課綱沒寫到考試」不能混在一起。
+describe('filtering by what the syllabus says about exams', () => {
+  const NO_SYLLABUS = 'https://newdoc.nccu.edu.tw/teaschm/emptyforqry.htm';
+  const list = [
+    make('920001001', { subNam: '合成甲', subTime: '一56' }),
+    make('920002001', { subNam: '合成乙', subTime: '二56' }),
+    make('920003001', { subNam: '合成丙', subTime: '三56' }),
+    make('920004001', { subNam: '合成丁', subTime: '四56', teaSchmUrl: NO_SYLLABUS }),
+  ];
+  const insight = (code: string, hasExam: SyllabusInsights['hasExam']): [string, SyllabusInsights] => [code, {
+    code, hash: 'h', hasExam, reportHeavy: false, groupWork: 'none', attendanceTracked: false, gradingItems: [], gradingTotalOk: true,
+    chips: hasExam === 'none' ? [{ label: '課綱沒寫到考試', kind: 'good' }] : [], summaryText: '',
+  }];
+  const insightsMap = new Map([insight('920001001', 'none'), insight('920002001', 'yes'), insight('920003001', 'unknown')]);
+  const titles = () => screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent);
+
+  test('the filter says 課綱沒寫到考試, and the results say how many courses could not be judged', async () => {
+    setup('合成', { courses: list, insightsMap });
+    expect(titles()).toHaveLength(4);
+    await userEvent.setup().click(within(screen.getByRole('group', { name: '快捷條件' })).getByRole('button', { name: '課綱沒寫到考試' }));
+    expect(titles()).toEqual(['合成甲']);
+    expect(screen.getByText('還有 1 門還沒上傳課綱、1 門沒寫清楚，沒列進來。')).toBeInTheDocument();
+  });
+
+  test('typing 不用考試 behaves like the filter, and the note is still there when nothing is left', () => {
+    setup('合成丁 不用考試', { courses: list, insightsMap });
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    expect(screen.getByText('還有 1 門還沒上傳課綱，沒列進來。')).toBeInTheDocument();
+  });
+
+  test('without an exam filter there is no note', () => {
+    setup('合成', { courses: list, insightsMap });
+    expect(screen.queryByText(/沒列進來/)).toBeNull();
+  });
+
+  test('each course says whether the syllabus is missing or just unclear', () => {
+    setup('合成', { courses: list, insightsMap });
+    const [clear, exam, unclear, missing] = screen.getAllByRole('article');
+    expect(clear).toHaveTextContent('課綱沒寫到考試');
+    expect(exam).not.toHaveTextContent(/還沒上傳課綱|考試沒寫清楚/);
+    expect(unclear).toHaveTextContent('考試沒寫清楚');
+    expect(missing).toHaveTextContent('還沒上傳課綱');
+    expect(missing).not.toHaveTextContent('考試沒寫清楚');
+  });
+
+  test('there is no 不分組 filter any more', async () => {
+    setup('合成', { courses: list, insightsMap });
+    expect(screen.queryByRole('button', { name: '不分組' })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: '多條件搜尋' }));
+    expect(screen.queryByRole('button', { name: '不分組' })).toBeNull();
+    expect(within(screen.getByRole('group', { name: '其他條件' })).getByRole('button', { name: '課綱沒寫到考試' })).toBeInTheDocument();
+  });
+});
+
+test('晚上 leaves out afternoon classes that only run into the evening', async () => {
+  const list = [make('930001001', { subNam: '合成傍晚', subTime: '二78E' }), make('930002001', { subNam: '合成夜間', subTime: '二EFG' })];
+  setup('合成', { courses: list });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+  await user.click(screen.getByRole('button', { name: '晚上' }));
+  expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['合成夜間']);
+  await user.click(screen.getByRole('button', { name: '下午' }));
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+});
+
+test('清除條件 keeps the typed words, and is only offered when there is a condition to clear', async () => {
+  const user = userEvent.setup();
+  const onQuery = vi.fn();
+  setup('統計學', { onQuery, onAskAi: vi.fn() });
+  await user.click(screen.getByRole('button', { name: '多條件搜尋' }));
+  await user.click(screen.getByRole('button', { name: '週五' }));
+  expect(screen.queryAllByRole('article')).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: '清除條件' }));
+  expect(onQuery).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent)).toEqual(['統計學']);
+  cleanup();
+  setup('查無此課', { onQuery, onAskAi: vi.fn() });
+  expect(screen.queryByRole('button', { name: '清除條件' })).toBeNull();
+  expect(screen.getByRole('button', { name: '讓小山幫我找' })).toBeInTheDocument();
+});
+
+test('資管所 shows graduate courses first even when the page defaults to undergraduate courses', async () => {
+  const list = [
+    make('940001001', { subNam: '合成大學部', subGde: '資管三甲', gdeType: '學士班' }),
+    make('940002001', { subNam: '合成碩士班', subGde: '資管碩一', gdeType: '碩士班' }),
+  ];
+  const titles = () => screen.getAllByRole('article').map((item) => within(item).getByRole('heading').textContent);
+  setup('資管所', { courses: list, defaultDegree: 'undergrad' });
+  expect(titles()).toEqual(['合成碩士班', '合成大學部']);
+  cleanup();
+  setup('資訊管理學系', { courses: list, defaultDegree: 'undergrad' });
+  expect(titles()).toEqual(['合成大學部']);
 });

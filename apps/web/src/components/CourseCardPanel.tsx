@@ -1,5 +1,5 @@
 import {
-  autoEnrollReason,
+  autoEnrollInfo,
   candidateScheduleSummary,
   evaluateEligibility,
   extractOfficialInsights,
@@ -9,18 +9,22 @@ import {
   parseClassName,
   parseClassUnits,
   registrationStage,
+  rolloverHint,
   safeExternalUrl,
+  selfRegistrationBlock,
+  syllabusNotUploaded,
   toScheduleCourse,
   type Course,
   type EnrollmentRules,
   type IdentityProfile,
   type ScheduleEntry,
+  type SeasonCalendar,
   type SyllabusInsights,
   type VerifiedAiCourseSummary,
 } from '@campusward/engine';
 import { Check, ChevronLeft, CircleAlert, ExternalLink, Heart, Plus, Sparkles } from 'lucide-react';
 import { useMemo } from 'react';
-import { CourseChips } from './CourseChips.tsx';
+import { CourseChips, courseChips } from './CourseChips.tsx';
 import { DAY_LABELS, formatCredits } from './labels.ts';
 
 export interface CourseCardPanelProps {
@@ -31,6 +35,8 @@ export interface CourseCardPanelProps {
   profile: IdentityProfile;
   rules: EnrollmentRules;
   termLabel: string;
+  /** 這學期的選課時程：加簽日期從這裡讀，沒給就不寫日期。 */
+  calendar?: SeasonCalendar | null;
   syllabusInsights?: SyllabusInsights;
   aiSummary?: VerifiedAiCourseSummary;
   onBack: () => void;
@@ -45,6 +51,55 @@ const practiceLabel = (course: Course) => {
   return meetings.length ? meetings.map((m) => m.label.replace(/^實習\s*/, '')).join('、') : '—';
 };
 
+const ADD_SIGN_CLOSED = /^(?:本?課程|也|亦|恕|且|原則上?)*不(?:開放|接受|受理|收)?(?:人工)?加簽$/;
+
+/** 備註裡老師對加簽的規定，照原文一句一句列；closed 是整門課不收加簽。 */
+export function addSignRules(note: string): { sentences: string[]; closed: boolean } {
+  const sentences = note.split(/[。；;\n]+/).map((sentence) => sentence.trim().replace(/^[:：/]|^\d+[.、]\s*/, '').trim()).filter((sentence) => sentence.includes('加簽'));
+  const closed = sentences.some((sentence) => sentence.split(/[，,、/]/).some((clause) => ADD_SIGN_CLOSED.test(clause.trim())));
+  return { sentences: [...new Set(sentences)], closed };
+}
+
+/** 時程檔裡「加簽清單」登記與確認的日期（例「2/18 09:00–2/21」）；沒寫就回 null，不自己編日期。 */
+export function addSignDates(calendar: SeasonCalendar | null | undefined): { register: string | null; confirm: string | null } {
+  const lines = (calendar?.phases ?? []).filter(({ id }) => id === 'add').flatMap(({ summary, officialTasks }) => [summary, ...officialTasks])
+    .flatMap((text) => text.split(/[。；;、]/)).filter((line) => line.includes('加簽') || line.includes('確認'));
+  const range = /\d+\/\d+(?:\s*\d+:\d+)?\s*[–~到至-]\s*\d+\/\d+(?:\s*\d+:\d+)?/;
+  const find = (test: (line: string) => boolean) => lines.filter(test).map((line) => range.exec(line)?.[0]).find(Boolean) ?? null;
+  return { register: find((line) => line.includes('加簽') && !/確認/.test(line)), confirm: find((line) => line.includes('「確認」')) };
+}
+
+/** 加簽一律在學校系統上做。備註有寫規定就直接攤開；其他課收成一行，要用再點。 */
+function AddSign({ note, calendar }: { note: string; calendar: SeasonCalendar | null | undefined }) {
+  const { sentences, closed } = addSignRules(note);
+  const dates = addSignDates(calendar);
+  // 加簽登記那幾天過了，時程檔就不再列登記日期。
+  const over = !dates.register && calendar?.phases.some(({ id, closed: ended }) => id === 'add' && ended);
+  return (
+    <details open={sentences.length > 0} className="text-sm">
+      <summary className="flex min-h-11 cursor-pointer items-center font-bold text-mist-ink">{closed ? '這門課不收加簽' : '沒選上，想加簽？'}</summary>
+      <div className="well space-y-1.5 rounded-xl px-3 py-2 text-xs leading-relaxed text-base-content/85">
+        {!closed && (
+          <>
+            {over
+              ? <p>這學期的加簽登記已經截止。</p>
+              : <p className="tabular">{dates.register && `${dates.register}：`}到學校選課系統的「加簽清單」登記，老師在系統上審，不收紙本。</p>}
+            {(!over || dates.confirm) && <p className="tabular">{dates.confirm && `${dates.confirm}：`}回系統看結果，要你確認的課就按「確認」，沒按就加不到。</p>}
+          </>
+        )}
+        {sentences.length > 0 && (
+          <div>
+            <p className="font-bold">老師寫的規定</p>
+            <ul className="list-disc pl-5">
+              {sentences.map((sentence) => <li key={sentence}>{sentence}</li>)}
+            </ul>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export function CourseCardPanel({
   course,
   allCourses,
@@ -53,6 +108,7 @@ export function CourseCardPanel({
   profile,
   rules,
   termLabel,
+  calendar,
   syllabusInsights,
   aiSummary,
   onBack,
@@ -67,8 +123,11 @@ export function CourseCardPanel({
   const inWishlist = Boolean(existingEntry);
   const isCandidate = candidateKeys.has(sc.key);
 
-  const autoReason = autoEnrollReason(sc, parsedClass, profile);
-  const isFixed = Boolean(autoReason) || existingEntry?.item.status === 'registered' || existingEntry?.item.status === 'enrolled';
+  const autoInfo = autoEnrollInfo(sc, parsedClass, profile);
+  // 確定不用登記的才算（灌檔、分派、大一英文）；本班的上下轉檔要看上學期，不能說不用登記。
+  const autoReason = autoInfo && !autoInfo.conditional ? autoInfo.reason : null;
+  const rollover = autoReason ? null : autoInfo?.conditional ? `${autoInfo.reason}。先去選課清單看有沒有` : rolloverHint(sc);
+  const selfBlock = autoReason ? null : selfRegistrationBlock(course.restrictionText);
   const stageInfo = registrationStage(sc, rules);
   const eligibility = evaluateEligibility(sc.eligibility, profile, { termLabel });
   const isBlocked = eligibility.status === 'blocked' || eligibility.status === 'unavailable';
@@ -86,15 +145,17 @@ export function CourseCardPanel({
 
   // 資格限制若已經出現在凹陷警示框裡，不重複在標籤列裡顯示同一條限制。
   const displayChips = useMemo(() => {
-    if (!isBlocked) return insights.chips;
-    return insights.chips.filter((chip) => !chip.label.includes('優先') && !chip.label.includes('限'));
-  }, [insights.chips, isBlocked]);
+    // 還沒上傳課綱寫在下面原本放課綱連結的位置，標籤列只補「考試沒寫清楚」。
+    const chips = syllabusNotUploaded(course) ? insights.chips : courseChips(course, insights, Boolean(syllabusInsights));
+    if (!isBlocked) return chips;
+    return chips.filter((chip) => !chip.label.includes('優先') && !chip.label.includes('限'));
+  }, [course, insights, isBlocked, syllabusInsights]);
 
   const when = candidateScheduleSummary(sc, DAY_LABELS, undefined, { clock: true }) || '時間未定';
   const categoryLabel = course.official.generalEducation || course.official.requirementKind || '選修';
-  const stageLabel = isFixed
-    ? `${autoReason ?? '不用登記'}，不用登記`
-    : `${stageInfo.stage === 1 ? '一階' : '二階'}登記${stageInfo.needsConfirm ? '（請在官方系統確認）' : ''}`;
+  const status = existingEntry?.item.status;
+  const stageLabel = autoReason
+    ?? (status === 'enrolled' ? '已選上' : status === 'registered' ? '已登記' : selfBlock ? '不能自己登記' : `${stageInfo.stage === 1 ? '一階' : '二階'}登記${stageInfo.needsConfirm ? '（請在官方系統確認）' : ''}`);
 
   // 同課多班比較表：只列有差別的欄位
   const siblings = useMemo(
@@ -116,7 +177,8 @@ export function CourseCardPanel({
       .filter((row) => row.here !== row.other);
   }, [course, sibling]);
 
-  const syllabusUrl = safeExternalUrl(course.links.syllabus, ['newdoc.nccu.edu.tw', 'qrysub.nccu.edu.tw']);
+  const noSyllabus = syllabusNotUploaded(course);
+  const syllabusUrl = noSyllabus ? null : safeExternalUrl(course.links.syllabus, ['newdoc.nccu.edu.tw', 'qrysub.nccu.edu.tw']);
   const remainingUrl = safeExternalUrl(course.links.remaining, ['selectcourse.nccu.edu.tw', 'qrysub.nccu.edu.tw']);
   const officialUrl = safeExternalUrl('https://qrysub.nccu.edu.tw/', ['qrysub.nccu.edu.tw']);
   const dcardUrl = safeExternalUrl(
@@ -152,6 +214,15 @@ export function CourseCardPanel({
             <span>{eligibility.reasons.join('；') || '這班有資格限制，你可能登記不到'}。</span>
           </div>
         )}
+
+        {selfBlock && (
+          <div role="alert" className="well grid grid-cols-[20px_minmax(0,1fr)] items-start gap-2 rounded-xl px-3 py-2.5 text-sm text-coral-ink">
+            <CircleAlert className="mt-0.5 size-4.5 shrink-0" aria-hidden="true" />
+            <span>{selfBlock}。</span>
+          </div>
+        )}
+
+        {rollover && <p className="well rounded-xl px-3 py-2.5 text-sm">{rollover}。</p>}
 
         <CourseChips chips={displayChips} />
 
@@ -195,7 +266,10 @@ export function CourseCardPanel({
           </div>
         )}
 
-        {insights.gradingItems.length > 0 && (
+        {syllabusInsights?.gradingTotalOk === false && insights.gradingItems.length > 0 && (
+          <p className="well rounded-xl px-3 py-2 text-xs text-base-content/85">課綱的配分加起來不是 100%，請直接看課綱。</p>
+        )}
+        {syllabusInsights?.gradingTotalOk !== false && insights.gradingItems.length > 0 && (
           <section aria-label="評分拆解" className="space-y-1">
             <h4 className="text-sm font-bold">評分拆解（課綱原文）</h4>
             <ul className="well divide-y divide-base-300 rounded-xl px-3 text-sm">
@@ -220,6 +294,8 @@ export function CourseCardPanel({
             </p>
           </section>
         )}
+
+        {!autoReason && <AddSign note={course.restrictionText} calendar={calendar} />}
 
         {sibling && compareRows.length > 0 && (
           <section aria-label="同課各班比較" className="space-y-1">
@@ -248,6 +324,7 @@ export function CourseCardPanel({
         )}
 
         <div className="flex flex-wrap gap-2 pt-1">
+          {noSyllabus && <span className="inline-flex min-h-11 items-center px-1 text-sm text-base-content/75">還沒上傳課綱</span>}
           {syllabusUrl && (
             <a href={syllabusUrl} target="_blank" rel="noopener noreferrer" className="raised inline-flex min-h-11 items-center gap-1 rounded-full px-3.5 text-sm font-bold text-mist-ink">
               課綱<ExternalLink className="size-3.5" aria-hidden="true" />

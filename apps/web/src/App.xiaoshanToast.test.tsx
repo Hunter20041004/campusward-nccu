@@ -86,16 +86,17 @@ describe('desktop AssistantDock undo vs mobile UndoToast', () => {
 describe('a key-free 小山 suggestion on a desktop', () => {
   const noKey = () => ({ hasKey: () => false, setKey: vi.fn(), removeKey: vi.fn(), generate: vi.fn() });
 
-  test('the free-slot search switches to 找課 and moves focus to the search box', async () => {
+  test('the free-slot suggestion answers right there with a course to preview', async () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} ai={noKey()} guide={false} />);
     await screen.findByText('115-1');
     await user.click(within(screen.getByRole('tablist', { name: '右側工作區' })).getByRole('tab', { name: '問小山' }));
     await user.click(screen.getByRole('button', { name: '幫我找週三下午的通識' }));
-    await vi.waitFor(() => expect(screen.getByRole('searchbox', { name: '搜課' })).toHaveFocus());
+    expect(await screen.findByRole('region', { name: '小山建議預覽' })).toHaveTextContent('週三下午通識');
+    expect(latest.planner?.entries).toHaveLength(0);
   });
 
-  test('the candidates suggestion switches to 候選清單 and focuses its heading', async () => {
+  test('the candidates suggestion previews the candidate, and only 套用 adds it', async () => {
     const user = userEvent.setup();
     render(<App catalog={fakeCatalog({}, rows)} storage={memoryStorage()} ai={noKey()} guide={false} />);
     await screen.findByText('115-1');
@@ -105,7 +106,11 @@ describe('a key-free 小山 suggestion on a desktop', () => {
     await user.type(box, '900003001');
     await user.click(await screen.findByRole('button', { name: '加入候選：機率論' }));
     await user.click(within(screen.getByRole('tablist', { name: '右側工作區' })).getByRole('tab', { name: '問小山' }));
-    await user.click(screen.getByRole('button', { name: '看候選清單裡排得進去的課' }));
-    await vi.waitFor(() => expect(screen.getByRole('heading', { name: '候選清單' })).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: '把候選清單裡排得進去的課加進課表' }));
+    const preview = await screen.findByRole('region', { name: '小山建議預覽' });
+    expect(preview).toHaveTextContent('機率論');
+    expect(latest.planner?.entries.map(({ course }) => course.title)).toEqual(['統計學']);
+    await user.click(within(preview).getByRole('button', { name: '套用' }));
+    expect(latest.planner?.entries.map(({ course }) => course.title)).toEqual(['統計學', '機率論']);
   });
 });

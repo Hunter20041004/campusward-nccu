@@ -1,0 +1,36 @@
+{
+  "term": "1152",
+  "fetchedAt": "2026-12-23T01:11:17.630Z",
+  "count": 2830,
+  "queries": 36,
+  "rowIssues": 0,
+  "issueSamples": [
+    "355107001: 不受信任的網址欄位 subLocUrl",
+    "356369001: 不受信任的網址欄位 subLocUrl",
+    "363846001: 不受信任的網址欄位 subLocUrl",
+    "363860001: 不受信任的網址欄位 subLocUrl",
+    "364788001: 不受信任的網址欄位 subLocUrl",
+    "461846001: 不受信任的網址欄位 subLocUrl",
+    "463871001: 不受信任的網址欄位 subLocUrl",
+    "463874001: 不受信任的網址欄位 subLocUrl",
+    "502794001: 不受信任的網址欄位 subLocUrl",
+    "070395001: 不受信任的網址欄位 subLocUrl",
+    "100742001: 不受信任的網址欄位 subLocUrl",
+    "045062001: 不受信任的網址欄位 subLocUrl",
+    "045064001: 不受信任的網址欄位 subLocUrl",
+    "100741001: 不受信任的網址欄位 subLocUrl",
+    "702801001: 不受信任的網址欄位 subLocUrl",
+    "702869001: 不受信任的網址欄位 subLocUrl",
+    "702927001: 不受信任的網址欄位 subLocUrl",
+    "703044021: 不受信任的網址欄位 subLocUrl",
+    "751822001: 不受信任的網址欄位 subLocUrl",
+    "752584001: 不受信任的網址欄位 subLocUrl"
+  ],
+  "crossCheck": {
+    "units": 16,
+    "unitQueries": 16,
+    "onlyInUnits": [],
+    "onlyInTimes": 16
+  },
+  "scheduleTextAnomalies": []
+}

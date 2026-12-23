@@ -681,3 +681,62 @@ describe('2026-12-13 review of the 小山 panel', () => {
     expect(within(preview).queryByRole('button', { name: '套用' })).not.toBeInTheDocument();
   });
 });
+
+describe('志願表模式沒有金鑰的小山', () => {
+  const thursday = [
+    courseOf('090121001', '風土、生活與產業', '四78', '人文通識'),
+    courseOf('090106001', '健康與生活', '四78', '自然通識'),
+    courseOf('090107001', '電影藝術', '三78', '人文通識'),
+  ];
+  const wishCatalog = new Map(thursday.map((course) => [toScheduleCourse(course).key, toScheduleCourse(course)]));
+  const rules = parseEnrollmentRules(enrollmentRules);
+  const wishlist = (codes: string[], overrides: Partial<AiPanelProps> = {}) => {
+    const planner = createPlannerState();
+    planner.plans[0]!.items = thursday.filter(({ code }) => codes.includes(code)).map((course) => ({ key: toScheduleCourse(course).key, attendance: 'sync' as const, status: 'planned' as const, locked: false }));
+    return setup([], { wishlistMode: true, planner, catalog: wishCatalog, courses: thursday, rules, profile: { level: 'undergrad', year: 2, className: '資管二甲' }, ...overrides });
+  };
+
+  test('看不懂就直說並給例子，不拿別的課充數，也不連網', async () => {
+    const { user, fetchImpl, onApply } = wishlist([]);
+    await ask(user, '我想修量子烘焙');
+    expect(screen.getByText(/我看不懂，換個說法，例如/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '小山建議預覽' })).not.toBeInTheDocument();
+    expect(onApply).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('輸入框的例句照打就做得到', async () => {
+    const { user } = wishlist([]);
+    const box = screen.getByLabelText('想怎麼排');
+    const example = box.getAttribute('placeholder')!.split('例如：')[1]!;
+    await ask(user, example);
+    expect(screen.getByRole('region', { name: '小山建議預覽' })).toHaveTextContent('電影藝術');
+  });
+
+  test('建議的句子按一下就直接做', async () => {
+    const briefing = { lines: ['課表還是空的。'], suggestions: [{ text: '幫我找週三下午的通識' }, { text: '週五不要有課，想修一門行銷相關的通識' }], mood: 'idle' as const };
+    const { user } = wishlist([], { briefing });
+    const asks = screen.getByRole('group', { name: '可以這樣問' });
+    // 這份課程資料裡沒有行銷的通識，這句就不放。
+    expect(within(asks).queryByRole('button', { name: /行銷/ })).not.toBeInTheDocument();
+    await user.click(within(asks).getByRole('button', { name: '幫我找週三下午的通識' }));
+    expect(screen.getByRole('region', { name: '小山建議預覽' })).toHaveTextContent('電影藝術');
+  });
+
+  test('檢查志願表時，撞時間的兩門課會列出來', async () => {
+    const { user } = wishlist(['090121001', '090106001']);
+    await ask(user, '檢查志願表');
+    expect(screen.getByText(/「風土、生活與產業」和「健康與生活」撞時間/)).toBeInTheDocument();
+  });
+
+  test('找課只給和志願表不撞的；套用後才會改', async () => {
+    const { user, onApply } = wishlist(['090121001']);
+    await ask(user, '找一門通識');
+    const preview = screen.getByRole('region', { name: '小山建議預覽' });
+    expect(within(preview).getByRole('list')).toHaveTextContent('電影藝術');
+    expect(within(preview).getByRole('list')).not.toHaveTextContent('健康與生活');
+    expect(onApply).not.toHaveBeenCalled();
+    await user.click(within(preview).getByRole('button', { name: '套用' }));
+    expect(onApply).toHaveBeenCalledWith([{ type: 'addToSchedule', key: toScheduleCourse(thursday[2]!).key }], '加入「電影藝術」');
+  });
+});

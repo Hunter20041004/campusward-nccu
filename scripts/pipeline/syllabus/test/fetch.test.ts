@@ -54,6 +54,15 @@ describe('syllabusTargets', () => {
     expect(targets).toEqual([{ code: '000211011', url: url('000211011') }]);
     expect(missing).toEqual(['000217001', '000217002', '000217003', '000217004']);
   });
+
+  test('the shared blank page for courses without a syllabus is never fetched', () => {
+    const { targets, missing } = syllabusTargets([
+      { code: '000211011', links: { syllabus: 'https://newdoc.nccu.edu.tw/teaschm/emptyforqry.htm' } },
+      { code: '000211012', links: { syllabus: url('000211012') } },
+    ]);
+    expect(targets.map(({ code }) => code)).toEqual(['000211012']);
+    expect(missing).toEqual(['000211011']);
+  });
 });
 
 describe('fetchSyllabusPages', () => {

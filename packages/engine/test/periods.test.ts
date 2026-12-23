@@ -53,6 +53,31 @@ describe('parseMeetings', () => {
     ]);
   });
 
+  // 115-2 地籍測量及實習：官方寫「三23456」，中間隔著 C、D（12:10–14:00）沒有課。
+  test('splits a run of codes that skips periods, so the free time in between stays free', () => {
+    expect(parseMeetings('三23456')).toEqual([
+      { day: 3, start: 550, end: 720, label: '三234' },
+      { day: 3, start: 850, end: 960, label: '三56' },
+    ]);
+    expect(parseMeetings('四CD78').map(({ label }) => label)).toEqual(['四CD', '四78']);
+    expect(parseMeetings('一12C').map(({ label }) => label)).toEqual(['一12', '一C']);
+    expect(parseMeetings('一1FG三34').map(({ label }) => label)).toEqual(['一1', '一FG', '三34']);
+  });
+
+  test('4, C, D and 5 are consecutive when all of them are written', () => {
+    expect(parseMeetings('三234CD56')).toEqual([{ day: 3, start: 550, end: 960, label: '三234CD56' }]);
+    expect(parseMeetings('三234D56').map(({ label }) => label)).toEqual(['三234', '三D56']);
+  });
+
+  test('covers exactly the periods written, never the ones skipped', () => {
+    const codes = fc.subarray(NCCU_PERIODS.map(({ code }) => code), { minLength: 1 });
+    fc.assert(fc.property(codes, (written) => {
+      const meetings = parseMeetings(`二${written.join('')}`);
+      expect(meetings.flatMap(({ start, end }) => periodsForRange(start, end).map(({ code }) => code))).toEqual(written);
+      expect(parseMeetings(formatMeetings(meetings))).toEqual(meetings);
+    }));
+  });
+
   test('returns no meetings for an empty or unscheduled time', () => {
     expect(parseMeetings('')).toEqual([]);
     expect(parseMeetings('未定')).toEqual([]);
@@ -62,6 +87,15 @@ describe('parseMeetings', () => {
 describe('formatMeetings', () => {
   test('formats meetings back to the official text', () => {
     expect(formatMeetings([{ day: 2, start: 610, end: 780, label: '' }])).toBe('二34C');
+  });
+
+  test('writes a skipped run as separate blocks, each on its own grid rows', () => {
+    const meetings = parseMeetings('三23456');
+    expect(formatMeetings(meetings)).toBe('三234三56');
+    expect(meetings.map((meeting) => gridPlacement(meeting))).toEqual([
+      { rowStart: 5, rowSpan: 3, codes: '234' },
+      { rowStart: 10, rowSpan: 2, codes: '56' },
+    ]);
   });
 
   test('round-trips any contiguous official period run', () => {

@@ -79,3 +79,10 @@ test('does not repeat under 其他說明 what 修課限制 already says', () => 
   }
   expect(restriction.length + withNotes.notes.informationNotes.length).toBeGreaterThan(0);
 });
+
+test('a course without a syllabus says so instead of linking to the school\'s blank page', () => {
+  const missing = rowToCourse(officialRow({ teaSchmUrl: 'https://newdoc.nccu.edu.tw/teaschm/emptyforqry.htm' }), { year: 115, semester: 1 }).course!;
+  render(<CourseDetails course={missing} id="d" />);
+  expect(screen.getByText('還沒上傳課綱')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /課綱/ })).toBeNull();
+});

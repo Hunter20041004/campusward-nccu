@@ -153,3 +153,10 @@ describe('first-visit guide', () => {
     expect(screen.queryByText('其他功能在右上角「更多」。')).toBeNull();
   });
 });
+
+test('names the menu items the way the menu does, and never promises a syllabus every course has', () => {
+  const text = GUIDE_SLIDES.map(({ body, phone }) => `${body}${phone ?? ''}`).join('');
+  expect(text).not.toMatch(/偏好與資格|畢業缺口|匯出與清除|沒有考試/);
+  for (const name of ['我的條件', '畢業還缺什麼', '匯出與資料', '另一份志願表']) expect(text).toContain(name);
+  expect(GUIDE_SLIDES.find(({ title }) => title === '課程詳情與官方資料')!.body).toContain('老師上傳課綱後');
+});

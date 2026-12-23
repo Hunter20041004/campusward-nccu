@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import enrollment11407 from '../../../data/rules/enrollment-11407.json' with { type: 'json' };
 import type { OfficialFields } from '../src/official/course.ts';
-import { checkEnrollmentRules, creditLimits, parseEnrollmentRules, registrationStage, type RuleReminder } from '../src/rules.ts';
+import { checkEnrollmentRules, creditLimits, creditMinimumNote, parseEnrollmentRules, registrationStage, type RuleReminder } from '../src/rules.ts';
 import type { PlanItem, ScheduleCourse, ScheduleEntry } from '../src/schedule/selection.ts';
 
 // 新增（計畫 1.9）：選課規則只提醒、不阻擋；每則附選課須知出處。
@@ -60,6 +60,17 @@ describe('credit limits', () => {
 
   test('does not apply undergraduate credit limits to graduate students', () => {
     expect(ids(checkEnrollmentRules(credits(3), { level: 'graduate', year: 1 }, rules))).toEqual([]);
+  });
+
+  test('delayed graduates only need one course: year four says so, later years are not held to 10 credits', () => {
+    const yearFour = checkEnrollmentRules(credits(3), undergrad(4), rules).find(({ id }) => id === 'credit-minimum');
+    expect(yearFour?.message).toMatch(/延畢生至少一門課就好。$/);
+    expect(checkEnrollmentRules(credits(3), undergrad(3), rules).find(({ id }) => id === 'credit-minimum')?.message).not.toContain('延畢');
+    expect(ids(checkEnrollmentRules(credits(3), undergrad(5), rules))).toEqual([]);
+    expect(creditLimits(undergrad(5), rules)).toEqual({ minimum: 1, maximum: 25 });
+    expect(creditMinimumNote(undergrad(4))).toBe('延畢生至少一門課就好。');
+    expect(creditMinimumNote(undergrad(2))).toBeNull();
+    expect(creditMinimumNote({ level: 'graduate', year: 4 })).toBeNull();
   });
 
   test('skips credit limits until the student sets their year', () => {

@@ -6,7 +6,7 @@ import { evaluateEligibility, type IdentityProfile } from '../eligibility.ts';
 import { validateInternshipSettings } from '../internship.ts';
 import { applyChanges, lockedRemovals, type ApplyResult, type Change, type PlannerState, type Preferences } from '../plans.ts';
 import type { EnrollmentRules } from '../rules.ts';
-import { formatClassName, isAutoEnrolledForStudent, isClassRequiredCourse, parseClassName } from '../schedule/classPlan.ts';
+import { autoEnrollInfo, formatClassName, isAutoEnrolledForStudent, isClassRequiredCourse, parseClassName } from '../schedule/classPlan.ts';
 import type { PlanItem, ScheduleCourse } from '../schedule/selection.ts';
 import { simulateWishlist } from '../wishlist.ts';
 import { validateSchedule, type ScheduleValidation, type Violation } from './validate.ts';
@@ -305,6 +305,7 @@ const sameSubject = (course: ScheduleCourse) => `${(course.code ?? course.key).s
  * 志願表模式：AI 移出本班必修時只在預覽提醒、不擋（學生可能想延後修），但不能悄悄移掉（2026-12-15 真金鑰實測：
  * 「週五不想有課」被模型直接移出資管一必修計算機概論）。依每個方案「實際少掉」的課判斷（含切換方案前改的那份；
  * 不在志願表的課移出是空操作，不提醒）；同一方案還有同一科別班（改排別班）不算移出。自動備案不算。
+ * 上下轉檔的課（不確定學校會不會放）可以移，但要講學校那邊可能還在；本班必修已經有上面那一則，不重複。
  */
 function requiredRemovalWarnings(
   applied: Extract<ApplyResult, { status: 'applied' }>,
@@ -323,7 +324,13 @@ function requiredRemovalWarnings(
     }));
     return diff.removed.flatMap((key): Violation[] => {
       const course = catalog.get(key);
-      if (!course || warned.has(key) || remaining.has(sameSubject(course)) || !isClassRequiredCourse(course, className)) return [];
+      if (!course || warned.has(key) || remaining.has(sameSubject(course))) return [];
+      if (!isClassRequiredCourse(course, className)) {
+        const auto = autoEnrollInfo(course, className, context.profile);
+        if (!auto?.conditional) return [];
+        warned.add(key);
+        return [{ code: 'eligibility-review', message: `${course.title} 只是從課表拿掉。${auto.reason}，不要就去學校系統退選。`, courseKeys: [key] }];
+      }
       warned.add(key);
       return [{
         code: 'required-course-removed',
@@ -398,6 +405,7 @@ export function applyAiChangeSet(
       const course = catalog.get(key);
       return existing?.status === 'registered'
         || existing?.status === 'enrolled'
+        // 只擋確定會放好的（灌檔、分派、大一英文）；上下轉檔不確定，移出時改用提醒（requiredRemovalWarnings）。
         || Boolean(course && isAutoEnrolledForStudent(course, studentClass, context.profile));
     };
     for (const change of changes) {

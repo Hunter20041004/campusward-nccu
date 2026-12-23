@@ -3,25 +3,28 @@
 // - 時段群組＝同階段重疊連通分量（含從備註解析的實習時段）；
 // - 預設分層排法（所有第一志願先於備案，同層保留原序）；
 // - 「假如每門都有位子」官方規則分發模擬（一階先於二階、灌檔分派優先保留、衝堂與同課異班、分發門數上限、學分上限；明說不是機率）；
-// - 一階／二階登記清單與動態序號間距（含一階結果標記後的二階重算）；
+// - 一階／二階登記清單，志願序 1、2、3…（含一階結果標記後的二階重算、要先確認的課、不能自己登記的課）；
 // - 志願表感知的衝堂檢查與加退選保留／不保留引導。
 
 import type { SeasonPhaseId } from './calendar.ts';
 import { normalizeSearchText } from './catalog.ts';
-import { extractExtraExamEvents, extractPracticeMeetings } from './courseInsights.ts';
+import { extractExtraExamEvents, extractPracticeMeetings, selfRegistrationBlock } from './courseInsights.ts';
 import { evaluateEligibility, type IdentityProfile } from './eligibility.ts';
 import type { CourseEvent } from './official/course.ts';
 import type { Meeting } from './periods.ts';
 import {
   courseCategory,
   creditLimits,
+  creditMinimumNote,
   registrationStage,
   type CourseCategory,
   type EnrollmentRules,
 } from './rules.ts';
 import {
-  autoEnrollReason,
+  autoEnrollInfo,
+  isClassAutoEnrolled,
   parseClassName,
+  rolloverHint,
   type ClassName,
 } from './schedule/classPlan.ts';
 import {
@@ -79,13 +82,21 @@ export function isDuplicateTitleDifferentCode(first: ScheduleCourse, second: Sch
   return first.code.slice(0, 6) !== second.code.slice(0, 6);
 }
 
-/** 這門課對學生是否為不用自己登記（灌檔／分派／轉檔／大一英文，或學生已標成 registered／enrolled）。 */
-export function entryAutoEnrollInfo(entry: ScheduleEntry, profile: IdentityProfile): { isFixed: boolean; reason: string | null } {
-  if (entry.item.status === 'enrolled') return { isFixed: true, reason: '已選上' };
-  if (entry.item.status === 'registered') return { isFixed: true, reason: '已灌檔，不用登記' };
+/** 備註寫明整門課不讓學生自己登記時的原因；自己登記不到，所以不進登記清單。 */
+const selfBlockReason = (entry: ScheduleEntry) => selfRegistrationBlock(entry.course.restrictionText ?? '');
+
+/**
+ * 這門課對學生是否為不用自己登記（灌檔／分派／轉檔／大一英文，或學生已標成 registered／enrolled）。
+ * conditional＝要看上學期有沒有修過（上下轉檔），學生得先去選課清單確認。
+ */
+export function entryAutoEnrollInfo(entry: ScheduleEntry, profile: IdentityProfile): { isFixed: boolean; reason: string | null; conditional: boolean } {
+  if (entry.item.status === 'enrolled') return { isFixed: true, reason: '已選上', conditional: false };
+  if (entry.item.status === 'registered') return { isFixed: true, reason: '已灌檔，不用登記', conditional: false };
   const className: ClassName | null = profile.className ? parseClassName(profile.className) : null;
-  const reason = autoEnrollReason(entry.course, className, profile);
-  return reason ? { isFixed: true, reason } : { isFixed: false, reason: null };
+  // 要申請或報名才由系上加的課（移地教學、程式檢定），開課班級寫了全系也不會每個人都有；本班的必修灌檔才算。
+  const ownRequired = className !== null && entry.course.official?.requirementKind === '必修' && isClassAutoEnrolled(entry.course, className);
+  const info = !ownRequired && selfBlockReason(entry) ? null : autoEnrollInfo(entry.course, className, profile);
+  return info ? { isFixed: true, ...info } : { isFixed: false, reason: null, conditional: false };
 }
 
 export interface SlotGroup {
@@ -108,7 +119,7 @@ export interface SinglePerTermGroup {
 }
 
 export interface SlotAnalysis {
-  /** 不用登記（灌檔／分派／已選上）的課。 */
+  /** 不用登記（灌檔／分派／已選上）的課；上下轉檔（conditional）也算在這裡。 */
   fixedEntries: ScheduleEntry[];
   /** 需要登記的志願課（保持原 items 順序）。 */
   wishlistEntries: ScheduleEntry[];
@@ -337,7 +348,8 @@ export interface SimulationWarning {
     | 'stage-limit-30'
     | 'no-backup'
     | 'duplicate-title'
-    | 'distribution-cap';
+    | 'distribution-cap'
+    | 'not-self-register';
   severity: 'warn' | 'info';
   message: string;
   courseKeys: string[];
@@ -401,6 +413,12 @@ export function simulateWishlist(
     // 結果期／加退選：未標記的不算進實際學分
     if (phase === 'res' || phase === 'add') {
       rejected[entry.course.key] = { reason: '待確認' };
+      return;
+    }
+
+    const selfBlock = selfBlockReason(entry);
+    if (selfBlock) {
+      rejected[entry.course.key] = { reason: `登記不到（${selfBlock}）` };
       return;
     }
 
@@ -470,15 +488,35 @@ export function simulateWishlist(
 
   const credits = totalCredits(got);
 
+  // 備註寫明不能自己登記的課：不算進兩階段的登記門數，也不提醒它的順序和備案。
+  const registrable = (entry: ScheduleEntry) => !selfBlockReason(entry);
+  const stage1Register = stage1Wishlist.filter(registrable);
+  const stage2Register = stage2Queue.filter(registrable);
+
   // 必出提醒（裁判 §3.3）
+  // 0. 不能自己登記的課（已標選上的不用再說）
+  analysis.wishlistEntries.forEach((entry) => {
+    const reason = selfBlockReason(entry);
+    if (!reason || got.some((g) => g.course.key === entry.course.key)) return;
+    warnings.push({
+      kind: 'not-self-register',
+      severity: 'warn',
+      message: `「${entry.course.title}」不會放進登記清單：${reason}。`,
+      courseKeys: [entry.course.key],
+    });
+  });
+
   // 1. 登記課跟灌檔／分派課衝堂（J4）
-  analysis.wishlistEntries.forEach((wish) => {
+  analysis.wishlistEntries.filter(registrable).forEach((wish) => {
     const fixedHit = analysis.fixedEntries.find((fixed) => entriesOverlap(fixed, wish));
     if (fixedHit) {
+      const fixedTitle = fixedHit.course.title;
       warnings.push({
         kind: 'auto-clash',
         severity: 'warn',
-        message: `「${wish.course.title}」跟不用登記的「${fixedHit.course.title}」衝堂，這門會落選，除非把「${fixedHit.course.title}」設不保留或退選。`,
+        message: entryAutoEnrollInfo(fixedHit, profile).conditional
+          ? `「${wish.course.title}」跟「${fixedTitle}」衝堂。如果學校有幫你放好「${fixedTitle}」，這門會落選，除非把「${fixedTitle}」設不保留或退選。`
+          : `「${wish.course.title}」跟不用登記的「${fixedTitle}」衝堂，這門會落選，除非把「${fixedTitle}」設不保留或退選。`,
         courseKeys: [wish.course.key, fixedHit.course.key],
       });
     }
@@ -486,10 +524,11 @@ export function simulateWishlist(
 
   // 2. 第一志願是二階、備案是一階（J3）
   analysis.stage2BeforeStage1.forEach(({ stage2, stage1 }) => {
+    if (!registrable(stage2) || !registrable(stage1)) return;
     warnings.push({
       kind: 'stage2-before-stage1',
       severity: 'warn',
-      message: `「${stage2.course.title}」（二階）排在「${stage1.course.title}」（一階）前面，但一階會先把「${stage1.course.title}」分給你；想讓二階優先，要在二階前把一階那門設「不保留」（沒上仍保有它）。`,
+      message: `「${stage2.course.title}」（二階）排在「${stage1.course.title}」（一階）前面，但一階會先分發「${stage1.course.title}」。選上後想換成「${stage2.course.title}」：二階登記它，並把「${stage1.course.title}」設「不保留」。沒換到，「${stage1.course.title}」還在。`,
       courseKeys: [stage2.course.key, stage1.course.key],
     });
   });
@@ -500,7 +539,7 @@ export function simulateWishlist(
       warnings.push({
         kind: 'credit-minimum',
         severity: 'warn',
-        message: `如果每門都有位子，目前拿到 ${credits} 學分，低於下限 ${limits.minimum} 學分；學分不足，該學期的學分與成績都不計（需於期限內申請減修）。`,
+        message: `如果每門都有位子，目前拿到 ${credits} 學分，低於下限 ${limits.minimum} 學分；學分不足，該學期的學分與成績都不計（需於期限內申請減修）。${creditMinimumNote(profile) ?? ''}`,
         courseKeys: [],
       });
     }
@@ -515,20 +554,20 @@ export function simulateWishlist(
   }
 
   // 4. 每階段超過 30 科提醒
-  if (stage1Wishlist.length > regLimit) {
+  if (stage1Register.length > regLimit) {
     warnings.push({
       kind: 'stage-limit-30',
       severity: 'warn',
-      message: `一階清單目前有 ${stage1Wishlist.length} 門，超過官方登記上限 ${regLimit} 科。`,
-      courseKeys: stage1Wishlist.map((e) => e.course.key),
+      message: `一階清單目前有 ${stage1Register.length} 門，超過官方登記上限 ${regLimit} 科。`,
+      courseKeys: stage1Register.map((e) => e.course.key),
     });
   }
-  if (stage2Queue.length > regLimit) {
+  if (stage2Register.length > regLimit) {
     warnings.push({
       kind: 'stage-limit-30',
       severity: 'warn',
-      message: `二階清單目前有 ${stage2Queue.length} 門，超過官方登記上限 ${regLimit} 科。`,
-      courseKeys: stage2Queue.map((e) => e.course.key),
+      message: `二階清單目前有 ${stage2Register.length} 門，超過官方登記上限 ${regLimit} 科。`,
+      courseKeys: stage2Register.map((e) => e.course.key),
     });
   }
 
@@ -537,14 +576,14 @@ export function simulateWishlist(
     warnings.push({
       kind: 'duplicate-title',
       severity: 'warn',
-      message: `「${title}」有兩門代碼前六碼不同的課，若兩門都選上會在加簽退課後被當成重複修習刪除。`,
+      message: `「${title}」排了兩門不同課號的課，只能留一門。兩門都選上的話，加簽退課結束後會被當成重複修習刪掉。`,
       courseKeys: dupes.map((e) => e.course.key),
     });
   });
 
   // 6. 二階單門沒有備案提醒
   analysis.slotGroups
-    .filter((group) => group.stage === 2 && group.entries.length === 1)
+    .filter((group) => group.stage === 2 && group.entries.length === 1 && registrable(group.entries[0]!))
     .forEach((group) => {
       const only = group.entries[0]!;
       warnings.push({
@@ -573,20 +612,23 @@ export function simulateWishlist(
     got,
     rejected,
     credits,
-    stage1Count: stage1Wishlist.length,
-    stage2Count: stage2Queue.length,
+    stage1Count: stage1Register.length,
+    stage2Count: stage2Register.length,
     warnings,
   };
 }
 
-// ── 一階／二階登記清單與動態序號（規格 4.6、5；裁判 §3.1、§3.4）──
+// ── 一階／二階登記清單（規格 4.6、5；裁判 §3.1、§3.4）──
 
 export interface RegistrationItem {
   entry: ScheduleEntry;
+  /** 志願序 1、2、3…：學校只要求 01 到 99、不重複，越小越優先。 */
   rank: number;
   needsStageConfirm: boolean;
-  /** 一階結果還沒標記時，若與一階課重疊或同科，附條件說明。 */
+  /** 跟一階課重疊或同科時，說明要先做什麼（換課要設「不保留」），或什麼情況就不用登記。 */
   conditionalNote?: string;
+  /** 上下轉檔的課：及格才會自動放好，沒修過要自己登記。 */
+  rolloverHint?: string;
 }
 
 export interface OmittedRegistrationItem {
@@ -594,12 +636,24 @@ export interface OmittedRegistrationItem {
   reason: string;
 }
 
+export interface ReasonedEntry {
+  entry: ScheduleEntry;
+  reason: string;
+}
+
 export interface RegistrationList {
   stage: 1 | 2;
+  /** 這個階段要自己登記的課，順序就是志願順序。 */
   items: RegistrationItem[];
   omitted: OmittedRegistrationItem[];
+  /** 學校可能已經放好的課（上下轉檔）：先去選課清單看，沒有才登記。 */
+  confirmFirst: ReasonedEntry[];
+  /** 備註寫明不能自己登記的課：不在 items 裡，要告訴學生為什麼。 */
+  notSelfRegister: ReasonedEntry[];
   /** 一階落選並自動帶入二階重新登記的專業課。 */
   readdedFromStage1: ScheduleEntry[];
+  /** 二階時還沒標一階結果的一階課：沒上就要重新登記，所以一定要列給學生看。 */
+  unmarkedStage1: ScheduleEntry[];
   exceedsLimit: boolean;
   limit: number;
 }
@@ -613,13 +667,25 @@ export function buildRegistrationList(
 ): RegistrationList {
   const analysis = buildSlotGroups(entries, rules, { profile, ...(options.termLabel ? { termLabel: options.termLabel } : {}) });
   const limit = rules.registrationLimits?.initial ?? 30;
-  const isBlocked = (entry: ScheduleEntry) => {
-    const status = evaluateEligibility(entry.course.eligibility, profile, options.termLabel ? { termLabel: options.termLabel } : {}).status;
-    return status === 'blocked' || status === 'unavailable';
+  const blockedReason = (entry: ScheduleEntry): string | null => {
+    const { status, reasons } = evaluateEligibility(entry.course.eligibility, profile, options.termLabel ? { termLabel: options.termLabel } : {});
+    return status === 'blocked' || status === 'unavailable' ? reasons[0]?.replace(/。$/, '') ?? '你的資格登記不到' : null;
   };
+  const isBlocked = (entry: ScheduleEntry) => blockedReason(entry) !== null;
 
-  const eligibleWishlist = analysis.wishlistEntries.filter((entry) => Boolean(entry.course.code) && !isBlocked(entry));
   const stageInfo = (entry: ScheduleEntry) => registrationStage(entry.course, rules);
+  // 一階清單只放一階的課；二階全部科目都開放，一階沒處理到的也還要處理。
+  const inThisStage = (entry: ScheduleEntry) => (stage === 1 ? stageInfo(entry).stage === 1 : entry.item.stage1Result !== 'got');
+
+  const eligibleWishlist = analysis.wishlistEntries.filter((entry) => Boolean(entry.course.code) && !isBlocked(entry) && !selfBlockReason(entry));
+  const notSelfRegister: ReasonedEntry[] = analysis.wishlistEntries.flatMap((entry) => {
+    const reason = selfBlockReason(entry) ?? (entry.course.code ? blockedReason(entry) : null);
+    return reason && inThisStage(entry) ? [{ entry, reason }] : [];
+  });
+  const confirmFirst: ReasonedEntry[] = analysis.fixedEntries.flatMap((entry) => {
+    const { conditional, reason } = entryAutoEnrollInfo(entry, profile);
+    return conditional && reason && entry.course.code && !isBlocked(entry) && inThisStage(entry) ? [{ entry, reason }] : [];
+  });
 
   const stage1All = eligibleWishlist.filter((entry) => stageInfo(entry).stage === 1);
 
@@ -631,30 +697,39 @@ export function buildRegistrationList(
   if (stage === 1) {
     rawEntries = stage1All;
   } else {
-    const anyStage1Marked = stage1All.some((entry) => entry.item.stage1Result !== undefined);
     const stage1Won = stage1All.filter((entry) => entry.item.stage1Result === 'got');
     const stage1Lost = stage1All.filter((entry) => entry.item.stage1Result === 'lost');
+    const stage1Unmarked = stage1All.filter((entry) => entry.item.stage1Result === undefined);
+    const order = new Map(analysis.wishlistEntries.map((entry, index) => [entry.course.key, index]));
+    const isAhead = (first: ScheduleEntry, second: ScheduleEntry) => order.get(first.course.key)! < order.get(second.course.key)!;
+    const clashes = (first: ScheduleEntry, second: ScheduleEntry) => entriesOverlap(first, second) || isSameSubject(first.course, second.course);
+    const titles = (list: readonly ScheduleEntry[]) => list.map(({ course }) => `「${course.title}」`).join('');
 
     // 依原本 items 順序交錯排入（保留一階落選課原本的優先序）
     const lostKeys = new Set(stage1Lost.map((e) => e.course.key));
     const candidates = eligibleWishlist.filter((entry) => stageInfo(entry).stage === 2 || lostKeys.has(entry.course.key));
 
     for (const candidate of candidates) {
-      const wonBlocker = stage1Won.find((won) => entriesOverlap(won, candidate) || isSameSubject(won.course, candidate.course));
-      if (wonBlocker) {
+      const blockers = stage1Won.filter((won) => clashes(won, candidate));
+      const preferred = blockers.find((won) => isAhead(won, candidate));
+      if (preferred) {
         omitted.push({
           entry: candidate,
-          reason: isSameSubject(wonBlocker.course, candidate.course)
-            ? `一階已選上「${wonBlocker.course.title}」另一班，不用再登記`
-            : `一階已選上同時段的「${wonBlocker.course.title}」，不用再登記`,
+          reason: isSameSubject(preferred.course, candidate.course)
+            ? `一階已選上「${preferred.course.title}」另一班，不用再登記`
+            : `一階已選上同時段的「${preferred.course.title}」，不用再登記`,
         });
         continue;
       }
-      if (!anyStage1Marked) {
-        const unmarkedBlocker = stage1All.find((s1) => entriesOverlap(s1, candidate) || isSameSubject(s1.course, candidate.course));
-        if (unmarkedBlocker) {
-          conditionalNotes.set(candidate.course.key, `如果一階已選上「${unmarkedBlocker.course.title}」，這門就不用登記`);
-        }
+      // 排得比已選上的還前面，就是更想要這門：留著，講怎麼換（須知 8-2(四)5、選課說明「換課、換班」）。
+      const unmarked = stage1Unmarked.filter((entry) => clashes(entry, candidate));
+      const unmarkedPreferred = unmarked.find((entry) => isAhead(entry, candidate));
+      if (blockers.length) {
+        conditionalNotes.set(candidate.course.key, `想換成這門：先把${titles(blockers)}設「不保留」，這門設「保留」。沒換到，${titles(blockers)}還在。`);
+      } else if (unmarkedPreferred) {
+        conditionalNotes.set(candidate.course.key, `如果一階已選上「${unmarkedPreferred.course.title}」，這門就不用登記`);
+      } else if (unmarked.length) {
+        conditionalNotes.set(candidate.course.key, `如果一階選上${titles(unmarked)}又想換成這門：先把${titles(unmarked)}設「不保留」，這門設「保留」。`);
       }
       rawEntries.push(candidate);
     }
@@ -663,15 +738,15 @@ export function buildRegistrationList(
     readdedFromStage1 = stage1Lost.filter((e) => placed.has(e.course.key));
   }
 
-  const count = rawEntries.length;
-  const gap = count <= 9 ? 10 : Math.max(1, Math.floor(99 / count));
   const items: RegistrationItem[] = rawEntries.map((entry, index) => {
     const note = conditionalNotes.get(entry.course.key);
+    const hint = rolloverHint(entry.course);
     return {
       entry,
-      rank: (index + 1) * gap,
+      rank: index + 1,
       needsStageConfirm: stageInfo(entry).needsConfirm,
       ...(note ? { conditionalNote: note } : {}),
+      ...(hint ? { rolloverHint: hint } : {}),
     };
   });
 
@@ -679,7 +754,10 @@ export function buildRegistrationList(
     stage,
     items,
     omitted,
+    confirmFirst,
+    notSelfRegister,
     readdedFromStage1,
+    unmarkedStage1: stage === 2 ? stage1All.filter((entry) => entry.item.stage1Result === undefined) : [],
     exceedsLimit: items.length > limit,
     limit,
   };
@@ -688,8 +766,18 @@ export function buildRegistrationList(
 /** 產出給剪貼簿或手機「傳給自己（系統分享）」的純文字清單（網址裡不放清單）。 */
 export function formatRegistrationShareText(list: RegistrationList, stage: 1 | 2, termLabel: string): string {
   const header = `Campusward ${termLabel} 第${stage === 1 ? '一' : '二'}階段登記清單（共 ${list.items.length} 門）`;
-  const rows = list.items.map(({ rank, entry }) => `${String(rank).padStart(2, '0')}  ${entry.course.code ?? ''}  ${entry.course.title}`);
-  return [header, ...rows, '提醒：每一門都要填志願序號，按「儲存並執行目前設定」看到「作業完成」才算成功。'].join('\n');
+  const line = (entry: ScheduleEntry) => `${entry.course.code ?? ''}  ${entry.course.title}`;
+  const rows = list.items.map(({ rank, entry }) => `${rank}  ${line(entry)}`);
+  const checkFirst = list.confirmFirst.length
+    ? ['先看選課清單，沒有這幾門才登記：', ...list.confirmFirst.map(({ entry }) => line(entry))]
+    : [];
+  const unmarked = list.unmarkedStage1.length ? ['這幾門一階沒上才要登記：', ...list.unmarkedStage1.map(line)] : [];
+  return [header, ...rows, ...checkFirst, ...unmarked, '存檔後看到「作業完成」才算登記好。'].join('\n');
+}
+
+/** 學校「批量登記」吃的格式：九碼課號用半形逗號隔開，沒有空格和換行，順序就是志願順序。 */
+export function formatBatchCodes(list: RegistrationList): string {
+  return list.items.flatMap(({ entry }) => entry.course.code ?? []).join(',');
 }
 
 // ── 志願表感知的衝堂檢查（規格 4.7、裁判 §3.7）──
@@ -798,6 +886,17 @@ export interface AddDropGuidance {
   commonReminders: string[];
 }
 
+/**
+ * 加退選遞補時，已選上的課會不會擋住這門（須知 8-2(五)3、8-5 3.C）：
+ * 時間重疊、科目名稱相同，或同屬每學期限 1 門的類別（002、031、032、045）。回傳給學生看的說法，不擋回 null。
+ */
+function addDropClash(won: ScheduleCourse, wait: ScheduleCourse, overlap: boolean, singlePrefixes: readonly string[]): string | null {
+  if (isSameSubject(won, wait) || isDuplicateTitleDifferentCode(won, wait)) return '是同一科';
+  if (overlap) return '衝堂';
+  const prefix = singlePrefixes.find((code) => won.code?.startsWith(code) && wait.code?.startsWith(code));
+  return prefix ? `都是${SINGLE_PREFIX_LABELS[prefix] ?? '同一類'}，一學期只能一門` : null;
+}
+
 export function buildAddDropGuidance(
   entries: readonly ScheduleEntry[],
   profile: IdentityProfile,
@@ -807,11 +906,16 @@ export function buildAddDropGuidance(
   const cards: AddDropCard[] = [];
   const addDropLimit = rules.registrationLimits?.addDrop ?? 50;
 
-  // 已選上（含不用登記）的課，用來判斷單門遞補課是否不與任何已選上課衝堂
+  // 已選上（含不用登記）的課：擋得住遞補的課
   const gotEntries = [
-    ...analysis.fixedEntries,
+    ...analysis.fixedEntries.filter((e) => e.item.result !== 'dropped' && e.item.result !== 'lost'),
     ...analysis.wishlistEntries.filter((e) => e.item.result === 'got'),
   ];
+  const singlePrefixes = rules.codePrefixes.singlePerTerm ?? DEFAULT_SINGLE_PREFIXES;
+  const blockersOf = (wait: ScheduleEntry) => gotEntries.flatMap((won) => {
+    const why = addDropClash(won.course, wait.course, entriesOverlap(won, wait), singlePrefixes);
+    return why && won.course.key !== wait.course.key ? [{ won, why }] : [];
+  });
 
   // 加退選階段不再區分一／二階：依跨階段實際時段重疊建立連通群組（維持原本志願順序）
   const wishlist = analysis.wishlistEntries;
@@ -851,43 +955,52 @@ export function buildAddDropGuidance(
     // 全組只剩「不要了」就不主動提醒補課
     if (activeEntries.length === 0) continue;
 
-    // 單門遞補且不跟任何已選上／不用登記的課衝堂
-    if (groupEntries.length === 1 && waits.length === 1) {
-      const w = waits[0]!;
-      const clashesGot = gotEntries.some((g) => g.course.key !== w.course.key && entriesOverlap(g, w));
-      if (!clashesGot) {
-        cards.push({
-          id: `add-${w.course.key}`,
-          situation: 'unconflicted-wait',
-          title: w.course.title,
-          entries: [w],
-          advice: `「${w.course.title}」目前在遞補中，且不與任何已選上課程衝堂：有缺額就會自動補上，不想要的話請自行刪除。`,
-        });
-        continue;
-      }
-    }
+    // 遞補中的課分三種：想換過去（排在擋住它的課前面，或被別格的課擋住）、排在已選上的後面、沒有課擋著。
+    const blocked = waits.map((wait) => ({ wait, blockers: blockersOf(wait) })).filter(({ blockers }) => blockers.length);
+    const behind = blocked.filter(({ wait, blockers }) => blockers.every(({ won: other }) => {
+      const position = groupEntries.indexOf(other);
+      return position >= 0 && position < groupEntries.indexOf(wait);
+    })).map(({ wait }) => wait);
+    const swaps = blocked.filter(({ wait }) => !behind.includes(wait));
+    const free = waits.filter((wait) => !blocked.some((item) => item.wait === wait));
 
     const groupId = `addgrp-${first.course.key}`;
+    swaps.forEach(({ wait, blockers }, index) => {
+      const title = wait.course.title;
+      const wonTitles = blockers.map(({ won: other }) => `「${other.course.title}」`).join('');
+      const clashText = blockers.map(({ won: other, why }) => `和已選上的「${other.course.title}」${why}`).join('，');
+      const leftover = index === swaps.length - 1 && behind.length
+        ? `${behind.map(({ course }) => `「${course.title}」`).join('')}排在後面，也可以刪掉。`
+        : '';
+      cards.push({
+        id: index === 0 ? groupId : `${groupId}-${wait.course.key}`,
+        situation: 'backup-won',
+        title: `${title}／${blockers[0]!.won.course.title}`,
+        entries: groupEntries,
+        advice: `「${title}」${clashText}，有缺額也不會自動補上。想換：把${wonTitles}設「不保留」，把「${title}」設「保留」，補上後${wonTitles}會被換掉。不想換：把「${title}」從遞補清單刪掉。${leftover}`,
+      });
+    });
+    // 沒被擋住的遞補課：自己一格，或同格已經有課選上，都直接等。
+    if (groupEntries.length === 1 || won) {
+      free.forEach((wait) => cards.push({
+        id: `add-${wait.course.key}`,
+        situation: 'unconflicted-wait',
+        title: wait.course.title,
+        entries: [wait],
+        advice: `「${wait.course.title}」在遞補中，沒有課擋著：有缺額就會自動補上。不想要就自己刪除。`,
+      }));
+      if (groupEntries.length === 1 && waits.length) continue;
+    }
+
     if (won) {
-      const wonIndex = groupEntries.indexOf(won);
-      const waitsBeforeWon = waits.filter((w) => groupEntries.indexOf(w) < wonIndex);
-      if (waitsBeforeWon.length > 0) {
-        const target = waitsBeforeWon[0]!;
+      if (!swaps.some(({ blockers }) => blockers.some(({ won: other }) => other === won))) {
         cards.push({
-          id: groupId,
-          situation: 'backup-won',
-          title: `${target.course.title}／${won.course.title}`,
-          entries: groupEntries,
-          advice: `你選上備案「${won.course.title}」，志願排在前面的「${target.course.title}」還在遞補。想繼續等它：在選課清單把「${won.course.title}」設「不保留」、在遞補清單把「${target.course.title}」設「保留」，並先刪除同格其他不要的遞補課。滿意備案就維持「保留」並刪掉遞補。`,
-        });
-      } else {
-        cards.push({
-          id: groupId,
+          id: swaps.length ? `${groupId}-won` : groupId,
           situation: 'first-won',
           title: won.course.title,
           entries: groupEntries,
-          advice: waits.length
-            ? `「${won.course.title}」已選上。同格還在遞補中的「${waits.map((w) => w.course.title).join('、')}」建議刪除（會佔加退選 ${addDropLimit} 科上限）；不刪也不會擠掉已保留的課。`
+          advice: behind.length
+            ? `「${won.course.title}」已選上。同格還在遞補中的「${behind.map((w) => w.course.title).join('、')}」建議刪除（會佔加退選 ${addDropLimit} 科上限）；不刪也不會擠掉已保留的課。`
             : `「${won.course.title}」已選上，這格不用動。`,
         });
       }
@@ -900,16 +1013,16 @@ export function buildAddDropGuidance(
         advice: `「${first.course.title}」一階落選後未被列入遞補，加退選期間可以直接重新登記。`,
         fillSlotKey: first.course.key,
       });
-    } else if (waits.length > 0 || lost.length > 0) {
-      const waitText = waits.length ? `還在遞補中：${waits.map((w) => w.course.title).join('、')}。` : '';
+    } else if (free.length > 0 || lost.length > 0) {
+      const waitText = free.length ? `還在遞補中：${free.map((w) => w.course.title).join('、')}。` : '';
       const lostText = lost.length ? `未列入遞補：${lost.map((l) => l.course.title).join('、')}（加退選可直接重新登記）。` : '';
       cards.push({
-        id: groupId,
+        id: swaps.length ? `${groupId}-lost` : groupId,
         situation: 'all-lost',
-        title: (waits[0] ?? lost[0] ?? first).course.title,
+        title: (free[0] ?? lost[0] ?? first).course.title,
         entries: groupEntries,
         advice: `這格目前都沒選上。${waitText}${lostText}可以查看剩餘名額，或找同時段還能加選的課。`,
-        fillSlotKey: (waits[0] ?? lost[0] ?? first).course.key,
+        fillSlotKey: (free[0] ?? lost[0] ?? first).course.key,
       });
     }
   }

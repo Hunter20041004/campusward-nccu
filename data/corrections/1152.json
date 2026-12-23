@@ -1,0 +1,96 @@
+{
+  "source": "人工核對學校 115-2 課程備註後補上的遠距上課時間（官方「上課時間」欄是「未定或彈性」，每週時間只寫在備註）。鍵為「學期:課號」，只套用在同學期同課號。",
+  "corrections": {
+    "1152:070416001": {
+      "correctionId": "nccu-1152-taica-070416001",
+      "deliveryMode": "asynchronous-optional",
+      "meetings": [],
+      "events": [
+        {
+          "label": "同步考試（下午）",
+          "date": "2027-04-15"
+        },
+        {
+          "label": "同步考試（下午）",
+          "date": "2027-06-10"
+        }
+      ],
+      "deliveryNote": "官方備註：遠距上課時間見教學大綱，可非同步。"
+    },
+    "1152:070419001": {
+      "correctionId": "nccu-1152-taica-070419001",
+      "deliveryMode": "asynchronous-optional",
+      "meetings": [
+        {
+          "day": 4,
+          "start": 740,
+          "end": 910,
+          "label": "週四 12:20–15:10"
+        }
+      ],
+      "deliveryNote": "官方備註：遠距上課，每週四 12:20–15:10，可非同步。"
+    },
+    "1152:070420001": {
+      "correctionId": "nccu-1152-taica-070420001",
+      "deliveryMode": "asynchronous-optional",
+      "meetings": [
+        {
+          "day": 1,
+          "start": 1110,
+          "end": 1280,
+          "label": "週一 18:30–21:20"
+        }
+      ],
+      "deliveryNote": "官方備註：遠距上課，每週一 18:30–21:20，可非同步。"
+    },
+    "1152:070447001": {
+      "correctionId": "nccu-1152-taica-070447001",
+      "deliveryMode": "asynchronous-optional",
+      "meetings": [
+        {
+          "day": 4,
+          "start": 1100,
+          "end": 1270,
+          "label": "週四 18:20–21:10"
+        }
+      ],
+      "events": [
+        {
+          "label": "實體期中考，時間待確認",
+          "date": "2027-04-17"
+        },
+        {
+          "label": "實體期末考，時間待確認",
+          "date": "2027-06-17"
+        }
+      ],
+      "deliveryNote": "官方備註：遠距上課，每週四 18:20–21:10，可非同步。"
+    },
+    "1152:070448001": {
+      "correctionId": "nccu-1152-taica-070448001",
+      "deliveryMode": "asynchronous-optional",
+      "meetings": [
+        {
+          "day": 1,
+          "start": 560,
+          "end": 740,
+          "label": "週一 09:20–12:20"
+        }
+      ],
+      "deliveryNote": "官方備註：遠距上課，每週一 09:20–12:20，非同步的規定見教學大綱。"
+    },
+    "1152:070449001": {
+      "correctionId": "nccu-1152-taica-070449001",
+      "deliveryMode": "asynchronous-optional",
+      "meetings": [
+        {
+          "day": 3,
+          "start": 850,
+          "end": 1030,
+          "label": "週三 14:10–17:10"
+        }
+      ],
+      "deliveryNote": "官方備註：遠距上課，每週三 14:10–17:10，可非同步。"
+    }
+  }
+}

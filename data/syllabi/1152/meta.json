@@ -1,0 +1,22 @@
+{
+  "term": "1152",
+  "fetchedAt": "2026-12-23T01:11:33.469Z",
+  "pages": 2009,
+  "parsed": 2009,
+  "notUploaded": 0,
+  "missing": 821,
+  "failed": 0,
+  "scrubHits": {
+    "classroom_code": 1,
+    "email": 72,
+    "email_obfuscated": 2,
+    "extension": 42,
+    "landline": 1,
+    "line": 4,
+    "link_key": 1,
+    "meeting_link": 3,
+    "social": 8,
+    "student_id_context": 6,
+    "ta_name": 4
+  }
+}

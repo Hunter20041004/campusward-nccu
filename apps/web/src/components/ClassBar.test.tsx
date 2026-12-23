@@ -53,9 +53,9 @@ describe('ClassBar', () => {
   test('lists this term\'s required courses of the class from the official 開課班級, and adds them all in one change', async () => {
     const user = userEvent.setup();
     const props = setup({ className: '資訊二', level: 'undergrad', year: 2 });
-    const region = screen.getByRole('region', { name: '資訊二 本學期必修' });
-    expect(region).toHaveTextContent('本學期必修 4 門');
-    expect(region).toHaveTextContent('以系上公告為準');
+    const region = screen.getByRole('region', { name: '資訊二，我們找到的必修' });
+    expect(region).toHaveTextContent('我們找到的必修 4 門');
+    expect(region).toHaveTextContent('再對一次系上的必修科目表');
     expect(region).not.toHaveTextContent('人工智慧導論');
     await user.click(within(region).getByRole('button', { name: '全部排入' }));
     expect(props.onAddCourses).toHaveBeenCalledWith(
@@ -68,7 +68,7 @@ describe('ClassBar', () => {
     const user = userEvent.setup();
     const busy = make('900001001', { subNam: '已排的課', subTime: '二234' });
     const props = setup({ className: '資管二' }, { entries: [entry(busy)] });
-    const region = screen.getByRole('region', { name: '資管二 本學期必修' });
+    const region = screen.getByRole('region', { name: '資管二，我們找到的必修' });
     expect(region).toHaveTextContent('週三 234');
     await user.click(within(region).getByRole('button', { name: '全部排入' }));
     expect(props.onAddCourses).toHaveBeenCalledWith([keyOf('306047011')], '已排入資管二必修 1 門');
@@ -77,7 +77,7 @@ describe('ClassBar', () => {
   test('unticked courses are left out', async () => {
     const user = userEvent.setup();
     const props = setup({ className: '資訊二' });
-    const region = screen.getByRole('region', { name: '資訊二 本學期必修' });
+    const region = screen.getByRole('region', { name: '資訊二，我們找到的必修' });
     await user.click(within(region).getByRole('checkbox', { name: /機率論/ }));
     await user.click(within(region).getByRole('button', { name: '排入勾選的 3 門' }));
     expect(vi.mocked(props.onAddCourses).mock.calls[0]![0]).not.toContain(keyOf('703017001'));
@@ -85,7 +85,7 @@ describe('ClassBar', () => {
 
   test('courses already on the timetable are marked and not added again; all done collapses to one line', () => {
     setup({ className: '資訊二' }, { entries: ['703007001', '703008001', '703017001', '703056001'].map((code) => entry(courses.find((course) => course.code === code)!)) });
-    const region = screen.getByRole('region', { name: '資訊二 本學期必修' });
+    const region = screen.getByRole('region', { name: '資訊二，我們找到的必修' });
     expect(region).toHaveTextContent('4 門都在課表上');
     expect(within(region).queryByRole('button', { name: '全部排入' })).toBeNull();
   });
@@ -94,7 +94,7 @@ describe('ClassBar', () => {
     const user = userEvent.setup();
     const busy = make('900001001', { subNam: '社團課', subTime: '三D56' });
     const props = setup({ className: '資訊二' }, { entries: [entry(busy)] });
-    const region = screen.getByRole('region', { name: '資訊二 本學期必修' });
+    const region = screen.getByRole('region', { name: '資訊二，我們找到的必修' });
     expect(region).toHaveTextContent('機率論：每一班都和「社團課」衝堂');
     await user.click(within(region).getByRole('button', { name: '搜尋機率論' }));
     expect(props.onSearch).toHaveBeenCalledWith('機率論');
@@ -103,8 +103,8 @@ describe('ClassBar', () => {
   test('department-wide required courses are only listed as "maybe", one click each', async () => {
     const user = userEvent.setup();
     const props = setup({ className: '經濟二' });
-    const region = screen.getByRole('region', { name: '經濟二 本學期必修' });
-    expect(region).toHaveTextContent('本學期必修 1 門');
+    const region = screen.getByRole('region', { name: '經濟二，我們找到的必修' });
+    expect(region).toHaveTextContent('我們找到的必修 1 門');
     // 2026-11-18 起不用先點開：收起來時學生會以為必修只有上面那一門。
     await user.click(within(region).getByRole('button', { name: /加入個體經濟學/ }));
     expect(props.onAddCourses).toHaveBeenCalledWith([keyOf('000356001')], '已加入「個體經濟學」');
@@ -116,31 +116,31 @@ describe('ClassBar', () => {
   describe('department courses with no year on them', () => {
     test('are shown without a click, and the heading says the count above is not the whole list', () => {
       setup({ className: '經濟二' });
-      const region = screen.getByRole('region', { name: '經濟二 本學期必修' });
-      expect(region).toHaveTextContent('本學期必修 1 門，另有 1 門系上必修沒標年級');
+      const region = screen.getByRole('region', { name: '經濟二，我們找到的必修' });
+      expect(region).toHaveTextContent('我們找到的必修 1 門，另有 1 門系上必修沒標年級');
       expect(within(region).getByRole('group', { name: '沒標年級的系上必修' })).toHaveTextContent('個體經濟學');
       expect(within(region).getByRole('button', { name: /加入個體經濟學/ })).toBeVisible();
     });
 
     test('a class with none named for it is told to check the department list, not that nothing was found', () => {
       setup({ className: '經濟一' });
-      const region = screen.getByRole('region', { name: '經濟一 本學期必修' });
+      const region = screen.getByRole('region', { name: '經濟一，我們找到的必修' });
       expect(region).not.toHaveTextContent('沒有找到');
-      expect(region).toHaveTextContent('官方沒有標明哪些是經濟一的必修');
+      expect(region).toHaveTextContent('學校沒標明哪些是經濟一的必修');
       expect(within(region).getByRole('button', { name: /加入個體經濟學/ })).toBeVisible();
     });
 
     test('they are still never added by 全部排入', async () => {
       const user = userEvent.setup();
       const props = setup({ className: '經濟二' });
-      await user.click(within(screen.getByRole('region', { name: '經濟二 本學期必修' })).getByRole('button', { name: '全部排入' }));
+      await user.click(within(screen.getByRole('region', { name: '經濟二，我們找到的必修' })).getByRole('button', { name: '全部排入' }));
       expect(props.onAddCourses).toHaveBeenLastCalledWith([keyOf('000358001')], '已排入經濟二必修 1 門');
     });
 
-    test('says what the source is in plain words and keeps 以系上公告為準', () => {
+    test('says what the source is in plain words and sends them to the department list', () => {
       setup({ className: '資訊二' });
-      const region = screen.getByRole('region', { name: '資訊二 本學期必修' });
-      expect(region).toHaveTextContent('以系上公告為準');
+      const region = screen.getByRole('region', { name: '資訊二，我們找到的必修' });
+      expect(region).toHaveTextContent('再對一次系上的必修科目表');
       expect(region).not.toHaveTextContent('依官方開課班級');
       expect(region).not.toHaveTextContent('沒標年級');
     });
@@ -165,8 +165,8 @@ describe('ClassBar', () => {
     test('are listed in their own group with one-click add, and counted in the heading', async () => {
       const user = userEvent.setup();
       const props = setup({ className: '財政一甲' }, { courses: outside });
-      const region = screen.getByRole('region', { name: '財政一甲 本學期必修' });
-      expect(region).toHaveTextContent('本學期必修 2 門，另有 1 門別系開給你們班的課');
+      const region = screen.getByRole('region', { name: '財政一甲，我們找到的必修' });
+      expect(region).toHaveTextContent('我們找到的必修 2 門，另有 1 門別系開給你們班的課');
       const group = within(region).getByRole('group', { name: '別系開給你們班的課' });
       expect(group).toHaveTextContent('初級會計學（一）');
       await user.click(within(group).getByRole('button', { name: /加入初級會計學（一）/ }));
@@ -175,14 +175,14 @@ describe('ClassBar', () => {
 
     test('a section the note says is enrolled for the class is part of the required list', () => {
       setup({ className: '財政一甲' }, { courses: outside });
-      const region = screen.getByRole('region', { name: '財政一甲 本學期必修' });
+      const region = screen.getByRole('region', { name: '財政一甲，我們找到的必修' });
       expect(within(region).getByRole('checkbox', { name: /統計學（一）/ })).toBeChecked();
       expect(within(region).getByRole('checkbox', { name: /財政學/ })).toBeChecked();
     });
 
     test('another class of the same year does not get them', () => {
       setup({ className: '財政一乙' }, { courses: outside });
-      const region = screen.getByRole('region', { name: '財政一乙 本學期必修' });
+      const region = screen.getByRole('region', { name: '財政一乙，我們找到的必修' });
       expect(region).not.toHaveTextContent('初級會計學');
       expect(within(region).queryByRole('group', { name: '別系開給你們班的課' })).toBeNull();
     });
@@ -250,13 +250,13 @@ describe('ClassBar', () => {
     await user.keyboard('星象三');
     expect(box).toHaveValue('星象三');
     // 框裡和下面講的要是同一個系級：認不出來的時候不列資訊二的必修、不能一鍵排入。
-    expect(screen.queryByRole('region', { name: '資訊二 本學期必修' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '資訊二，我們找到的必修' })).toBeNull();
     expect(screen.queryByRole('button', { name: '全部排入' })).toBeNull();
     expect(screen.getByText(/找不到「星象三」這個系級/)).toBeInTheDocument();
     // 離開輸入框：文字改回已存的系級，並說明。
     await user.tab();
     expect(box).toHaveValue('資訊二');
-    expect(screen.getByRole('region', { name: '資訊二 本學期必修' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '資訊二，我們找到的必修' })).toBeInTheDocument();
     expect(screen.getByText(/找不到「星象三」這個系級，系級維持「資訊二」/)).toBeInTheDocument();
   });
 
@@ -267,11 +267,44 @@ describe('ClassBar', () => {
     expect(screen.queryByText(/找不到/)).toBeNull();
   });
 
+  // 2026-12-22 模擬新手：先按「大一」，填系級的框整個消失，什麼都沒排。
+  test('picking only a year asks for the class next and lists that year', async () => {
+    const user = userEvent.setup();
+    render(<Live initial={{}} />);
+    await user.click(screen.getByRole('radio', { name: '大二' }));
+    const select = screen.getByRole('combobox', { name: /再選你的班/ });
+    const listed = within(select).getAllByRole('option').map((option) => (option as HTMLOptionElement).value).filter(Boolean);
+    expect(listed).toEqual(expect.arrayContaining(['資訊二', '資管二甲', '資管二乙', '經濟二']));
+    expect(listed).not.toContain('資管二');
+    expect(listed.every((value) => value.includes('二'))).toBe(true);
+    await user.selectOptions(select, '資管二甲');
+    expect(screen.getByRole('region', { name: '資管二甲，我們找到的必修' })).toBeInTheDocument();
+  });
+
+  test('typing only the department offers its classes as buttons, and leaving the box keeps them', async () => {
+    const user = userEvent.setup();
+    render(<Live initial={{}} />);
+    const box = screen.getByRole('combobox', { name: '系級' });
+    await user.type(box, '資管');
+    await user.tab();
+    expect(box).toHaveValue('資管');
+    await user.click(within(screen.getByRole('group', { name: '選你的班' })).getByRole('button', { name: '資管二甲' }));
+    expect(screen.getByRole('region', { name: '資管二甲，我們找到的必修' })).toBeInTheDocument();
+  });
+
+  test('a class that is not split this term is not reported as unknown', async () => {
+    const user = userEvent.setup();
+    render(<Live initial={{}} />);
+    await user.type(screen.getByRole('combobox', { name: '系級' }), '資訊二甲');
+    expect(screen.queryByText(/找不到/)).toBeNull();
+    expect(screen.getByRole('region', { name: '資訊二甲，我們找到的必修' })).toHaveTextContent('離散數學');
+  });
+
   test('after 全部排入 the focus moves to the "all on the timetable" line instead of dropping to the page', async () => {
     const user = userEvent.setup();
     render(<Live initial={{ className: '資訊二', level: 'undergrad', year: 2 }} />);
     await user.click(screen.getByRole('button', { name: '全部排入' }));
-    expect(document.activeElement).toBe(screen.getByText(/本學期必修 4 門都在課表上/).closest('p'));
+    expect(document.activeElement).toBe(screen.getByText(/我們找到的必修 4 門都在課表上/).closest('p'));
   });
 
   // 易用性審查 #5：桌機的系級面板按「全部排入」後還開著，蓋住剛排進去的 1–2 節。排進去就收起來，焦點回到系級鈕。
@@ -328,7 +361,7 @@ test('desktop class settings stay behind a compact summary and remain available 
   const summary = screen.getByRole('button', { name: '系級設定：資訊二' });
   await userEvent.setup().click(summary);
   expect(screen.getByRole('combobox', { name: '系級' })).toHaveValue('資訊二');
-  expect(screen.getByRole('region', { name: '資訊二 本學期必修' })).toHaveTextContent('本學期必修');
+  expect(screen.getByRole('region', { name: '資訊二，我們找到的必修' })).toHaveTextContent('我們找到的必修');
   await userEvent.setup().click(summary);
   expect(screen.queryByRole('combobox', { name: '系級' })).toBeNull();
 });

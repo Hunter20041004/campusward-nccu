@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { Meeting } from '../src/periods.ts';
+import { parseMeetings, type Meeting } from '../src/periods.ts';
 import type { CourseEvent, Delivery } from '../src/official/course.ts';
 import {
   addCourse,
@@ -358,5 +358,26 @@ describe('exam against exam', () => {
       { course: course('a', '甲課', [], { events: [exam('期中考', '2026-11-04')] }), item: item('a') },
       { course: course('b', '乙課', [], { events: [exam('期中考', '2026-11-11')] }), item: item('b') },
     ])).toEqual([]);
+  });
+});
+
+// 115-2「三23456」這種跳號的節次：中間沒課的時段可以排別的課。
+describe('a course whose periods skip the lunch break', () => {
+  const survey = course('a', '地籍測量及實習', parseMeetings('三23456'));
+  const placed = [{ course: survey, item: item('a') }];
+
+  test('only clashes with courses in the periods it really uses', () => {
+    expect(findClashes(placed, course('b', '午間課', parseMeetings('三CD')))).toEqual([]);
+    expect(findClashes(placed, course('c', '早上課', parseMeetings('三4')))).toEqual(['a']);
+    expect(findClashes(placed, course('d', '下午課', parseMeetings('三D56')))).toEqual(['a']);
+  });
+
+  test('is reported once even when both blocks overlap', () => {
+    expect(findConflicts([...placed, { course: course('e', '整天課', parseMeetings('三234CD56')), item: item('e') }])).toHaveLength(1);
+  });
+
+  test('shows both blocks with their own times', () => {
+    expect(candidateScheduleSummary(survey, LABELS)).toBe('週三 234・週三 56');
+    expect(candidateScheduleSummary(survey, LABELS, undefined, { clock: true })).toBe('週三 234（09:10–12:00）・週三 56（14:10–16:00）');
   });
 });

@@ -32,8 +32,9 @@ const RICH_INSIGHTS = {
       reportHeavy: true,
       groupWork: 'yes' as const,
       attendanceTracked: true,
+      gradingTotalOk: true,
       gradingItems: [{ label: '學期報告', weight: '60%', quote: '學期報告 60%' }],
-      chips: [{ label: '沒有考試' as const, kind: 'good' as const }, { label: '報告 60%', kind: 'neutral' as const }],
+      chips: [{ label: '課綱沒寫到考試' as const, kind: 'good' as const }, { label: '報告 60%', kind: 'neutral' as const }],
       summaryText: '地方創生個案討論，沒有考試，以報告為主。',
     },
     '090106001': {
@@ -43,8 +44,9 @@ const RICH_INSIGHTS = {
       reportHeavy: true,
       groupWork: 'none' as const,
       attendanceTracked: true,
+      gradingTotalOk: true,
       gradingItems: [{ label: '報告', weight: '40%', quote: '書面報告 40%' }],
-      chips: [{ label: '沒有考試' as const, kind: 'good' as const }, { label: '不分組', kind: 'good' as const }],
+      chips: [{ label: '課綱沒寫到考試' as const, kind: 'good' as const }],
       summaryText: '生活健康議題，沒有考試也不分組。',
     },
     '090101001': {
@@ -54,6 +56,7 @@ const RICH_INSIGHTS = {
       reportHeavy: false,
       groupWork: 'none' as const,
       attendanceTracked: false,
+      gradingTotalOk: true,
       gradingItems: [{ label: '期末考', weight: '100%', quote: '期末考 100%' }],
       chips: [{ label: '考試 100%', kind: 'neutral' as const }],
       summaryText: '歐洲建築風格導覽。',
@@ -115,6 +118,39 @@ describe('wishlist app shell and single animated Xiaoshan', () => {
     expect(screen.queryByRole('navigation', { name: '選課季時程' })).toBeNull();
   });
 
+  // 換學期後，舊學期排的課會整個看不到：要說一聲還在、看得到，而且不能拿來改或登記。
+  test('after a new term arrives, last term\'s plan is announced, viewable and read-only', async () => {
+    const user = userEvent.setup();
+    const storage = memoryStorage();
+    const first = render(<App catalog={fakeCatalog({}, RICH_ROWS)} storage={storage} />);
+    await screen.findByText('115-1');
+    await searchAndAdd(user, '風土', '風土、生活與產業');
+    first.unmount();
+
+    const base = fakeCatalog({}, RICH_ROWS);
+    const terms = [...await base.listTerms(), { term: '1152', count: 1, fetchedAt: '2026-12-23T00:00:00.000Z' }];
+    const next = fakeCatalog({}, [officialRow({ subNum: '090121001', subNam: '下學期的課', y: '115', s: '2' })]);
+    render(<App
+      catalog={{ ...base, listTerms: async () => terms, loadCourses: (term) => (term === '1152' ? next : base).loadCourses(term) }}
+      storage={storage}
+    />);
+    await screen.findByText('115-2');
+    expect(screen.getByText(/你之前排的 115-1 還留著/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '看 115-1' }));
+    await screen.findByText('115-1');
+    expect(screen.getByRole('region', { name: '我的志願表' })).toHaveTextContent('風土、生活與產業');
+
+    await user.click(rightTabs().getByRole('tab', { name: '找課' }));
+    await user.type(screen.getByRole('searchbox', { name: '搜課' }), '計算機');
+    await user.click(await screen.findByRole('button', { name: '加入課表：計算機概論' }));
+    expect(screen.getByText('沒有套用：這是 115-1 的課表，只能看，不能改。')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '我的志願表' })).not.toHaveTextContent('計算機概論');
+
+    await user.click(screen.getByRole('button', { name: '更多' }));
+    await user.click(screen.getByRole('menuitem', { name: /看 115-2 的課表/ }));
+    await screen.findByText('115-2');
+  });
+
   test('explains when course data cannot be loaded', async () => {
     render(<App catalog={fakeCatalog({ listTerms: async () => { throw new Error('offline'); } })} storage={memoryStorage()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('課程資料暫時載入不了');
@@ -158,14 +194,14 @@ describe('core wishlist tasks (spec §12)', () => {
     expect(within(grid).getByRole('button', { name: /程式設計一(?!・實習)/ })).not.toHaveTextContent('不用登記');
   });
 
-  test('Task 2 & 3: filters by 沒有考試/核心通識, stacks backups without conflict, promotes backup & reorders whole list', async () => {
+  test('Task 2 & 3: filters by 課綱沒寫到考試/核心通識, stacks backups without conflict, promotes backup & reorders whole list', async () => {
     const user = userEvent.setup();
     render(<App catalog={richCatalog()} storage={memoryStorage()} now={() => new Date('2026-12-20T10:00:00+08:00')} />);
     await screen.findByText('115-1');
 
-    // Filter with 沒有考試
+    // Filter with 課綱沒寫到考試
     await user.click(rightTabs().getByRole('tab', { name: '找課' }));
-    await user.click(await screen.findByRole('button', { name: '沒有考試' }));
+    await user.click(await screen.findByRole('button', { name: '課綱沒寫到考試' }));
     const results = screen.getByRole('list', { name: '搜尋結果' });
     expect(results).toHaveTextContent('風土、生活與產業');
     expect(results).toHaveTextContent('健康與生活');
@@ -173,6 +209,9 @@ describe('core wishlist tasks (spec §12)', () => {
 
     // Add both overlapping Stage 2 courses as backups
     await user.click(screen.getByRole('button', { name: '加入課表：風土、生活與產業' }));
+    // 同時段的課預設收起來，要排備案就展開。
+    expect(screen.queryByRole('button', { name: '加入課表：健康與生活' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /另有 \d+ 門會衝堂（展開）/ }));
     await user.click(screen.getByRole('button', { name: '加入課表：健康與生活' }));
 
     // Stacked into one cell, NOT marked as conflict

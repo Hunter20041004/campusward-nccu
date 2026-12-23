@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  asksForGraduate,
   countActiveCatalogFilters,
   filterCandidateCourses,
   formatTargetGroup,
@@ -7,6 +8,7 @@ import {
   offeringDepartments,
   parseTargetGroup,
   searchCourses,
+  syllabusNotUploaded,
 } from '../src/catalog.ts';
 import { rowToCourse, type Course } from '../src/official/course.ts';
 import type { Meeting } from '../src/periods.ts';
@@ -43,6 +45,15 @@ describe('filterCandidateCourses', () => {
     const courses = [candidate('split', [{ day: 2, start: 490, end: 600 }, { day: 4, start: 790, end: 900 }])];
     expect(filterCandidateCourses(courses, { weekdays: [2], dayparts: ['afternoon'] })).toEqual([]);
     expect(keys(filterCandidateCourses(courses, { weekdays: [4], dayparts: ['afternoon'] }))).toEqual(['split']);
+  });
+
+  test('晚上 means the class starts at 18:10 or later, not a late-afternoon class that runs into the evening', () => {
+    const courses = [
+      candidate('afternoon-into-evening', [{ day: 2, start: 970, end: 1140 }]),
+      candidate('evening', [{ day: 2, start: 1090, end: 1200 }]),
+    ];
+    expect(keys(filterCandidateCourses(courses, { dayparts: ['evening'] }))).toEqual(['evening']);
+    expect(keys(filterCandidateCourses(courses, { dayparts: ['afternoon'] }))).toEqual(['afternoon-into-evening']);
   });
 
   test('matches flexible courses without treating async capability as the chosen schedule', () => {
@@ -263,4 +274,100 @@ describe('searchCourses filters for finding courses', () => {
   test('can exclude early periods', () => {
     expect(codes(searchCourses(courses, { excludePeriods: ['A', 'B', '1'] }))).toEqual(['900102001', '900103001', '900105001', '900106001']);
   });
+});
+
+// 系所全名、慣用簡稱與研究所的寫法，都要對得回官方開課班級的簡稱。
+describe('searching by department name', () => {
+  const make = (subNum: string, subGde: string, extra: Record<string, unknown> = {}): Course => {
+    const { course } = rowToCourse(officialRow({ subNum, subNam: `合成課${subNum.slice(3, 6)}`, subGde, lmtKind: '', ...extra }), TERM);
+    if (!course) throw new Error('row rejected');
+    return course;
+  };
+  const courses = [
+    make('900201001', '資管三甲資管三乙', { gdeType: '學士班' }),
+    make('900202001', '資管碩一資管碩二', { gdeType: '碩士班' }),
+    make('900203001', '資博學一', { gdeType: '博士班' }),
+    make('900204001', '資訊三', { gdeType: '學士班' }),
+    make('900205001', '資碩工一資碩計一', { gdeType: '碩士班' }),
+    make('900206001', '歐文法二', { gdeType: '學士班' }),
+    make('900207001', '東南越一', { gdeType: '學士班' }),
+    make('900208001', '日文一', { gdeType: '學士班' }),
+    make('900209001', '台文所', { gdeType: '學士班' }),
+    make('900210001', '台文碩一', { gdeType: '碩士班' }),
+    make('900211001', '創國學一', { gdeType: '學士班' }),
+  ];
+  const find = (text: string) => searchCourses(courses, { text, matchDetails: true }).map(({ code }) => code);
+
+  test('the official full name finds the department', () => {
+    expect(find('資訊管理學系')).toEqual(['900201001', '900202001', '900203001']);
+    expect(find('資訊科學系')).toEqual(['900204001', '900205001']);
+    expect(find('日本語文學系')).toEqual(['900208001']);
+    expect(find('創新國際學院')).toEqual(['900211001']);
+  });
+
+  test('the everyday names people actually type work too', () => {
+    expect(find('資訊管理系')).toEqual(find('資訊管理學系'));
+    expect(find('資科系')).toEqual(['900204001', '900205001']);
+    expect(find('日語系')).toEqual(['900208001']);
+    expect(find('法文組')).toEqual(['900206001']);
+    expect(find('越文組')).toEqual(['900207001']);
+    expect(find('臺灣文學研究所')).toEqual(['900210001', '900209001']);
+  });
+
+  test('asking for a graduate institute lists the graduate courses first', () => {
+    expect(find('資管所')).toEqual(['900202001', '900203001', '900201001']);
+    expect(find('台文所')).toEqual(['900210001', '900209001']);
+    expect(find('資管系')).toEqual(['900201001', '900202001', '900203001']);
+    expect(find('資訊管理研究所')).toEqual(['900202001', '900203001']);
+    expect(find('資管碩')).toEqual(['900202001']);
+    expect(asksForGraduate('資管所')).toBe(true);
+    expect(asksForGraduate('統計學 資管碩士班')).toBe(true);
+    expect(asksForGraduate('資管系')).toBe(false);
+    expect(asksForGraduate('研究所')).toBe(false);
+  });
+
+  test('a full name still combines with other keywords', () => {
+    expect(find('資訊管理學系 合成課202')).toEqual(['900202001']);
+  });
+});
+
+describe('evening classes', () => {
+  const make = (subNum: string, subTime: string): Course => rowToCourse(officialRow({ subNum, subNam: '合成課', subTime, lmtKind: '' }), TERM).course!;
+  const courses = [make('900301001', '二78E'), make('900302001', '二EFG'), make('900303001', '三FG'), make('900304001', '二34')];
+  const find = (search: Parameters<typeof searchCourses>[1]) => searchCourses(courses, search).map(({ code }) => code);
+
+  test('only classes that start at 18:10 or later', () => {
+    expect(find({ evening: true })).toEqual(['900302001', '900303001']);
+    expect(find({ evening: true, weekdays: [2] })).toEqual(['900302001']);
+  });
+
+  test('another time of day picked together is an alternative', () => {
+    expect(find({ evening: true, periods: ['3', '4'] })).toEqual(['900302001', '900303001', '900304001']);
+  });
+});
+
+describe('syllabusNotUploaded', () => {
+  const course = (teaSchmUrl: string): Course => rowToCourse(officialRow({ teaSchmUrl }), TERM).course!;
+
+  test('the school links every course without a syllabus to the same blank page', () => {
+    expect(syllabusNotUploaded(course('https://newdoc.nccu.edu.tw/teaschm/emptyforqry.htm'))).toBe(true);
+    expect(syllabusNotUploaded(course(''))).toBe(true);
+  });
+
+  test('a real syllabus page counts as uploaded', () => {
+    expect(syllabusNotUploaded(course('https://newdoc.nccu.edu.tw/teaschm/1151/schmPrv.jsp-yy=115&smt=1&num=900123&gop=00&s=1.html'))).toBe(false);
+  });
+
+  test('an address that could not be checked is not reported as missing', () => {
+    const unknown = course('https://newdoc.nccu.edu.tw/teaschm/1151/schmPrv.jsp-yy=115&smt=1&num=900123&gop=00&s=1.html');
+    expect(syllabusNotUploaded({ links: {}, syllabus: { ...unknown.syllabus, status: 'unverified', url: '' } })).toBe(false);
+  });
+});
+
+test('within a free stretch: a course whose day is split into two parts must fit the stretch with both parts', () => {
+  const make = (subNum: string, subTime: string): Course => rowToCourse(officialRow({ subNum, subNam: '合成課', subTime, lmtKind: '' }), TERM).course!;
+  // 「五45」中間隔著中午，讀成兩段；下午那段不在早上的空堂裡。
+  const courses = [make('900401001', '五34'), make('900402001', '五45'), make('900403001', '五34一56')];
+  const found = searchCourses(courses, { within: { day: 5, start: 490, end: 720, period: '4' } });
+  expect(found.map(({ code }) => code)).toEqual(['900401001', '900403001']);
 });

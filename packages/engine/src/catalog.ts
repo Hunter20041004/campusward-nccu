@@ -35,6 +35,8 @@ export function countActiveCatalogFilters(filters: CandidateFilters = {}): numbe
 
 function overlapsDaypart(meeting: Meeting, daypart: string): boolean {
   const window = CATALOG_DAYPARTS[daypart as Daypart];
+  // 「晚上」是 18:10 以後才開始的課；下午上到晚上的課（例：78E）算下午。
+  if (daypart === 'evening') return meeting.start >= window.start;
   return Boolean(window) && meeting.start < window.end && window.start < meeting.end;
 }
 
@@ -264,13 +266,65 @@ function detailText(course: Course): string {
   ].filter(Boolean).map(normalizeSearchText).join('|');
 }
 
-/** 開課班級裡可以整詞比對的寫法：經濟、經濟系、經濟所、經濟二、經濟碩一；拆不開的整段單位名只認全名。 */
-function departmentWords(course: Course): Set<string> {
+// 官方把同一個系的碩博士班另外取簡稱（資訊科學系碩士班寫「資碩工」「資碩計」）；三碼單位代碼相同或相鄰，查證過才列。
+const DEPARTMENT_FAMILY: Readonly<Record<string, string>> = {
+  資科: '資訊', 資碩工: '資訊', 資碩計: '資訊', 企研: '企管', 企博學: '企管', 企博產: '企管', 資博學: '資管', 資博產: '資管',
+  科博學: '科智', 科博產: '科智', 科管智財: '科智', 俄研: '俄羅', 人智應: '人智學程', 創國: '創國學', 創國學院: '創國學', 傳播院學: '傳院', 傳播學: '傳院',
+};
+// 學生平常的叫法和官方簡稱不同的系；只搭配「系」「所」比對，單打「日語」仍是找課名。
+const DEPARTMENT_NICKNAMES: Readonly<Record<string, readonly string[]>> = {
+  資訊: ['資科'], 英文: ['英語'], 日文: ['日語'], 韓文: ['韓語'], 阿文: ['阿語', '阿拉伯文', '阿拉伯語'], 土文: ['土語', '土耳其文', '土耳其語'],
+  斯語: ['斯文', '斯拉夫', '俄文', '俄語'], 歐文學: ['歐文', '歐語'], 東南亞語: ['東南亞'], 創國學: ['創國'], 傳院: ['傳播'],
+};
+// 分語別的系另外認「法文組」「西班牙文組」。
+const LANGUAGE_NAMES: Readonly<Record<string, readonly string[]>> = {
+  法: ['法文', '法語'], 德: ['德文', '德語'], 西: ['西文', '西語', '西班牙文', '西班牙語'], 越: ['越文', '越語', '越南文', '越南語'], 泰: ['泰文', '泰語'], 印: ['印尼文', '印尼語'],
+};
+/** 搜尋時臺、台視為同一個字。 */
+const foldTai = (value: string) => value.replaceAll('臺', '台');
+const departmentWordCache = new Map<string, ReadonlySet<string>>();
+
+/**
+ * 開課班級裡可以整詞比對的寫法：經濟、經濟系、經濟學系（官方全名）、經濟所、經濟二、經濟碩一；拆不開的整段單位名只認全名。
+ * 「資訊管理研究所」「資管碩」這種指明研究所的寫法只對碩博士班的課。
+ */
+function departmentWords(targetGroup: string): ReadonlySet<string> {
+  const cached = departmentWordCache.get(targetGroup);
+  if (cached) return cached;
   const words = new Set<string>();
-  for (const { department, grade } of unitsOf(course.official.targetGroup)) {
-    [department, `${department}系`, `${department}所`, grade ? `${department}${grade}` : ''].filter(Boolean).forEach((word) => words.add(normalizeSearchText(word)));
+  const add = (...values: string[]) => values.forEach((value) => words.add(foldTai(normalizeSearchText(value))));
+  for (const { department, grade } of unitsOf(targetGroup)) {
+    const level = /^[碩博]/.exec(grade)?.[0] ?? /^.博(?=[學產])/.exec(department)?.[0].slice(-1) ?? (/^資碩/.test(department) ? '碩' : '');
+    add(department, `${department}系`, `${department}所`);
+    if (grade) add(`${department}${grade}`);
+    for (const key of new Set([department, DEPARTMENT_FAMILY[department] ?? department])) {
+      const fullName = departmentFullName(key);
+      const stem = fullName?.endsWith('學系') ? fullName.slice(0, -2) : '';
+      if (fullName) add(fullName);
+      if (stem) add(`${stem}系`);
+      const names = [key, ...(DEPARTMENT_NICKNAMES[key] ?? [])];
+      names.forEach((name) => add(`${name}系`, `${name}所`));
+      if (!level) continue;
+      [...names, ...(stem ? [stem, `${stem}學`] : [])].forEach((name) => add(`${name}研究所`, `${name}${level}`, `${name}${level}士`, `${name}${level}班`, `${name}${level}士班`));
+      if (stem) add(`${stem}所`);
+    }
+    if (department === '創國學' || department === '創國學院') add('創新國際學院');
+    (LANGUAGE_NAMES[grade.slice(0, 1)] ?? []).forEach((name) => add(`${name}系`, `${name}組`));
   }
+  if (departmentWordCache.size < 5000) departmentWordCache.set(targetGroup, words);
   return words;
+}
+
+const GRADUATE_WORD = /^.{2,}(?:所|[碩博]士?班?)$/;
+
+/** 關鍵字是不是在找某個研究所（「資管所」「經濟碩士班」）：碩博士班的課要排前面，也不該被「只看學士班」擋掉。 */
+export function asksForGraduate(text: string): boolean {
+  return text.normalize('NFKC').split(/\s+/).some((word) => word !== '研究所' && GRADUATE_WORD.test(word));
+}
+
+/** 老師還沒上傳課綱：學校沒給網址，或給的是那張共用的空白頁（emptyforqry）。和「課綱沒寫到考試」是兩回事。 */
+export function syllabusNotUploaded(course: Pick<Course, 'links' | 'syllabus'>): boolean {
+  return course.syllabus.status === 'not_uploaded' || /\/emptyforqry\b/i.test(course.links.syllabus ?? course.syllabus.url);
 }
 
 const degreeMatches = (degreeLevel: string, degree: 'undergrad' | 'graduate') => (
@@ -298,6 +352,8 @@ export interface CourseSearch {
   weekdays?: readonly number[];
   /** 政大節次代碼（例 'D'、'5'）；與星期需落在同一段上課時間。 */
   periods?: readonly string[];
+  /** 晚上：有一段在 18:10 以後才開始；和 periods 一起選時，符合其中一種就列入。 */
+  evening?: boolean;
   /** 任一段上課時間碰到這些節次就排除（例早八：A、B、1）。 */
   excludePeriods?: readonly string[];
   /** 沒有固定時間的課也列入（即使有星期／節次條件）。 */
@@ -305,14 +361,14 @@ export interface CourseSearch {
   /** 任一段上課時間在這些星期就排除（偏好的空堂日）。 */
   excludeDays?: readonly number[];
   /**
-   * 空堂找課：那一天有一段上課時間碰到 period 那一節，而且整段落在 start–end（分鐘）之內。
+   * 空堂找課：那一天的上課時間碰到 period 那一節，而且全部落在 start–end（分鐘）之內。
    * 其他天的時間不在這裡判斷（衝堂另外算）。
    */
   within?: { day: number; start: number; end: number; period?: string };
 }
 
 export function searchCourses(courses: readonly Course[], search: CourseSearch): Course[] {
-  const words = (search.text ?? '').normalize('NFKC').split(/\s+/).map(normalizeSearchText).filter(Boolean);
+  const words = (search.text ?? '').normalize('NFKC').split(/\s+/).map((word) => foldTai(normalizeSearchText(word))).filter(Boolean);
   const unit = normalizeSearchText(search.unit ?? '');
   const department = (search.department ?? '').trim();
   const grade = (search.grade ?? '').trim();
@@ -323,12 +379,13 @@ export function searchCourses(courses: readonly Course[], search: CourseSearch):
   const excludedDays = new Set(search.excludeDays ?? []);
   const within = search.within;
   const touched = within?.period ? NCCU_PERIODS.find(({ code }) => code === within.period) : undefined;
-  const timeFiltered = weekdays.size > 0 || periods.size > 0;
-  return courses.filter((course) => {
+  const partFiltered = periods.size > 0 || Boolean(search.evening);
+  const timeFiltered = weekdays.size > 0 || partFiltered;
+  const found = courses.filter((course) => {
     if (words.length) {
       const basic = normalizeSearchText(`${course.title} ${course.teacher} ${course.code}`);
-      const haystack = search.matchDetails ? `${basic}|${detailText(course)}` : basic;
-      const departments = search.matchDetails ? departmentWords(course) : null;
+      const haystack = foldTai(search.matchDetails ? `${basic}|${detailText(course)}` : basic);
+      const departments = search.matchDetails ? departmentWords(course.official.targetGroup) : null;
       if (!words.every((word) => haystack.includes(word) || departments?.has(word))) return false;
     }
     if (unit && !normalizeSearchText(course.official.targetGroup).includes(unit)) return false;
@@ -339,14 +396,22 @@ export function searchCourses(courses: readonly Course[], search: CourseSearch):
     if (search.emi && !course.official.emi) return false;
     if (excluded.size && course.meetings.some((meeting) => periodsForRange(meeting.start, meeting.end).some(({ code }) => excluded.has(code)))) return false;
     if (excludedDays.size && course.meetings.some(({ day }) => excludedDays.has(day))) return false;
-    if (within && !course.meetings.some((meeting) => meeting.day === within.day
-      && meeting.start >= within.start && meeting.end <= within.end
-      && (!touched || (meeting.start < touched.end && touched.start < meeting.end)))) return false;
+    if (within) {
+      // 同一天拆成兩段的課（例「五45」中間隔著中午），兩段都要落在空堂裡才排得進去。
+      const sameDay = course.meetings.filter(({ day }) => day === within.day);
+      if (!sameDay.length || !sameDay.every((meeting) => meeting.start >= within.start && meeting.end <= within.end)) return false;
+      if (touched && !sameDay.some((meeting) => meeting.start < touched.end && touched.start < meeting.end)) return false;
+    }
     if (!timeFiltered) return true;
     if (!course.meetings.length) return Boolean(search.includeUnscheduled);
     return course.meetings.some((meeting) => (
       (!weekdays.size || weekdays.has(meeting.day))
-      && (!periods.size || periodsForRange(meeting.start, meeting.end).some(({ code }) => periods.has(code)))
+      && (!partFiltered
+        || (search.evening && meeting.start >= CATALOG_DAYPARTS.evening.start)
+        || (periods.size > 0 && periodsForRange(meeting.start, meeting.end).some(({ code }) => periods.has(code))))
     ));
   });
+  if (!search.matchDetails || !asksForGraduate(search.text ?? '')) return found;
+  const isGraduate = (course: Course) => /碩|博/.test(course.official.degreeLevel);
+  return [...found.filter(isGraduate), ...found.filter((course) => !isGraduate(course))];
 }

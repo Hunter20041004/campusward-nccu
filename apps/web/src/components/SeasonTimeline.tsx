@@ -6,10 +6,17 @@ export interface SeasonTimelineProps {
   calendar: SeasonCalendar | null;
   activePhase: SeasonPhaseId;
   todayLabel?: string;
+  /** 今天（YYYY-MM-DD）；沒給就用裝置的日期。打勾只看今天，跟正在看哪個階段無關。 */
+  todayIso?: string;
   onSelectPhase: (phase: SeasonPhaseId) => void;
 }
 
-export function SeasonTimeline({ calendar, activePhase, todayLabel, onSelectPhase }: SeasonTimelineProps) {
+const deviceToday = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
+export function SeasonTimeline({ calendar, activePhase, todayLabel, todayIso = deviceToday(), onSelectPhase }: SeasonTimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -20,7 +27,6 @@ export function SeasonTimeline({ calendar, activePhase, todayLabel, onSelectPhas
   }, [activePhase]);
 
   if (!calendar) return null;
-  const activeIndex = calendar.phases.findIndex((phase) => phase.id === activePhase);
 
   return (
     <nav
@@ -33,7 +39,7 @@ export function SeasonTimeline({ calendar, activePhase, todayLabel, onSelectPhas
       >
         {calendar.phases.map((phase, index) => {
           const isCurrent = phase.id === activePhase;
-          const isPast = activeIndex > index;
+          const isPast = phase.ends < todayIso;
           return (
             <Fragment key={phase.id}>
               <button

@@ -2,14 +2,20 @@ import { describe, expect, test } from 'vitest';
 import { searchCourses } from '../src/catalog.ts';
 import { rowToCourse, type Course } from '../src/official/course.ts';
 import {
+  autoEnrollInfo,
+  autoEnrollReason,
   chooseSections,
   classNoteMatch,
   classOptions,
   classRequiredCourses,
+  classUnitMatch,
   formatClassName,
   freeStretch,
+  isAutoEnrolledForStudent,
   offeredClassName,
   parseClassName,
+  resolveClassName,
+  rolloverHint,
   suggestSectionSwap,
 } from '../src/schedule/classPlan.ts';
 import { toScheduleCourse } from '../src/schedule/catalog.ts';
@@ -229,6 +235,15 @@ describe('chooseSections', () => {
     expect(chooseSections(groups, [], { freeDays: [5], noEarly: true }).picks[0]!.key).toBe('1151:900201021');
     // 沒有偏好時照第一個可行的班（依星期與時間排序，結果固定）。
     expect(chooseSections(groups, [], {}).picks[0]!.key).toBe('1151:900201011');
+  });
+
+  // 節次跳號的課（五2356 → 五23、五56）在同一天有兩段，仍然只占掉一個空堂日。
+  test('two blocks on the same day cost one free day, not two', () => {
+    const groups = [{ id: 'x', options: [
+      make({ subNum: '900101001', subNam: '實習', subGde: '資訊二', subTime: '三12五12' }),
+      make({ subNum: '900101011', subNam: '實習', subGde: '資訊二', subTime: '五2356' }),
+    ].map(toScheduleCourse) }];
+    expect(chooseSections(groups, [], { freeDays: [3, 5] }).picks.map(({ key }) => key.split(':')[1])).toEqual(['900101011']);
   });
 
   test('is deterministic', () => {
@@ -544,7 +559,97 @@ describe('classRequiredCourses with classes named in the note', () => {
   });
 });
 
+// 上下轉檔：學校只替上學期有修的人放好。網站不知道他上學期有沒有修，所以連年級都對上才說「有修過就會自動放好」。
+describe('autoEnrollInfo: rollover courses depend on last semester', () => {
+  const rollover = (subGde: string, extra: Record<string, unknown> = {}) => toScheduleCourse(make({
+    subNum: '000211012', subNam: '政治學', subGde, subKind: '必修', tranTpe: '上下轉檔', ...extra,
+  }));
+
+  test('no class set: the student has to register', () => {
+    expect(autoEnrollInfo(rollover('政治系'), null)).toBeNull();
+    expect(autoEnrollInfo(rollover('政治一'), null, { level: 'undergrad', year: 1 })).toBeNull();
+    expect(autoEnrollInfo(rollover('統計碩一'), null, { level: 'graduate' })).toBeNull();
+  });
+
+  test('a class that only names the department, another year or another department does not count', () => {
+    expect(autoEnrollInfo(rollover('政治系'), parseClassName('政治四')!)).toBeNull();
+    expect(autoEnrollInfo(rollover('政治一'), parseClassName('政治四')!)).toBeNull();
+    expect(autoEnrollInfo(rollover('政治一'), parseClassName('外交一')!)).toBeNull();
+    expect(autoEnrollInfo(rollover(''), parseClassName('政治一')!)).toBeNull();
+    expect(autoEnrollInfo(rollover('地二土資'), parseClassName('地政二')!)).toBeNull();
+  });
+
+  test('the same class and year: automatic only if they took the first half', () => {
+    const expected = { reason: '上學期及格的話，學校會自動放好', conditional: true };
+    expect(autoEnrollInfo(rollover('政治一'), parseClassName('政治一')!)).toEqual(expected);
+    expect(autoEnrollInfo(rollover('財政三甲財政三乙財政四甲財政四乙'), parseClassName('財政三甲')!)).toEqual(expected);
+    expect(autoEnrollReason(rollover('政治一'), parseClassName('政治一')!)).toBe(expected.reason);
+  });
+
+  test('courses the department really enrols are not conditional', () => {
+    const enrolled = toScheduleCourse(make({ subNum: '303013001', subNam: '稅務法規', subGde: '會計二甲', tranTpe: '必修灌檔' }));
+    const assigned = toScheduleCourse(make({ subNum: '303013011', subNam: '稅務法規', subGde: '會計二乙', tranTpe: '分派' }));
+    const english = toScheduleCourse(make({ subNum: '032001011', subNam: '大學英文（二）', subGde: '外文中', tranTpe: '必修灌檔' }));
+    expect(autoEnrollInfo(enrolled, parseClassName('會計二甲')!)).toEqual({ reason: '灌檔給會計二甲，不用登記', conditional: false });
+    expect(autoEnrollInfo(assigned, parseClassName('會計二乙')!)?.conditional).toBe(false);
+    expect(autoEnrollInfo(english, null, { level: 'undergrad', year: 1 })?.conditional).toBe(false);
+  });
+
+  test('isAutoEnrolledForStudent is only true when it is certain', () => {
+    expect(isAutoEnrolledForStudent(rollover('政治一'), parseClassName('政治一')!)).toBe(false);
+  });
+
+  test('rolloverHint explains the rule for every rollover course, whoever is asking', () => {
+    expect(rolloverHint(rollover('政治系'))).toBe('上學期及格的話，學校會先放好；沒修過或沒過要自己登記，可能要先申請');
+    expect(rolloverHint(rollover('統計碩一'))).toBe('上學期及格的話，學校會先放好；沒修過或沒過要自己登記，可能要先申請');
+    expect(rolloverHint(rollover('政治系', { tranTpe: '一般' }))).toBeNull();
+    expect(rolloverHint({ ...rollover('政治系'), official: undefined } as unknown as ScheduleCourse)).toBeNull();
+  });
+});
+
+// 115-2 的會計一不分甲乙：115-1 存了「會計一甲」的人要接得上。
+describe('resolveClassName: a class letter this term does not split', () => {
+  const options = ['會計一', '會計二', '會計二甲', '會計二乙', '地政二', '地政二土管'];
+
+  test('keeps a class that is offered as it is', () => {
+    expect(resolveClassName('會計二甲', options)).toBe('會計二甲');
+    expect(resolveClassName('會計一', options)).toBe('會計一');
+  });
+
+  test('falls back to the same year without the letter', () => {
+    expect(resolveClassName('會計一甲', options)).toBe('會計一');
+    expect(resolveClassName('會計一乙', options)).toBe('會計一');
+    expect(resolveClassName('地政二土資', options)).toBe('地政二');
+  });
+
+  test('never picks a letter for the student, another year, or a made-up class', () => {
+    expect(resolveClassName('資管一', ['資管一甲', '資管一乙'])).toBeNull();
+    expect(resolveClassName('資管一丙', ['資管一甲', '資管一乙'])).toBeNull();
+    expect(resolveClassName('會計三甲', options)).toBeNull();
+    expect(resolveClassName('', options)).toBeNull();
+    expect(resolveClassName('統計碩一', options)).toBeNull();
+  });
+
+  test('a saved 會計一甲 still finds the undivided 會計一 courses', () => {
+    const undivided = [
+      make({ subNum: '303001002', subNam: '會計學（二）', subGde: '會計一', subTime: '二234' }),
+      make({ subNum: '303001012', subNam: '會計學（二）', subGde: '會計二甲', subTime: '三234' }),
+    ];
+    const saved = parseClassName('會計一甲')!;
+    expect(classUnitMatch('會計一', saved)).toBe('class');
+    expect(classRequiredCourses(undivided, saved).required.map(({ courses }) => courses.map(({ code }) => code))).toEqual([['303001002']]);
+  });
+});
+
 describe('autoEnrollReason & isAutoEnrolledForStudent (wishlist §4.3 / M7)', () => {
+  // 分派的選修（資管三的「AI驅動軟體工程與開源實作」）只有系上挑的人才有，不能說全班都不用登記。
+  test('an elective the department assigns is conditional; only an assigned required course is certain', () => {
+    const className = parseClassName('資管三甲')!;
+    const assigned = (subKind: string) => toScheduleCourse(make({ subNum: '306711001', subNam: '合成選修', subGde: '資管三甲資管三乙資管四甲資管四乙', subKind, tranTpe: '分派' }));
+    expect(autoEnrollInfo(assigned('選修'), className)).toEqual({ reason: '系上可能會先幫你選上', conditional: true });
+    expect(autoEnrollInfo(assigned('必修'), className)?.conditional).toBe(false);
+  });
+
   test('recognizes 必修灌檔, 分派, 上下轉檔, and 大一大學英文', async () => {
     const mod = await import('../src/schedule/classPlan.ts');
     const mis1b = parseClassName('資管一乙')!;
@@ -560,7 +665,7 @@ describe('autoEnrollReason & isAutoEnrolledForStudent (wishlist §4.3 / M7)', ()
     const rollover = toScheduleCourse(make({
       subNum: '306050001', subNam: '程式設計二', subGde: '資管一乙', subKind: '必修', tranTpe: '上下轉檔',
     }));
-    expect(mod.autoEnrollReason(rollover, mis1b, { level: 'undergrad', year: 1, className: '資管一乙' })).toContain('轉檔');
+    expect(mod.autoEnrollReason(rollover, mis1b, { level: 'undergrad', year: 1, className: '資管一乙' })).toBe('上學期及格的話，學校會自動放好');
 
     const english = toScheduleCourse(make({
       subNum: '032001011', subNam: '大學英文（一）', subGde: '外文中', subKind: '必修', tranTpe: '必修灌檔', lmtKind: '外文通識',

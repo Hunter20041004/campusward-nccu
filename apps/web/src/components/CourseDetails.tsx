@@ -1,4 +1,4 @@
-import { candidateScheduleSummary, checkCourseLive, NCCU_HOSTS, REVIEW_HOSTS, reviewSearchUrls, safeExternalUrl, toScheduleCourse, type Course, type LiveCheck, type LiveField } from '@campusward/engine';
+import { candidateScheduleSummary, checkCourseLive, NCCU_HOSTS, REVIEW_HOSTS, reviewSearchUrls, safeExternalUrl, syllabusNotUploaded, toScheduleCourse, type Course, type LiveCheck, type LiveField } from '@campusward/engine';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { FEATURES } from '../features.ts';
@@ -115,7 +115,9 @@ export function CourseDetails({ course, id, withBasics = false, omit = [], fetch
         </div>
       )}
       <div className="flex flex-wrap gap-x-3">
-        <SafeLink href={course.links.syllabus} label="課綱" />
+        {syllabusNotUploaded(course)
+          ? <span className="inline-flex min-h-11 items-center px-1 text-base-content/75">還沒上傳課綱</span>
+          : <SafeLink href={course.links.syllabus} label="課綱" />}
         <SafeLink href={course.links.remaining} label="即時餘額" />
         <SafeLink href={course.links.teacher} label="教師資訊" />
         {/* 心得搜尋：只把課名與教師放進搜尋網址、開新分頁，本站不抓取也不儲存（隱私說明頁有寫）。 */}

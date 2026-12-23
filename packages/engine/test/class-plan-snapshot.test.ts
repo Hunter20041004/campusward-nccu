@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import snapshot from '../../../data/snapshots/1151/courses.json' with { type: 'json' };
+import nextSnapshot from '../../../data/snapshots/1152/courses.json' with { type: 'json' };
 import type { Course } from '../src/official/course.ts';
-import { classOptions, classRequiredCourses, formatClassName, offeredClassName, parseClassName } from '../src/schedule/classPlan.ts';
+import { toScheduleCourse } from '../src/schedule/catalog.ts';
+import { autoEnrollInfo, classOptions, classRequiredCourses, formatClassName, offeredClassName, parseClassName, resolveClassName } from '../src/schedule/classPlan.ts';
 
 // 真實的 115-1 開課快照（公開的官方資料）：系級選單裡的每個值存起來再讀回來，都要是同一個系級。
 const courses = snapshot as unknown as Course[];
@@ -121,5 +123,37 @@ describe('single-character commerce abbreviations on the 115-1 snapshot', () => 
     expect(offeredClassName('心理系一', options)).toBe('心理一');
     expect(offeredClassName('企管系一甲', options)).toBe('企管一甲');
     expect(offeredClassName('會計系二甲', options)).toBe('會計二甲');
+  });
+});
+
+// 115-2 換學期（2026-12-23）：會計一不再分甲乙，全學年課改成「上下轉檔」。
+describe('moving from the 115-1 snapshot to 115-2', () => {
+  const next = nextSnapshot as unknown as Course[];
+  const nextValues = classOptions(next).map(({ value }) => value);
+
+  test('every class a student could have saved in 115-1 still resolves to a 115-2 class', () => {
+    const saved = classOptions(courses).map(({ value }) => value);
+    expect(saved.filter((value) => !nextValues.includes(value))).toEqual(['會計一甲', '會計一乙']);
+    expect(saved.filter((value) => resolveClassName(value, nextValues) === null)).toEqual([]);
+    expect(resolveClassName('會計一甲', nextValues)).toBe('會計一');
+  });
+
+  test('a saved 會計一甲 gets the required courses of 會計一', () => {
+    const ids = (name: string) => classRequiredCourses(next, parseClassName(name)!).required.map(({ id }) => id);
+    expect(ids('會計一').length).toBeGreaterThan(0);
+    expect(ids('會計一甲')).toEqual(ids('會計一'));
+  });
+
+  test('no rollover course is called automatic without a class, and never for certain', () => {
+    const rollovers = next.filter(({ official }) => official.enrollmentType.includes('轉檔')).map(toScheduleCourse);
+    expect(rollovers.length).toBeGreaterThan(200);
+    expect(rollovers.filter((course) => autoEnrollInfo(course, null) !== null)).toEqual([]);
+    const politics4 = parseClassName('政治四')!;
+    const politics = rollovers.find(({ code }) => code === '000211012')!;
+    expect(autoEnrollInfo(politics, politics4)).toBeNull();
+    nextValues.forEach((value) => {
+      const className = parseClassName(value)!;
+      expect(rollovers.filter((course) => autoEnrollInfo(course, className)?.conditional === false).map(({ code }) => code), value).toEqual([]);
+    });
   });
 });

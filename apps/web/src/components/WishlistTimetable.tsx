@@ -2,6 +2,7 @@ import {
   NCCU_PERIODS,
   agendaFreeStretches,
   buildSlotGroups,
+  entryAutoEnrollInfo,
   extractPracticeMeetings,
   formatClock,
   isSameSubject,
@@ -77,16 +78,20 @@ function isEnglishTaught(course: ScheduleCourse): boolean {
   return lang === '英文' || lang.startsWith('英');
 }
 
+/** 上學期修過才會自動放好的課要先去選課清單確認，不能直接說不用登記。 */
+const fixedLabel = (entry: ScheduleEntry, profile: IdentityProfile) => (entryAutoEnrollInfo(entry, profile).conditional ? '先確認' : '不用登記');
+
 function statusTagsFor(
   entry: ScheduleEntry,
   isFixed: boolean,
   stage: 1 | 2,
   phase: SeasonPhaseId,
   allEntries: readonly ScheduleEntry[],
+  profile: IdentityProfile,
 ): StatusTag[] {
   const out: StatusTag[] = [];
   if (isFixed) {
-    out.push({ label: entry.item.status === 'enrolled' ? '已選上' : '不用登記', tone: entry.item.status === 'enrolled' ? 'got' : 'neutral' });
+    out.push({ label: entry.item.status === 'enrolled' ? '已選上' : fixedLabel(entry, profile), tone: entry.item.status === 'enrolled' ? 'got' : 'neutral' });
   } else {
     const res = phase === 'res' || phase === 'add'
       ? entry.item.result
@@ -612,7 +617,7 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
                         const isConflict = block.entries.some((e) => conflicted.has(e.course.key));
                         const isSelected = Boolean(selectedKey) && block.entries.some((e) => e.course.key === selectedKey);
                         const isFlashed = Boolean(flashKeys) && block.entries.some((e) => flashKeys!.has(e.course.key));
-                        const tags = statusTagsFor(primary, block.isFixed, block.stage, phase, entries);
+                        const tags = statusTagsFor(primary, block.isFixed, block.stage, phase, entries, profile);
                         const subParts = [
                           ...(hasEarlierSibling(primary) ? ['另一班・備案'] : []),
                           ...backups.slice(0, 3).map((b, i) => `${CIRCLED[i] ?? '•'} ${b.course.title}`),
@@ -627,7 +632,7 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
                         const srParts = [
                           DAY_LABELS[block.day],
                           `${block.codes} 節`,
-                          block.isFixed ? '不用登記' : block.stage === 1 ? '一階' : '二階',
+                          block.isFixed ? fixedLabel(primary, profile) : block.stage === 1 ? '一階' : '二階',
                           isConflict ? '衝堂' : '',
                           backups.length ? `有 ${backups.length} 個備案` : '',
                         ].filter(Boolean).join('，');
@@ -699,6 +704,9 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
         </span>
         <span>② ③ 同時段的備案</span>
         <span className="rounded-full border border-base-300 bg-base-100 px-1.5 font-bold">不用登記</span>
+        {analysis.fixedEntries.some((entry) => fixedLabel(entry, profile) === '先確認') && (
+          <span><span className="rounded-full border border-base-300 bg-base-100 px-1.5 font-bold">先確認</span> 登記前先看選課清單有沒有</span>
+        )}
         <span className="rounded-full border border-base-300 bg-base-100 px-1.5 font-bold">待確認</span>
         <span className="rounded-full border border-base-300 bg-base-100 px-1.5 font-bold">英文班</span>
       </div>
@@ -773,7 +781,7 @@ export function WishlistTimetable(props: WishlistTimetableProps) {
                 const isConflict = row.entries.some((e) => conflicted.has(e.course.key));
                 const isSelected = Boolean(selectedKey) && row.entries.some((e) => e.course.key === selectedKey);
                 const rankNum = wishlistRank.get(primary.course.key);
-                const tags = statusTagsFor(primary, row.isFixed, row.stage, phase, entries);
+                const tags = statusTagsFor(primary, row.isFixed, row.stage, phase, entries, profile);
                 const barCls = isConflict
                   ? 'bg-coral-ink'
                   : primary.course.official?.requirementKind === '必修'

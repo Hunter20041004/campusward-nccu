@@ -140,7 +140,7 @@ test.describe('desktop', () => {
     await expect(page.getByRole('list', { name: '一階登記清單' })).toContainText('會計學');
 
     // Copy Stage 1 list
-    await page.getByRole('button', { name: /複製 2 個代碼/ }).click();
+    await page.getByRole('button', { name: /複製 2 個課號/ }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain('900001001');
     expect(copied).toContain('900002001');
@@ -151,8 +151,11 @@ test.describe('desktop', () => {
     await page.getByRole('group', { name: '會計學 的一階結果' }).getByRole('button', { name: '選上' }).click();
 
     await page.getByRole('button', { name: '看二階清單' }).click();
-    await expect(page.getByRole('list', { name: '二階登記清單' })).toContainText('英文（一）');
-    await expect(page.getByText(/已略過 1 門/)).toBeVisible();
+    const stage2 = page.getByRole('list', { name: '二階登記清單' });
+    await expect(stage2).toContainText('英文（一）');
+    // 一階沒上的第一志願留在清單裡，並說明怎麼跟已選上的那門換。
+    await expect(stage2).toContainText('統計學');
+    await expect(stage2).toContainText('先把「會計學」設「不保留」');
 
     // Mark final results & check add-drop guidance
     await timeline.getByRole('button', { name: /1\/25 結果/ }).click();
@@ -162,12 +165,12 @@ test.describe('desktop', () => {
     await expect(page.getByRole('list', { name: '加退選時段引導' })).toContainText('不保留');
   });
 
-  test('filters with 沒有考試, opens CourseCardPanel, and previews/applies Xiaoshan draft from AssistantDock', async ({ page }) => {
+  test('filters with 課綱沒寫到考試, opens CourseCardPanel, and previews/applies Xiaoshan draft from AssistantDock', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('banner')).toContainText('115-1');
 
     await openTab(page, '找課', '找課');
-    await page.getByRole('button', { name: '沒有考試' }).click();
+    await page.getByRole('button', { name: '課綱沒寫到考試' }).click();
     const results = page.getByRole('list', { name: '搜尋結果' });
     await expect(results).toContainText('英文（一）');
     await expect(results).not.toContainText('統計學');
@@ -178,12 +181,12 @@ test.describe('desktop', () => {
     await expect(page.getByRole('link', { name: 'Dcard 心得' })).toHaveAttribute('href', /dcard\.tw/);
 
     // Ask Xiaoshan via AssistantDock (demo preview without key)
-    await page.getByRole('textbox', { name: '跟小山說你想要怎樣的這學期' }).fill('幫我挑一門課試試看');
+    await page.getByRole('textbox', { name: '跟小山說你想要怎樣的這學期' }).fill('找一門週二的英文課');
     await page.getByRole('button', { name: '交給小山' }).click();
     const preview = page.getByRole('region', { name: '小山建議預覽' });
     await expect(preview).toBeVisible();
     await preview.getByRole('button', { name: '套用' }).click();
-    await expect(page.getByText('幫我挑一門課試試看')).toBeVisible();
+    await expect(page.getByText('找一門週二的英文課')).toBeVisible();
   });
 
   test('opens More menu, imports graduation audit, exports data, and clears local storage', async ({ page }) => {
