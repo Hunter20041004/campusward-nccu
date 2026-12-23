@@ -262,7 +262,7 @@ export function DataPanel({ entries, data, term, termLabel, fetchedAt, onReplace
 
       {confirmClear && (
         <div role="group" aria-label="確認清除" className="course-conflict mt-3 rounded-2xl p-3 text-sm">
-          <p>會刪除這台裝置上的所有課表、備案、設定、保留的備份與 Gemini 金鑰，無法復原。建議先匯出資料。</p>
+          <p>會刪除這台裝置上的所有課表、備案、設定、保留的備份與 AI 金鑰，無法復原。建議先匯出資料。</p>
           <div className="mt-2 flex gap-2">
             <button type="button" className="btn btn-danger btn-sm min-h-11" onClick={() => { onClear(); setConfirmClear(false); setMessage('已清除本機資料。'); }}>確認清除</button>
             <button type="button" className="btn btn-ghost btn-sm min-h-11" onClick={() => setConfirmClear(false)}>取消</button>

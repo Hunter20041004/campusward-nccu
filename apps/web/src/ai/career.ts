@@ -4,8 +4,7 @@
 
 import { AiContractError, searchCourses, type Course } from '@campusward/engine';
 import { z } from 'zod';
-import { GeminiError, type GeminiClient } from './gemini.ts';
-import { MODELS } from './models.ts';
+import { AiError, type AiClient } from './client.ts';
 
 const ReplySchema = z.object({
   summary: z.string().max(600),
@@ -39,14 +38,13 @@ export type CareerResult =
   | { status: 'failed'; message: string };
 
 export async function recommendForCareer({ client, direction, termLabel, courses }: {
-  client: Pick<GeminiClient, 'generate'>;
+  client: Pick<AiClient, 'generate'>;
   direction: string;
   termLabel: string;
   courses: readonly Course[];
 }): Promise<CareerResult> {
   try {
     const reply = parseCareerReply(await client.generate({
-      model: MODELS.orb,
       system: SYSTEM,
       user: JSON.stringify({ direction: direction.trim().slice(0, 300), term: termLabel }),
     }));
@@ -62,7 +60,7 @@ export async function recommendForCareer({ client, direction, termLabel, courses
       }),
     };
   } catch (error) {
-    if (error instanceof GeminiError || error instanceof AiContractError) return { status: 'failed', message: error.message };
+    if (error instanceof AiError || error instanceof AiContractError) return { status: 'failed', message: error.message };
     return { status: 'failed', message: 'AI 處理時發生錯誤。' };
   }
 }

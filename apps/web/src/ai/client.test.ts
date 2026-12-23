@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { memoryStorage } from '../test/memoryStorage.ts';
-import { createGeminiClient, GeminiError, KEY_STORAGE } from './gemini.ts';
+import { createAiClient, AiError, KEY_STORAGE } from './client.ts';
 
 const KEY = 'AIzaSyTEST-not-a-real-key-000000000000';
 const NEW_KEY = 'AQ.TEST-not-a-real-key_0000000000000000000000000000';
@@ -15,7 +15,7 @@ function client(response: Response | Error) {
     return response;
   });
   const session = memoryStorage();
-  const gemini = createGeminiClient({ fetchImpl, session });
+  const gemini = createAiClient({ fetchImpl, session });
   gemini.setKey(KEY, false);
   return { gemini, fetchImpl, session };
 }
@@ -24,12 +24,12 @@ const kindOf = async (promise: Promise<unknown>) => {
     await promise;
     return 'none';
   } catch (error) {
-    expect(error).toBeInstanceOf(GeminiError);
+    expect(error).toBeInstanceOf(AiError);
     expect(String((error as Error).message)).not.toContain(KEY);
-    return (error as GeminiError).kind;
+    return (error as AiError).kind;
   }
 };
-const call = { model: 'gemini-3.8-flash', system: '規則', user: '{}' } as const;
+const call = { system: '規則', user: '{}' } as const;
 
 describe('Gemini client', () => {
   test('sends the key only in the x-goog-api-key header and asks for JSON', async () => {
@@ -73,13 +73,13 @@ describe('Gemini client', () => {
   });
 
   test('restores a remembered key in the same tab', () => {
-    const gemini = createGeminiClient({ fetchImpl: vi.fn(), session: memoryStorage({ [KEY_STORAGE]: KEY }) });
+    const gemini = createAiClient({ fetchImpl: vi.fn(), session: memoryStorage({ [KEY_STORAGE]: KEY }) });
     expect(gemini.hasKey()).toBe(true);
   });
 
   test('refuses to call without a key', async () => {
     const fetchImpl = vi.fn();
-    const gemini = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
     expect(await kindOf(gemini.generate(call))).toBe('no-key');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -87,12 +87,12 @@ describe('Gemini client', () => {
   // 2026-12-23：Google 從 2026-05-28 起發的金鑰改成「AQ.」開頭，中間有一個點；舊的檢查不收，新申請的學生全部卡在這裡。
   test('accepts the newer Google AI Studio keys that start with AQ. and contain a dot', async () => {
     const fetchImpl = vi.fn(async () => ok('{}'));
-    const gemini = createGeminiClient({ fetchImpl, session: memoryStorage() });
+    const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
     gemini.setKey(NEW_KEY, true);
     expect(gemini.hasKey()).toBe(true);
     await gemini.generate(call);
     expect(new Headers((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers).get('x-goog-api-key')).toBe(NEW_KEY);
-    expect(createGeminiClient({ fetchImpl, session: memoryStorage({ [KEY_STORAGE]: NEW_KEY }) }).hasKey()).toBe(true);
+    expect(createAiClient({ fetchImpl, session: memoryStorage({ [KEY_STORAGE]: NEW_KEY }) }).hasKey()).toBe(true);
   });
 
   test('a new-style key that Google does not accept yet is an invalid key, and the message says to wait a minute', async () => {
@@ -102,15 +102,15 @@ describe('Gemini client', () => {
   });
 
   test('rejects a key with characters that cannot be a Gemini key', () => {
-    const gemini = createGeminiClient({ fetchImpl: vi.fn(), session: memoryStorage() });
-    expect(() => gemini.setKey('not a key\n', false)).toThrow(GeminiError);
+    const gemini = createAiClient({ fetchImpl: vi.fn(), session: memoryStorage() });
+    expect(() => gemini.setKey('not a key\n', false)).toThrow(AiError);
     expect(gemini.hasKey()).toBe(false);
   });
 });
 
 test('sends a screenshot as inline data before the text', async () => {
   const fetchImpl = vi.fn(async () => ok('{"recognizedCourses":[]}'));
-  const gemini = createGeminiClient({ fetchImpl, session: memoryStorage() });
+  const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
   gemini.setKey(KEY, false);
   await gemini.generate({ ...call, image: { mimeType: 'image/png', data: 'AAAA' } });
   const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { contents: { parts: unknown[] }[] };
@@ -122,7 +122,7 @@ test.each([
   [new Response(JSON.stringify({ error: { code: 400, status: 'FAILED_PRECONDITION', message: 'User location is not supported' } }), { status: 400 })],
 ])('does not ask the student to rephrase when the model cannot be used', async (response) => {
   const fetchImpl = vi.fn(async () => response);
-  const gemini = createGeminiClient({ fetchImpl, session: memoryStorage() });
+  const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
   gemini.setKey(KEY, false);
   await expect(gemini.generate(call)).rejects.toMatchObject({
     kind: 'unavailable',
@@ -137,7 +137,7 @@ describe('Gemini client waiting limit', () => {
     init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
   }));
   const withKey = (fetchImpl: typeof fetch, timeoutMs?: number) => {
-    const gemini = createGeminiClient({ fetchImpl, session: memoryStorage(), ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+    const gemini = createAiClient({ fetchImpl, session: memoryStorage(), ...(timeoutMs === undefined ? {} : { timeoutMs }) });
     gemini.setKey(KEY, false);
     return gemini;
   };
@@ -158,8 +158,8 @@ describe('Gemini client waiting limit', () => {
 
   test('the waiting-limit message tells the student what happened and what to do', async () => {
     const error = await withKey(hanging(), 5).generate(call).catch((caught: unknown) => caught);
-    expect((error as GeminiError).message).toMatch(/太久沒有回覆/);
-    expect((error as GeminiError).message).toMatch(/再試/);
+    expect((error as AiError).message).toMatch(/太久沒有回覆/);
+    expect((error as AiError).message).toMatch(/再試/);
   });
 
   test('also gives up when the reply starts but its body never finishes', async () => {

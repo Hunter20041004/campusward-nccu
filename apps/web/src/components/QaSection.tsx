@@ -1,7 +1,7 @@
 import { NCCU_HOSTS, safeExternalUrl, syllabusNotUploaded, type Course } from '@campusward/engine';
 import { BookOpenText, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { GeminiClient } from '../ai/gemini.ts';
+import type { AiClient } from '../ai/client.ts';
 import { AnswerText } from './AnswerText.tsx';
 import { askSyllabi, type QaContext, type QaResult } from '../qa/answer.ts';
 import type { SyllabusIndex } from '../qa/syllabusIndex.ts';
@@ -13,8 +13,8 @@ export interface QaSectionProps {
   source: SyllabusSource;
   term: string;
   courses: readonly Course[];
-  client: Pick<GeminiClient, 'generate'>;
-  /** 學生已確認條款並設定金鑰：才送 Gemini，否則只顯示本機搜尋到的課綱段落。 */
+  client: Pick<AiClient, 'generate'>;
+  /** 學生已確認條款並設定金鑰：才送給 AI，否則只顯示本機搜尋到的課綱段落。 */
   aiReady: boolean;
 }
 
@@ -37,7 +37,7 @@ function SyllabusLink({ course }: { course: Course | undefined }) {
   );
 }
 
-/** 課綱問答（計畫 4.5）：先在本機課綱索引找段落；有金鑰時 Gemini 只根據這些段落回答。 */
+/** 課綱問答（計畫 4.5）：先在本機課綱索引找段落；有金鑰時 AI 只根據這些段落回答。 */
 export function QaSection({ source, term, courses, client, aiReady }: QaSectionProps) {
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);

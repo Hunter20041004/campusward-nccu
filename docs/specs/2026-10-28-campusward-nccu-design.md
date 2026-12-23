@@ -73,7 +73,7 @@
 - 模型名稱集中在一個設定檔。
 
 ### 6.3 金鑰與身分
-- **自帶 Gemini 金鑰（BYOK）**：由學生自行輸入金鑰使用 AI 功能。
+- **自帶 Gemini 金鑰（BYOK）**：由學生自行輸入金鑰使用 AI 功能。2026-12-23 起也收 Claude 與 GPT 的金鑰：同一個輸入框自動認出是哪一家，各自確認條款，付費的先提醒費用；Gemini 仍是預設。
 - **學生身分驗證（暫緩）**：原本評估以政大信箱一次性驗證碼等最小機制處理 Gemini 條款的年齡與使用對象限制（須符合「不在伺服器保存使用者資料」原則）。目前暫緩伺服器端驗證，改於第一次使用 AI 前要求勾選「我已年滿 18 歲並讀過 Gemini API 條款」，未勾選不送出任何 AI 請求（元件測試）；同時於金鑰申請說明頁與隱私頁明列條款原文。
 - **已知條款事實**（Gemini API Additional Terms，2026-03-23 生效，2026-10-28 讀原文）：使用者須年滿 18 歲；不得用於「directed towards or is likely to be accessed by individuals under the age of 18」的網站或應用；Gemini API 定位為「professional or business purposes, not for consumer use」；免費額度內容可能用於改進 Google 產品並可能由人工審閱，條款要求不要送出敏感或個人資料。實作時：金鑰申請說明頁明列以上條款；修課紀錄與成績不送給 AI；截圖匯入前提醒裁掉個資。
 - 金鑰預設**只存在記憶體**（重新整理就要重貼）；使用者勾選後才存 sessionStorage；提供明顯的「移除金鑰」按鈕。金鑰以請求標頭傳送，不放網址、不進匯出檔、錯誤訊息與 console。
@@ -124,7 +124,7 @@ scripts/          建置期資料管線：全校課程快照、課綱語料與�
 ### 8.3 部署
 - **事實**（實測預檢）：Gemini API 允許瀏覽器直接呼叫（回 `access-control-allow-origin` 與允許 `x-goog-api-key`）。
 - 網站為純靜態，部署在 **Cloudflare Pages**（免費；可用 `_headers` 設 CSP 等安全標頭；獨立網域確保與其他靜態站點同源隔離）。學生身分驗證若日後需要最小伺服器，以 Cloudflare Workers 實作並於計畫中說明資料處理。
-- CSP：`script-src 'self'`；`connect-src` 僅本站、`es.nccu.edu.tw`、`generativelanguage.googleapis.com`。
+- CSP：`script-src 'self'`；`connect-src` 僅本站、`es.nccu.edu.tw`、`generativelanguage.googleapis.com`。（2026-12-23 加入 `api.anthropic.com`、`api.openai.com`。）
 
 ### 8.4 課程問答
 - **事實**：課綱主機 `newdoc.nccu.edu.tw` 不回 `Access-Control-Allow-Origin`，瀏覽器不能執行期抓課綱；單頁 HTML 約 66–138 KB。

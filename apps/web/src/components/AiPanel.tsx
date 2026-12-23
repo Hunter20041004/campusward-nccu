@@ -19,7 +19,9 @@ import {
 } from '@campusward/engine';
 import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Minus, Plus, Send, Sparkles, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { GeminiClient } from '../ai/gemini.ts';
+import { AiError, type AiClient } from '../ai/client.ts';
+import type { ProviderId } from '../ai/models.ts';
+import { PROVIDERS } from '../ai/providers.ts';
 import { planWithAi } from '../ai/orb.ts';
 import { pickDemoBatch, pickDemoClash, pickDemoCourse } from '../ai/demo.ts';
 import { answerLocally, workingExamples, type AskContext } from '../ai/localAsk.ts';
@@ -34,11 +36,11 @@ import { Xiaoshan } from '../buddy/Xiaoshan.tsx';
 import { QaSection } from './QaSection.tsx';
 import { ScreenshotImport } from './ScreenshotImport.tsx';
 
-export const GEMINI_TERMS_URL = safeExternalUrl('https://ai.google.dev/gemini-api/terms', ['ai.google.dev']);
-const KEY_HELP_URL = safeExternalUrl('https://aistudio.google.com/apikey', ['aistudio.google.com']);
+const PROVIDER_HOSTS = ['ai.google.dev', 'aistudio.google.com', 'www.anthropic.com', 'platform.claude.com', 'openai.com', 'platform.openai.com'];
+const KEY_HELP_URL = safeExternalUrl(PROVIDERS.gemini.console.url, PROVIDER_HOSTS);
 
 export interface AiPanelProps {
-  client: GeminiClient;
+  client: AiClient;
   /** 四碼學期（課綱資料用）。 */
   term?: string;
   termLabel: string;
@@ -135,11 +137,13 @@ const demoBadge = 'chip mr-1';
 /**
  * 小山的對話面板（2026-11-01 使用者反映舊版「好難用」後改版）：
  * 上方一排模式（排課／問課綱／職涯／截圖），中間是對話紀錄，底部一個輸入框；
- * 年齡確認與金鑰不再擋在最上面，第一次真的要用 AI 時才在對話裡問，設定好就把剛才那句送出。
+ * 金鑰與年齡確認不再擋在最上面，第一次真的要用 AI 時才在對話裡問，設定好就把剛才那句送出。
+ * 2026-12-23：金鑰可以是 Gemini、Claude 或 GPT。先貼金鑰、認出是哪一家，再確認那一家的條款與內容會送到哪裡；換一家就重新確認。
  */
 export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSource, features = FEATURES, planner, catalog, courses, ready, onApply, briefing, clashFix, onShowTimetable, onUndo, undoLabel, undone, visible = true, maximumCredits, onLocalAsk, onCardUndo, wishlistMode = false, profile = {}, insightsMap, aiInsightsMap, rules, previewResetKey, externalAsk, onPreviewCourses, onBusyChange, onAppliedKeys, onPreview }: AiPanelProps) {
-  const [accepted, setAccepted] = useState(false);
-  const [hasKey, setHasKey] = useState(() => client.hasKey());
+  const [provider, setProvider] = useState<ProviderId | null>(() => client.provider());
+  const [acceptedFor, setAcceptedFor] = useState<ProviderId | null>(null);
+  const hasKey = provider !== null;
   const [keyError, setKeyError] = useState('');
   const keyInput = useRef<HTMLInputElement>(null);
   const [remember, setRemember] = useState(false);
@@ -167,7 +171,9 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   }, [busy, onBusyChange]);
   const titleOf = (key: string) => catalog.get(key)?.title ?? key;
   const knownCodes = new Set(courses.map(({ code }) => code));
-  const aiReady = accepted && hasKey;
+  // 同意是跟著公司走的：看過 Google 的條款，不代表同意把內容送給別家。
+  const aiReady = provider !== null && acceptedFor === provider;
+  const info = provider ? PROVIDERS[provider] : null;
   // 小山跟著請求走：送出時思考、回覆到了講一下，再依結果開心、點頭、看著確認按鈕或擔心。
   const buddy = useBuddyHub();
   const [quiet, setQuietState] = useState(() => buddy?.quiet ?? false);
@@ -184,12 +190,12 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   useEffect(() => {
     const box = thread.current;
     if (box && typeof box.scrollTo === 'function') box.scrollTo({ top: box.scrollHeight });
-  }, [messages, setupOpen, accepted, busy, mode]);
+  }, [messages, setupOpen, provider, acceptedFor, busy, mode]);
   // 設定步驟換了就把焦點放到下一步，鍵盤與報讀器使用者不會掉出面板。
   useEffect(() => {
-    if (!setupOpen || (accepted && hasKey)) return;
-    (accepted ? keyInput.current : ageBox.current)?.focus();
-  }, [setupOpen, accepted, hasKey]);
+    if (!setupOpen || aiReady) return;
+    (hasKey ? ageBox.current : keyInput.current)?.focus();
+  }, [setupOpen, aiReady, hasKey]);
   useEffect(() => {
     if (!visible && keyInput.current) keyInput.current.value = '';
   }, [visible]);
@@ -346,7 +352,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     setBusy(false);
     if (plan.status === 'failed') {
       buddy?.aiResult('failed', 0);
-      setHasKey(client.hasKey());
+      setProvider(client.provider());
       reply({ kind: 'failed', message: plan.message });
       return;
     }
@@ -440,13 +446,27 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       client.setKey(input.value, remember);
       input.value = '';
       setKeyError('');
-      setHasKey(true);
-      setSetupOpen(false);
-      setTimeout(() => composer.current?.focus(), 0);
-    } catch {
+      const next = client.provider();
+      setProvider(next);
+      // 這一家已經確認過就直接能用；沒有的話接著問。
+      if (next === acceptedFor) finishSetup();
+    } catch (error) {
       input.value = '';
-      setKeyError('這不像 Gemini 金鑰：請從 Google AI Studio 複製完整的金鑰再貼上。');
+      setKeyError(error instanceof AiError ? error.message : '這把金鑰沒有設定成功，請再貼一次。');
     }
+  };
+  const finishSetup = () => {
+    setSetupOpen(false);
+    setTimeout(() => composer.current?.focus(), 0);
+  };
+  const accept = () => {
+    setAcceptedFor(provider);
+    finishSetup();
+  };
+  /** 貼錯一把時換掉，等著送出的那一句留著。 */
+  const changeKey = () => {
+    client.removeKey();
+    setProvider(null);
   };
   // 設定完成（同意＋金鑰，不論哪個先好）就送出等著的那一句；只在這裡送，送完就清掉。
   useEffect(() => {
@@ -466,8 +486,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   };
   const removeKey = () => {
     pending.current = null;
-    client.removeKey();
-    setHasKey(false);
+    changeKey();
   };
 
   const currentEntries = () => {
@@ -567,25 +586,35 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
     <div className="flex items-start gap-2.5">
       <Xiaoshan size={32} mood="idle" />
       <div className="raised min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm px-3 py-2">
-        {!accepted ? (
+        {info ? (
           <>
-            <p className="font-medium">用 AI 之前先確認一下：</p>
+            <p className="font-medium">這是 {info.name} 的金鑰，先確認一下：</p>
             <label className="flex items-start gap-2">
-              <input ref={ageBox} type="checkbox" className="checkbox checkbox-sm mt-0.5" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+              <input ref={ageBox} type="checkbox" className="checkbox checkbox-sm mt-0.5" checked={aiReady} onChange={accept} />
               <span>
-                我已年滿 18 歲，並讀過 <a className="link" href={GEMINI_TERMS_URL} target="_blank" rel="noopener noreferrer">Gemini API 條款</a>
+                我已年滿 18 歲，並讀過 <a className="link" href={safeExternalUrl(info.terms.url, PROVIDER_HOSTS)} target="_blank" rel="noopener noreferrer">{info.terms.label}</a>
               </span>
             </label>
-            <p className="text-xs text-base-content/75">你打的字會送到 Google，不要寫姓名、學號、成績。</p>
-            <details className="text-xs text-base-content/75">
-              <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4">了解更多</summary>
-              <p>送出的需求與必要的課程資料會交給 Google 處理；免費額度的內容可能被用來改進 Google 產品。完整說明在<a className="link" href="/privacy#gemini">隱私說明</a>。</p>
-            </details>
+            {info.paid && (
+              <p className="font-medium text-coral-ink">
+                每次使用都會從你的 {info.company} 帳號扣錢，先到 <a className="link" href={safeExternalUrl(info.console.url, PROVIDER_HOSTS)} target="_blank" rel="noopener noreferrer">{info.console.label}</a> 設好花費上限。
+              </p>
+            )}
+            <p className="text-xs text-base-content/75">你打的字會送到 {info.company}，不要寫姓名、學號、成績。</p>
+            <div className="flex flex-wrap items-start gap-x-4 text-xs text-base-content/75">
+              <details className="min-w-0">
+                <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4">了解更多</summary>
+                <p>
+                  送出的需求與必要的課程資料會交給 {info.company} 處理；{info.paid ? `${info.company} 說明預設不會拿來訓練模型。問一次估計不到 1 元台幣，實際以帳單為準。` : '免費額度的內容可能被用來改進 Google 產品。'}完整說明在<a className="link" href={info.paid ? '/privacy#paid-keys' : '/privacy#gemini'}>隱私說明</a>。
+                </p>
+              </details>
+              <button type="button" className="inline-flex min-h-11 items-center underline underline-offset-4" onClick={changeKey}>換一把金鑰</button>
+            </div>
           </>
         ) : (
           // 不用 <form> 與密碼欄位：瀏覽器會把「送出後消失的密碼表單」當成登入、提議儲存，金鑰就會被長期存下來。
           <div role="group" aria-label="金鑰設定" className="space-y-2">
-            <p>貼上你的 Gemini 金鑰：Google 免費給你的一串英數字，小山靠它才能用 AI。</p>
+            <p>貼上你的 AI 金鑰（一串英數字）。還沒有？可以跟 Google 免費申請。</p>
             <details className="text-xs">
               <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4">怎麼拿到金鑰？</summary>
               <ol className="list-decimal space-y-0.5 pl-5">
@@ -593,10 +622,11 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                 <li>在「API keys」建立金鑰。</li>
                 <li>複製那串字，貼到下面。不用付費。</li>
               </ol>
+              <p className="mt-1">已經有 Claude 或 OpenAI 的 API 金鑰也能貼，但會另外扣錢；ChatGPT Plus、Claude Pro 的訂閱不能代替金鑰。</p>
             </details>
             <label className="input input-sm min-h-11 w-full">
               <KeyRound className="size-4" aria-hidden="true" />
-              <span className="sr-only">Gemini 金鑰</span>
+              <span className="sr-only">AI 金鑰</span>
               <input
                 ref={keyInput}
                 type="text"
@@ -608,7 +638,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
                 data-1p-ignore=""
                 data-lpignore="true"
                 data-form-type="other"
-                placeholder="貼上 Gemini 金鑰"
+                placeholder="貼上 Gemini、Claude 或 GPT 金鑰"
                 onKeyDown={(event) => { if (event.key === 'Enter') saveKey(); }}
               />
             </label>
@@ -690,7 +720,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
           ))}
           {outcome.answer && <AnswerText text={outcome.answer} knownCodes={knownCodes} />}
           {outcome.kind === 'answered' && <p className="text-xs text-base-content/75">這次沒有改動課表。</p>}
-          {message.light && <p className="text-xs text-base-content/75">主要模型現在很忙，這次改用輕量模型，結果可能比較簡略；不滿意可以稍後再問一次。</p>}
+          {message.light && <p className="text-xs text-base-content/75">AI 剛才太忙，這次改用比較快的方式回答，結果可能比較簡略；不滿意可以稍後再問一次。</p>}
           {outcome.kind === 'applied' && (
             message.undone ? <p className="text-xs text-base-content/75">已復原這次修改。</p> : (
               <div className="flex flex-wrap gap-2 pt-0.5">
@@ -747,7 +777,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
           <div className="min-w-0 flex-1 leading-snug">
             <h3 tabIndex={-1} className="text-lg font-bold outline-none">小山</h3>
             <p className="text-xs text-mist-ink">
-              {busy ? '正在整理…' : aiReady ? '已接上你的 Gemini 金鑰' : '沒接金鑰，也能找課和檢查志願表'}
+              {busy ? '正在整理…' : aiReady && info ? `已接上你的 ${info.name} 金鑰` : '沒接金鑰，也能找課和檢查志願表'}
             </p>
           </div>
           {buddy && (
@@ -990,7 +1020,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
             {setupOpen && !aiReady && setupCard}
             {setupOpen && aiReady && (
               <div className="raised space-y-2 rounded-2xl px-3 py-2.5 text-sm">
-                <p className="font-bold">已接上你的 Gemini 金鑰</p>
+                <p className="font-bold">已接上你的 {info?.name} 金鑰</p>
                 <p className="text-xs text-base-content/75">金鑰只保存在這台瀏覽器，可隨時移除或改用免金鑰示範。</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="btn btn-danger btn-sm min-h-11 text-xs" disabled={busy} onClick={() => { removeKey(); setSetupOpen(false); }}>
@@ -1010,7 +1040,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
           <CareerSection client={client} termLabel={termLabel} courses={courses} candidateKeys={new Set(planner.candidates)} onAddCandidates={(changes, label) => { onApply(changes, label); }} />
         )}
         {mode === 'screenshot' && aiReady && ready && (
-          <ScreenshotImport client={client} termLabel={termLabel} planner={planner} courses={courses} onAddCandidates={(changes, label) => { onApply(changes, label); }} />
+          <ScreenshotImport client={client} company={info?.company ?? ''} termLabel={termLabel} planner={planner} courses={courses} onAddCandidates={(changes, label) => { onApply(changes, label); }} />
         )}
       </div>
 
@@ -1053,7 +1083,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
         )}
         <span className="min-w-0 flex-1 leading-relaxed">
           {setupOpen && !aiReady
-            ? (pending.current ? '先完成上面的設定，設定好會自動送出剛才那句。' : '完成上面的確認並貼上 Gemini 金鑰，就能開始用 AI。')
+            ? (pending.current ? '先完成上面的設定，設定好會自動送出剛才那句。' : '完成上面的步驟，就能開始用 AI。')
             : wishlistMode
               ? '規則與資格會先檢查，套用後可以復原。'
               : '衝堂、鎖定課與學分會先檢查，做錯可以復原。'}

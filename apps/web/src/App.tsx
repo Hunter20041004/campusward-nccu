@@ -53,8 +53,8 @@ import enrollmentRules from '../../../data/rules/enrollment-11407.json' with { t
 import { ChevronLeft, GraduationCap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildBriefing, slotForAsk } from './ai/briefing.ts';
-import type { GeminiClient } from './ai/gemini.ts';
-import { gemini } from './ai/session.ts';
+import type { AiClient } from './ai/client.ts';
+import { aiClient } from './ai/session.ts';
 import { BuddyProvider } from './buddy/BuddyContext.tsx';
 import { createBuddyHub, type BuddyHub, type CourseChange } from './buddy/hub.ts';
 import { ORB_POSITION_KEY } from './buddy/orbPosition.ts';
@@ -128,14 +128,14 @@ function gapCategoriesFor(record: StudentRecord | null, catalog: readonly Schedu
 export function App({
   catalog = httpCatalogSource,
   storage,
-  ai = gemini,
+  ai = aiClient,
   guide = false,
   buddyHub: givenHub,
   now = () => new Date(),
 }: {
   catalog?: CatalogSource;
   storage?: StorageLike;
-  ai?: GeminiClient;
+  ai?: AiClient;
   guide?: boolean;
   buddyHub?: BuddyHub;
   now?: () => Date;

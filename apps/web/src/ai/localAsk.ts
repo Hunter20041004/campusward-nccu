@@ -918,7 +918,7 @@ export function answerLocally(rawText: string, context: AskContext): LocalReply 
   const text = expandDayRanges(rawText.normalize('NFKC').trim());
   // 學校系統的「保留／不保留」設定；「保留週五下午」「保留空堂」講的是空出時間，照找課處理。
   if (/不保留|設[^,，。|]{0,6}保留|保留(?:是|跟|和|與|設定|的意思|要?怎|嗎|呢|$)/.test(text)) return { kind: 'answer', text: KEEP };
-  if (/截圖/.test(text)) return { kind: 'answer', text: '讀截圖要先接上 Gemini 金鑰。按下面的「設定 AI」。' };
+  if (/截圖/.test(text)) return { kind: 'answer', text: '讀截圖要先接上 AI 金鑰。按下面的「設定 AI」。' };
   if (/候選/.test(text)) return answerCandidates(context);
 
   const quoted = /[「『]/.test(text);

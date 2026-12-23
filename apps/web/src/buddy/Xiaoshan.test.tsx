@@ -30,7 +30,7 @@ test('typing in any text box on the page makes the buddy listen, except the key 
   render(
     <BuddyProvider hub={hub}>
       <input aria-label="搜課" />
-      <input aria-label="Gemini 金鑰" className="key-mask" />
+      <input aria-label="AI 金鑰" className="key-mask" />
       <input aria-label="勾選" type="checkbox" />
     </BuddyProvider>,
   );
@@ -38,7 +38,7 @@ test('typing in any text box on the page makes the buddy listen, except the key 
   await user.type(screen.getByLabelText('搜課'), '統');
   expect(typing).toHaveBeenCalled();
   typing.mockClear();
-  await user.type(screen.getByLabelText('Gemini 金鑰'), 'A');
+  await user.type(screen.getByLabelText('AI 金鑰'), 'A');
   await user.click(screen.getByLabelText('勾選'));
   expect(typing).not.toHaveBeenCalled();
   hub.destroy();

@@ -19,7 +19,7 @@ function setup(reply: string | Error) {
     return reply;
   });
   const onAddCandidates = vi.fn();
-  render(<ScreenshotImport client={{ generate }} termLabel="115-1" planner={createPlannerState()} courses={courses} onAddCandidates={onAddCandidates} />);
+  render(<ScreenshotImport client={{ generate }} company="Anthropic" termLabel="115-1" planner={createPlannerState()} courses={courses} onAddCandidates={onAddCandidates} />);
   return { generate, onAddCandidates, user: userEvent.setup() };
 }
 
@@ -50,5 +50,10 @@ describe('ScreenshotImport', () => {
   test('reminds the student to crop personal data first', () => {
     setup('{}');
     expect(screen.getByText(/送出前請先裁掉姓名、學號等個資/)).toBeInTheDocument();
+  });
+
+  test('says which company the picture goes to', () => {
+    setup('{}');
+    expect(screen.getByText(/圖片會送給 Anthropic 辨識/)).toBeInTheDocument();
   });
 });

@@ -6,7 +6,7 @@ test('lists every domain the app talks to and what stays on the device', () => {
   render(<PrivacyPage />);
   expect(screen.getByRole('heading', { level: 1, name: '隱私說明' })).toBeInTheDocument();
   expect(screen.getAllByText(/es\.nccu\.edu\.tw/).length).toBeGreaterThan(0);
-  expect(screen.getByText(/generativelanguage\.googleapis\.com/)).toBeInTheDocument();
+  for (const host of [/generativelanguage\.googleapis\.com/, /api\.anthropic\.com/, /api\.openai\.com/]) expect(screen.getByText(host)).toBeInTheDocument();
   expect(screen.getByText(/修課紀錄與成績不會送給 AI/)).toBeInTheDocument();
   expect(screen.getByText(/不是政大官方服務/)).toBeInTheDocument();
 });
@@ -20,7 +20,7 @@ test('says the browser does not contact NCCU while browsing', () => {
 
 test('mentions screenshots, the age confirmation, the host, and shared computers', () => {
   render(<PrivacyPage />);
-  expect(screen.getByText(/截圖匯入會把你選的圖片送給 Google/)).toBeInTheDocument();
+  expect(screen.getByText(/截圖匯入會把你選的圖片送給同一家公司/)).toBeInTheDocument();
   expect(screen.getByText(/第一次使用 AI 前，會請你確認已年滿 18 歲/)).toBeInTheDocument();
   expect(screen.getByText(/Cloudflare/)).toBeInTheDocument();
   expect(screen.getByText(/共用電腦/)).toBeInTheDocument();
@@ -31,6 +31,31 @@ test('explains how to get a Gemini key and what the terms say', () => {
   expect(screen.getByRole('heading', { name: 'Gemini 金鑰怎麼申請' }).closest('section')).toHaveAttribute('id', 'gemini');
   expect(screen.getByText(/not for consumer use/)).toBeInTheDocument();
   expect(screen.getByText(/關掉分頁就清除/)).toBeInTheDocument();
+});
+
+test('tells students with a Claude or OpenAI key about the cost, the spending limit and where the key goes', () => {
+  render(<PrivacyPage />);
+  const section = screen.getByRole('heading', { name: 'Claude 和 GPT 金鑰（要另外付費）' }).closest('section')!;
+  expect(section).toHaveAttribute('id', 'paid-keys');
+  expect(section).toHaveTextContent('沒有免費額度');
+  expect(section).toHaveTextContent('設每月花費上限');
+  expect(section).toHaveTextContent('OpenAI 官方不建議把金鑰放在瀏覽器裡使用');
+  expect(screen.getByText(/換成別家的金鑰會再確認一次/)).toBeInTheDocument();
+});
+
+// 2026-12-23：頁面是程式畫出來的，瀏覽器找段落時它還不在，結果停在頁首。
+test('a link to one section opens the page at that section', () => {
+  const scrolled: string[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this.id); };
+  try {
+    window.history.replaceState(null, '', '/privacy#paid-keys');
+    render(<PrivacyPage />);
+    expect(scrolled).toEqual(['paid-keys']);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+    window.history.replaceState(null, '', '/');
+  }
 });
 
 test('says where the imported student record is kept and how to delete it', () => {
@@ -52,7 +77,7 @@ test('opens with a three-line summary before the full sections', () => {
   const summary = screen.getByRole('list', { name: '重點' });
   expect([...summary.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
     '課表和設定只存在你這台裝置的瀏覽器。',
-    '用小山（AI）時，你打的字和需要的課程資料會送到 Google。',
+    '用小山（AI）時，你打的字和需要的課程資料會送到發金鑰給你的公司（Google、Anthropic 或 OpenAI）。',
     '本站不收集你的資料，也沒有流量追蹤。',
   ]);
   expect(summary.compareDocumentPosition(screen.getAllByRole('heading', { level: 2 })[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

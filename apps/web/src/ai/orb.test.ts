@@ -1,8 +1,7 @@
 import { createPlannerState, rowToCourse, toScheduleCourse, type Course } from '@campusward/engine';
 import { describe, expect, test, vi } from 'vitest';
 import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
-import { GEMINI_TIMEOUT_MS, GeminiError } from './gemini.ts';
-import { MODELS } from './models.ts';
+import { AI_TIMEOUT_MS, AiError } from './client.ts';
 import { aiSearch, planWithAi, PRIMARY_PATIENCE_MS, type OrbInput } from './orb.ts';
 
 const courseOf = (code: string, title: string, subTime: string): Course => {
@@ -55,8 +54,8 @@ describe('planWithAi', () => {
 
   test('passes the client error message through', async () => {
     // 額度用完現在會先改用輕量模型（見下方 falling back 一組）；這裡用換模型也沒用的錯誤。
-    const { value } = input([new GeminiError('invalid-key')]);
-    expect(await planWithAi(value)).toEqual({ status: 'failed', message: new GeminiError('invalid-key').message });
+    const { value } = input([new AiError('invalid-key')]);
+    expect(await planWithAi(value)).toEqual({ status: 'failed', message: new AiError('invalid-key').message });
   });
 
   test('reports corrected course codes', async () => {
@@ -158,13 +157,13 @@ describe('planWithAi searching before changing', () => {
 
 // 2026-11-18 真金鑰實測：主模型四十分鐘內不是 100 秒不回就是 503，輕量模型 1–6 秒就回。
 describe('planWithAi falling back to the light model', () => {
-  const models = (generate: ReturnType<typeof input>['generate']) => (generate.mock.calls as unknown as [{ model: string; timeoutMs?: number }][]).map(([request]) => request.model);
+  const tiers = (generate: ReturnType<typeof input>['generate']) => (generate.mock.calls as unknown as [{ tier: string; timeoutMs?: number }][]).map(([request]) => request.tier);
   const add = reply([{ type: 'addToSchedule', course: '900001001' }, { type: 'answer', text: '加了統計學。' }]);
 
   test.each(['timeout', 'server', 'unavailable', 'quota'] as const)('uses the light model when the main one fails with %s, and says so', async (kind) => {
-    const { generate, value } = input([new GeminiError(kind), add]);
+    const { generate, value } = input([new AiError(kind), add]);
     expect(await planWithAi(value)).toMatchObject({ status: 'planned', changes: [{ type: 'addToSchedule', key: '1151:900001001' }], fellBack: true });
-    expect(models(generate)).toEqual([MODELS.orb, MODELS.light]);
+    expect(tiers(generate)).toEqual(['main', 'light']);
   });
 
   test('does not say it fell back when the main model answered', async () => {
@@ -177,31 +176,31 @@ describe('planWithAi falling back to the light model', () => {
     await planWithAi(value);
     const [request] = generate.mock.calls[0] as unknown as [{ timeoutMs?: number }];
     expect(request.timeoutMs).toBe(PRIMARY_PATIENCE_MS);
-    expect(PRIMARY_PATIENCE_MS).toBeLessThan(GEMINI_TIMEOUT_MS);
+    expect(PRIMARY_PATIENCE_MS).toBeLessThan(AI_TIMEOUT_MS);
   });
 
   test('stays on the light model for the second call instead of waiting for the main one again', async () => {
-    const { generate, value } = input([new GeminiError('timeout'), reply([{ type: 'searchCourses', query: '金融' }]), reply([{ type: 'addToSchedule', course: '900002001' }, { type: 'answer', text: '加了。' }])]);
+    const { generate, value } = input([new AiError('timeout'), reply([{ type: 'searchCourses', query: '金融' }]), reply([{ type: 'addToSchedule', course: '900002001' }, { type: 'answer', text: '加了。' }])]);
     expect(await planWithAi(value)).toMatchObject({ status: 'planned', calls: 2, fellBack: true });
-    expect(models(generate)).toEqual([MODELS.orb, MODELS.light, MODELS.light]);
+    expect(tiers(generate)).toEqual(['main', 'light', 'light']);
   });
 
-  test.each(['invalid-key', 'permission', 'network', 'blocked', 'bad-request'] as const)('does not retry on %s: another model would not help', async (kind) => {
-    const { generate, value } = input([new GeminiError(kind)]);
-    expect(await planWithAi(value)).toEqual({ status: 'failed', message: new GeminiError(kind).message });
+  test.each(['invalid-key', 'permission', 'billing', 'refused', 'network', 'blocked', 'bad-request'] as const)('does not retry on %s: another model would not help', async (kind) => {
+    const { generate, value } = input([new AiError(kind)]);
+    expect(await planWithAi(value)).toEqual({ status: 'failed', message: new AiError(kind).message });
     expect(generate).toHaveBeenCalledTimes(1);
   });
 
   test('reports the light model failure when both fail', async () => {
-    const { generate, value } = input([new GeminiError('timeout'), new GeminiError('quota')]);
-    expect(await planWithAi(value)).toEqual({ status: 'failed', message: new GeminiError('quota').message });
+    const { generate, value } = input([new AiError('timeout'), new AiError('quota')]);
+    expect(await planWithAi(value)).toEqual({ status: 'failed', message: new AiError('quota').message });
     expect(generate).toHaveBeenCalledTimes(2);
   });
 
   test('a model chosen by the caller is used as is, without a fallback', async () => {
-    const { generate, value } = input([new GeminiError('timeout')], { model: MODELS.light });
+    const { generate, value } = input([new AiError('timeout')], { tier: 'light' });
     expect(await planWithAi(value)).toMatchObject({ status: 'failed' });
-    expect(models(generate)).toEqual([MODELS.light]);
+    expect(tiers(generate)).toEqual(['light']);
   });
 });
 
@@ -269,18 +268,18 @@ describe('planWithAi search results sent to the model', () => {
 });
 
 describe('planWithAi fallback details', () => {
-  const requests = (generate: ReturnType<typeof input>['generate']) => (generate.mock.calls as unknown as [{ model: string; timeoutMs?: number }][]).map(([request]) => request);
+  const requests = (generate: ReturnType<typeof input>['generate']) => (generate.mock.calls as unknown as [{ tier: string; timeoutMs?: number }][]).map(([request]) => request);
 
   test('the light model gets the general waiting limit, not the short one', async () => {
-    const { generate, value } = input([new GeminiError('timeout'), reply([{ type: 'answer', text: '好。' }])]);
+    const { generate, value } = input([new AiError('timeout'), reply([{ type: 'answer', text: '好。' }])]);
     await planWithAi(value);
-    expect(requests(generate)[1]).toMatchObject({ model: MODELS.light });
+    expect(requests(generate)[1]).toMatchObject({ tier: 'light' });
     expect(requests(generate)[1]!.timeoutMs).toBeUndefined();
   });
 
   test('falls back in the middle when the main model answers first and is busy for the second call', async () => {
-    const { generate, value } = input([reply([{ type: 'searchCourses', query: '金融' }]), new GeminiError('server'), reply([{ type: 'addToSchedule', course: '900002001' }, { type: 'answer', text: '加了。' }])]);
+    const { generate, value } = input([reply([{ type: 'searchCourses', query: '金融' }]), new AiError('server'), reply([{ type: 'addToSchedule', course: '900002001' }, { type: 'answer', text: '加了。' }])]);
     expect(await planWithAi(value)).toMatchObject({ status: 'planned', calls: 2, fellBack: true, changes: [{ type: 'addToSchedule', key: '1151:900002001' }] });
-    expect(requests(generate).map(({ model }) => model)).toEqual([MODELS.orb, MODELS.orb, MODELS.light]);
+    expect(requests(generate).map(({ tier }) => tier)).toEqual(['main', 'main', 'light']);
   });
 });

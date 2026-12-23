@@ -2,11 +2,11 @@ import { toScheduleCourse, type Change, type Course } from '@campusward/engine';
 import { Compass, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { recommendForCareer, type CareerResult } from '../ai/career.ts';
-import type { GeminiClient } from '../ai/gemini.ts';
+import type { AiClient } from '../ai/client.ts';
 import { AnswerText } from './AnswerText.tsx';
 
 export interface CareerSectionProps {
-  client: Pick<GeminiClient, 'generate'>;
+  client: Pick<AiClient, 'generate'>;
   termLabel: string;
   courses: readonly Course[];
   candidateKeys: ReadonlySet<string>;

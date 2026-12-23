@@ -18,8 +18,8 @@ import {
   type PromptCourseInsight,
   type ScheduleCourse,
 } from '@campusward/engine';
-import { GeminiError, type GeminiClient, type GeminiErrorKind } from './gemini.ts';
-import { MODELS } from './models.ts';
+import { AiError, type AiClient, type AiErrorKind } from './client.ts';
+import type { ModelTier } from './models.ts';
 
 export const MAX_CALLS = 2;
 const RESULTS_PER_QUERY = 20;
@@ -27,18 +27,18 @@ const MAX_QUERIES = 4;
 const WEEKDAYS = '一二三四五六日';
 /** 主模型最多等多久就改用輕量模型（比一般上限短：還有別的模型可以問）。 */
 export const PRIMARY_PATIENCE_MS = 20_000;
-/** 換一個模型可能就好的失敗：太久沒回、Google 那邊暫時不能用、這個模型的額度用完。金鑰無效、被擋、斷線換模型也沒用。 */
-const BUSY: ReadonlySet<GeminiErrorKind> = new Set(['timeout', 'server', 'unavailable', 'quota']);
+/** 換一個模型可能就好的失敗：太久沒回、那一家暫時不能用、這個模型的額度用完。金鑰無效、被擋、斷線換模型也沒用。 */
+const BUSY: ReadonlySet<AiErrorKind> = new Set(['timeout', 'server', 'unavailable', 'quota']);
 
 export interface OrbInput {
-  client: Pick<GeminiClient, 'generate'>;
+  client: Pick<AiClient, 'generate'>;
   request: string;
   termLabel: string;
   planner: PlannerState;
   catalog: ReadonlyMap<string, ScheduleCourse>;
   courses: readonly Course[];
   missingCourseNames?: readonly string[];
-  model?: string;
+  tier?: ModelTier;
   wishlistMode?: boolean;
   insightsByCode?: ReadonlyMap<string, PromptCourseInsight>;
   rules?: EnrollmentRules;
@@ -155,17 +155,17 @@ const answerOf = (requests: ReturnType<typeof parseAiActions>['requests']) => re
 
 export async function planWithAi(input: OrbInput): Promise<OrbPlan> {
   // 呼叫端指定模型時照用；否則先問主模型，太久沒回或暫時不能用就改用輕量模型，這個需求剩下的呼叫也留在輕量模型。
-  let model = input.model ?? MODELS.orb;
+  let tier: ModelTier = input.tier ?? 'main';
   let fellBack = false;
   const ask = async (prompt: ReturnType<typeof buildAiPrompt>) => {
-    if (input.model || fellBack) return input.client.generate({ model, ...prompt });
+    if (input.tier || fellBack) return input.client.generate({ tier, ...prompt });
     try {
-      return await input.client.generate({ model, ...prompt, timeoutMs: PRIMARY_PATIENCE_MS });
+      return await input.client.generate({ tier, ...prompt, timeoutMs: PRIMARY_PATIENCE_MS });
     } catch (error) {
-      if (!(error instanceof GeminiError) || !BUSY.has(error.kind)) throw error;
-      model = MODELS.light;
+      if (!(error instanceof AiError) || !BUSY.has(error.kind)) throw error;
+      tier = 'light';
       fellBack = true;
-      return input.client.generate({ model, ...prompt });
+      return input.client.generate({ tier, ...prompt });
     }
   };
   const studentClass = input.className ? parseClassName(input.className) : null;
@@ -216,7 +216,7 @@ export async function planWithAi(input: OrbInput): Promise<OrbPlan> {
       ...(second.reasons ? { reasons: second.reasons } : {}),
     };
   } catch (error) {
-    if (error instanceof GeminiError || error instanceof AiContractError) return { status: 'failed', message: error.message };
+    if (error instanceof AiError || error instanceof AiContractError) return { status: 'failed', message: error.message };
     return { status: 'failed', message: 'AI 處理時發生錯誤，沒有修改課表。' };
   }
 }

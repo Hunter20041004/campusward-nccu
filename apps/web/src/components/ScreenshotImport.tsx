@@ -13,11 +13,12 @@ import {
 } from '@campusward/engine';
 import { ImageUp } from 'lucide-react';
 import { useState } from 'react';
-import { GeminiError, type GeminiClient } from '../ai/gemini.ts';
-import { MODELS } from '../ai/models.ts';
+import { AiError, type AiClient } from '../ai/client.ts';
 
 export interface ScreenshotImportProps {
-  client: Pick<GeminiClient, 'generate'>;
+  client: Pick<AiClient, 'generate'>;
+  /** 圖片會送到哪一家公司（看學生用的是哪一家的金鑰）。 */
+  company: string;
   termLabel: string;
   planner: PlannerState;
   courses: readonly Course[];
@@ -38,8 +39,8 @@ const readDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-/** 截圖匯入（計畫 4.7）：圖片送 Google 辨識 → 對回本學期快照 → 學生確認後放進候選。 */
-export function ScreenshotImport({ client, termLabel, planner, courses, onAddCandidates }: ScreenshotImportProps) {
+/** 截圖匯入（計畫 4.7）：圖片送給學生那把金鑰的 AI 公司辨識 → 對回本學期快照 → 學生確認後放進候選。 */
+export function ScreenshotImport({ client, company, termLabel, planner, courses, onAddCandidates }: ScreenshotImportProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<MatchResult | null>(null);
@@ -61,14 +62,13 @@ export function ScreenshotImport({ client, termLabel, planner, courses, onAddCan
       const dataUrl = validateImportImage(await readDataUrl(file));
       const [, mimeType = '', data = ''] = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(dataUrl) ?? [];
       const text = await client.generate({
-        model: MODELS.orb,
         system: SYSTEM,
         user: `請讀出這張截圖裡的課程（${termLabel}）。`,
         image: { mimeType: mimeType as 'image/png' | 'image/jpeg' | 'image/webp', data },
       });
       setResult(matchRecognizedCourses(parseRecognizedCourses(text).recognizedCourses, courses, { termLabel }));
     } catch (caught) {
-      setError(caught instanceof GeminiError || caught instanceof AiContractError ? caught.message : '讀不了這張截圖，請換一張再試。');
+      setError(caught instanceof AiError || caught instanceof AiContractError ? caught.message : '讀不了這張截圖，請換一張再試。');
     } finally {
       setBusy(false);
     }
@@ -88,7 +88,7 @@ export function ScreenshotImport({ client, termLabel, planner, courses, onAddCan
     <section aria-labelledby="screenshot-heading" className="space-y-2 well px-3 py-2">
       <h3 id="screenshot-heading" className="font-semibold">截圖匯入</h3>
       <p className="text-xs font-bold text-coral-ink">選課系統首頁有學號、姓名、點數，送出前請先裁掉姓名、學號等個資。</p>
-      <p className="text-xs text-base-content/75">圖片會送給 Google 辨識，辨識結果會對回本學期的課程資料，由你確認後放進候選。</p>
+      <p className="text-xs text-base-content/75">圖片會送給 {company} 辨識，辨識結果會對回本學期的課程資料，由你確認後放進候選。</p>
       <label className={`${action} cursor-pointer`}>
         <ImageUp className="size-4" aria-hidden="true" />{busy ? '辨識中…' : '選擇截圖'}
         <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="選擇課表截圖" disabled={busy} onChange={(event) => void recognize(event.currentTarget)} />

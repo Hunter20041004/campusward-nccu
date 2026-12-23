@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { OrbMark } from './components/OrbMark.tsx';
 
@@ -54,12 +54,12 @@ const SECTIONS: { id?: string; title: string; items: { key: string; content: Rea
     ],
   },
   {
-    title: '送到 Google（generativelanguage.googleapis.com）',
+    title: '用 AI 時送到哪裡（Google、Anthropic 或 OpenAI）',
     items: [
-      { key: 'ai-send', content: '只有在你使用 AI 功能時，才會把你輸入的需求與必要的課程資料，用你自己的 Gemini 金鑰送給 Google。' },
-      { key: 'screenshot', content: '截圖匯入會把你選的圖片送給 Google 辨識；送出前請先裁掉姓名、學號等個資。' },
+      { key: 'ai-send', content: '只有在你使用 AI 功能時，才會用你自己的金鑰，把你輸入的需求與必要的課程資料送出去。只送給發這把金鑰的公司：Gemini 金鑰送到 Google（generativelanguage.googleapis.com）、Claude 金鑰送到 Anthropic（api.anthropic.com）、GPT 金鑰送到 OpenAI（api.openai.com）。' },
+      { key: 'screenshot', content: '截圖匯入會把你選的圖片送給同一家公司辨識；送出前請先裁掉姓名、學號等個資。' },
       { key: 'ai-excluded', content: '修課紀錄與成績不會送給 AI，身分與資格條件也不會。金鑰預設只存在記憶體，重新整理就會消失；勾選「這個分頁記住金鑰」才會存到這個分頁的 sessionStorage，關掉分頁就清除。' },
-      { key: 'age-gate', content: '第一次使用 AI 前，會請你確認已年滿 18 歲並讀過 Gemini API 條款；沒有確認就不會送出任何 AI 請求。' },
+      { key: 'age-gate', content: '第一次使用 AI 前，會請你確認已年滿 18 歲並讀過那家公司的條款；換成別家的金鑰會再確認一次。沒有確認就不會送出任何 AI 請求。' },
       { key: 'free-tier', content: 'Gemini API 條款要求使用者年滿 18 歲；免費額度的內容可能用於改進 Google 產品並可能由人工審閱，請不要送出敏感或個人資料。' },
     ],
   },
@@ -74,6 +74,17 @@ const SECTIONS: { id?: string; title: string; items: { key: string; content: Rea
     ],
   },
   {
+    id: 'paid-keys',
+    title: 'Claude 和 GPT 金鑰（要另外付費）',
+    items: [
+      { key: 'paid-cost', content: '這兩家沒有免費額度，每次使用都從你自己的帳號扣款。Campusward 用的是兩家最便宜的模型，估計問一次不到 1 元台幣，實際以他們的帳單為準。' },
+      { key: 'paid-subscription', content: 'ChatGPT Plus、Claude Pro 這類聊天訂閱和 API 金鑰分開計費，不能互相代替。沒有金鑰的話，用免費的 Gemini 就好。' },
+      { key: 'paid-limit', content: '貼上之前，先到 Claude Console 或 OpenAI Platform 設每月花費上限，並另外建立一把只給 Campusward 用的金鑰。不用時按「移除金鑰」，也可以到那邊把金鑰刪掉。' },
+      { key: 'paid-browser', content: '金鑰會直接從你的瀏覽器送到那家公司，不經過 Campusward。OpenAI 官方不建議把金鑰放在瀏覽器裡使用，因為外流會被盜刷；在別人的電腦上不要貼。' },
+      { key: 'paid-data', content: '兩家都說明，用 API 金鑰送出的內容預設不會拿來訓練模型，但可能為了防止濫用保留一段時間。Campusward 另外要求 OpenAI 不要把問答存在你的帳號裡。' },
+    ],
+  },
+  {
     title: '不做的事',
     items: [
       { key: 'no-tracking', content: '不載入外部字型或流量分析，不使用追蹤 Cookie。' },
@@ -84,6 +95,11 @@ const SECTIONS: { id?: string; title: string; items: { key: string; content: Rea
 ];
 
 export function PrivacyPage() {
+  // 這一頁是程式畫出來的，瀏覽器找 #段落 時內容還沒出現，要自己捲過去。
+  useLayoutEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, []);
   return (
     <div className="min-h-dvh">
       <header className="bg-base-100">
@@ -99,7 +115,7 @@ export function PrivacyPage() {
         <p className="mt-2 max-w-[65ch] text-base-content/85">哪些資料留在你的裝置、哪些會送出去，以及送到哪裡。</p>
         <ul aria-label="重點" className="well mt-4 max-w-[65ch] list-disc space-y-1 rounded-2xl py-3 pr-4 pl-8 font-medium leading-relaxed">
           <li>課表和設定只存在你這台裝置的瀏覽器。</li>
-          <li>用小山（AI）時，你打的字和需要的課程資料會送到 Google。</li>
+          <li>用小山（AI）時，你打的字和需要的課程資料會送到發金鑰給你的公司（Google、Anthropic 或 OpenAI）。</li>
           <li>本站不收集你的資料，也沒有流量追蹤。</li>
         </ul>
         {SECTIONS.map((section) => (

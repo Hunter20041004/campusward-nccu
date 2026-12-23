@@ -1,10 +1,9 @@
-// 課綱問答（計畫 4.5）：Gemini 只根據本機搜尋到的課綱段落回答，引用的課號必須是提供過的。
+// 課綱問答（計畫 4.5）：AI 只根據本機搜尋到的課綱段落回答，引用的課號必須是提供過的。
 // 送出的只有問題與課綱段落（公開資料）；不含課表、身分條件、修課紀錄。回覆結構沒有變更動作（計畫 4.4）。
 
 import { AiContractError, type SyllabusSection } from '@campusward/engine';
 import { z } from 'zod';
-import { GeminiError, type GeminiClient } from '../ai/gemini.ts';
-import { MODELS } from '../ai/models.ts';
+import { AiError, type AiClient } from '../ai/client.ts';
 
 export interface QaContext {
   code: string;
@@ -35,12 +34,12 @@ const SYSTEM = [
 
 export type QaResult = { status: 'ok'; answer: string; citations: string[] } | { status: 'failed'; message: string };
 
-export async function askSyllabi({ client, question, context }: { client: Pick<GeminiClient, 'generate'>; question: string; context: readonly QaContext[] }): Promise<QaResult> {
+export async function askSyllabi({ client, question, context }: { client: Pick<AiClient, 'generate'>; question: string; context: readonly QaContext[] }): Promise<QaResult> {
   try {
     const user = JSON.stringify({ question: question.trim().slice(0, 500), syllabi: context });
-    return { status: 'ok', ...parseQaReply(await client.generate({ model: MODELS.orb, system: SYSTEM, user }), context) };
+    return { status: 'ok', ...parseQaReply(await client.generate({ system: SYSTEM, user }), context) };
   } catch (error) {
-    if (error instanceof GeminiError || error instanceof AiContractError) return { status: 'failed', message: error.message };
+    if (error instanceof AiError || error instanceof AiContractError) return { status: 'failed', message: error.message };
     return { status: 'failed', message: 'AI 處理時發生錯誤。' };
   }
 }
