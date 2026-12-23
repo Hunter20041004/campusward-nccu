@@ -721,6 +721,8 @@ export function App({
     setPreviewCourses([]);
     setSlot(null);
     openPanel('now');
+    // 手機一次只看得到一頁：看舊學期就是要看課表，直接翻到志願表。
+    if (ready && term !== data.latest) setMobileView('timetable');
   };
   const previewNote = pickedCalendar?.isUpcomingPreview ? '選課季時程預覽（目前載入現行課程資料）' : undefined;
 

@@ -151,6 +151,34 @@ describe('wishlist app shell and single animated Xiaoshan', () => {
     await screen.findByText('115-2');
   });
 
+  // 手機一次只看得到一頁：停在「該做」只有一句話，學生會以為舊課表不見了。
+  test('on a phone, viewing last term lands on the timetable and coming back lands on 該做', async () => {
+    restorePhone = phoneScreen();
+    const user = userEvent.setup();
+    const storage = memoryStorage();
+    const base = fakeCatalog({}, RICH_ROWS);
+    const first = render(<App catalog={base} storage={storage} />);
+    await screen.findByText('115-1');
+    await user.click(within(screen.getByRole('navigation', { name: '主要分頁' })).getByRole('button', { name: '找課' }));
+    await user.type(screen.getByRole('searchbox', { name: '搜課' }), '風土');
+    await user.click(await screen.findByRole('button', { name: '加入課表：風土、生活與產業' }));
+    first.unmount();
+
+    const terms = [...await base.listTerms(), { term: '1152', count: 1, fetchedAt: '2026-12-23T00:00:00.000Z' }];
+    const next = fakeCatalog({}, [officialRow({ subNum: '090121001', subNam: '下學期的課', y: '115', s: '2' })]);
+    render(<App
+      catalog={{ ...base, listTerms: async () => terms, loadCourses: (term) => (term === '1152' ? next : base).loadCourses(term) }}
+      storage={storage}
+    />);
+    await user.click(await screen.findByRole('button', { name: '看 115-1' }));
+    await screen.findByText('115-1');
+    expect(document.querySelector('[data-mobile-view="timetable"]')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '更多' }));
+    await user.click(screen.getByRole('menuitem', { name: /看 115-2 的課表/ }));
+    await screen.findByText('115-2');
+    expect(document.querySelector('[data-mobile-view="now"]')).toBeInTheDocument();
+  });
+
   test('explains when course data cannot be loaded', async () => {
     render(<App catalog={fakeCatalog({ listTerms: async () => { throw new Error('offline'); } })} storage={memoryStorage()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('課程資料暫時載入不了');
