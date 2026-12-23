@@ -4,7 +4,7 @@
 import { MODELS, type ModelTier, type ProviderId } from './models.ts';
 
 export type AiErrorKind =
-  | 'no-key' | 'unknown-key' | 'admin-key' | 'invalid-key' | 'permission' | 'quota' | 'billing' | 'refused' | 'unavailable' | 'bad-request' | 'server' | 'network' | 'timeout' | 'blocked' | 'truncated' | 'empty';
+  | 'no-key' | 'cancelled' | 'unknown-key' | 'admin-key' | 'invalid-key' | 'permission' | 'quota' | 'billing' | 'refused' | 'unavailable' | 'bad-request' | 'server' | 'network' | 'timeout' | 'blocked' | 'truncated' | 'empty';
 
 export interface GenerateRequest {
   /** 用哪一級模型；實際的模型名稱由金鑰是哪一家決定。 */
@@ -50,8 +50,8 @@ export const PROVIDERS: Readonly<Record<ProviderId, ProviderInfo>> = Object.free
 });
 
 /**
- * 看金鑰開頭認出是哪一家，學生不用自己選。認不出來就不收，免得把別家的金鑰送錯地方。
- * Gemini 的格式換過一次（AIza → AQ.），所以不寫死開頭：不像別家的（小寫字首加 - 或 _，例如 sk-、gsk_）就當成 Gemini。
+ * 看金鑰開頭認出是哪一家，學生不用自己選。認不出來就不收：可能是別家的金鑰，也可能是密碼，不能猜一家送過去。
+ * Google 的開頭換過一次（2026 年中起 AIza → AQ.）。以後再換，新金鑰會被擋下，要在這裡補上新的開頭。
  */
 export function detectProvider(key: string): ProviderId | 'admin-key' | 'unknown-key' {
   if (!/^[A-Za-z0-9._-]{20,300}$/.test(key)) return 'unknown-key';
@@ -59,8 +59,8 @@ export function detectProvider(key: string): ProviderId | 'admin-key' | 'unknown
   if (/^sk-(?:admin-|ant-(?:admin|oat|ort))/.test(key)) return 'admin-key';
   if (key.startsWith('sk-ant-')) return 'claude';
   // 別家也用 sk- 開頭：只收 OpenAI 的專案、服務帳號金鑰，和帶有 OpenAI 固定標記的舊金鑰。
-  if (/^sk-(?:proj|svcacct)-/.test(key) || /^sk-[A-Za-z0-9]+T3BlbkFJ[A-Za-z0-9]+$/.test(key)) return 'openai';
-  return /^[a-z][a-z0-9]*[-_]/.test(key) ? 'unknown-key' : 'gemini';
+  if (/^sk-(?:proj|svcacct)-/.test(key) || /^sk-[A-Za-z0-9_-]+T3BlbkFJ[A-Za-z0-9_-]+$/.test(key)) return 'openai';
+  return /^(?:AIza|AQ\.)/.test(key) ? 'gemini' : 'unknown-key';
 }
 
 export interface HttpCall {
@@ -200,10 +200,11 @@ const openai: Adapter = {
     };
   },
   classify(status, body) {
-    const error = (body as { error?: { type?: unknown; code?: unknown } } | null)?.error;
+    const error = (body as { error?: { type?: unknown; code?: unknown; message?: unknown } } | null)?.error;
     const code = String(error?.code ?? '');
     if (OPENAI_BILLING.has(code) || error?.type === 'insufficient_quota') return 'billing';
-    if (status === 401) return 'invalid-key';
+    // 限制過權限的金鑰也可能回 401：金鑰是對的，只是沒開這個功能。
+    if (status === 401) return /insufficient permissions|missing scopes/i.test(String(error?.message ?? '')) ? 'permission' : 'invalid-key';
     if (status === 403) return 'permission';
     if (status === 404 || code === 'model_not_found') return 'unavailable';
     if (status === 429) return 'quota';

@@ -84,7 +84,7 @@ describe('desktop AssistantDock undo vs mobile UndoToast', () => {
 });
 
 describe('a key-free 小山 suggestion on a desktop', () => {
-  const noKey = () => ({ hasKey: () => false, provider: () => null, setKey: vi.fn(), removeKey: vi.fn(), generate: vi.fn() });
+  const noKey = () => ({ hasKey: () => false, provider: () => null, setKey: vi.fn(), removeKey: vi.fn(), start: () => ({ generate: vi.fn(), cancel: vi.fn() }) });
 
   test('the free-slot suggestion answers right there with a course to preview', async () => {
     const user = userEvent.setup();

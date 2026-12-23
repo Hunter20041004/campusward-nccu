@@ -19,7 +19,7 @@ import {
 } from '@campusward/engine';
 import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Minus, Plus, Send, Sparkles, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AiError, type AiClient } from '../ai/client.ts';
+import { AiError, type AiClient, type AiRun } from '../ai/client.ts';
 import type { ProviderId } from '../ai/models.ts';
 import { PROVIDERS } from '../ai/providers.ts';
 import { planWithAi } from '../ai/orb.ts';
@@ -162,9 +162,14 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   // 面板被重建（清除本機資料）後，還在路上的回覆一律丟掉，不能再寫進剛清空的資料。
   const alive = useRef(true);
   const requestSeq = useRef(0);
+  /** 正在進行的那一次 AI 工作；取消或離開時真的掛斷，不讓它在背後繼續問、繼續扣錢。 */
+  const running = useRef<AiRun | null>(null);
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; };
+    return () => {
+      alive.current = false;
+      running.current?.cancel();
+    };
   }, []);
   useEffect(() => {
     onBusyChange?.(busy);
@@ -336,8 +341,10 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
         ]),
       )
       : undefined;
+    const run = client.start();
+    running.current = run;
     const plan = await planWithAi({
-      client,
+      client: run,
       request: text,
       termLabel,
       planner,
@@ -381,6 +388,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
 
   const cancelThinking = () => {
     requestSeq.current += 1;
+    running.current?.cancel();
     setBusy(false);
     buddy?.aiCancel();
     setAnnounce('已取消這次整理。');
@@ -589,18 +597,19 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
         {info ? (
           <>
             <p className="font-medium">這是 {info.name} 的金鑰，先確認一下：</p>
-            <label className="flex items-start gap-2">
-              <input ref={ageBox} type="checkbox" className="checkbox checkbox-sm mt-0.5" checked={aiReady} onChange={accept} />
-              <span>
-                我已年滿 18 歲，並讀過 <a className="link" href={safeExternalUrl(info.terms.url, PROVIDER_HOSTS)} target="_blank" rel="noopener noreferrer">{info.terms.label}</a>
-              </span>
-            </label>
+            {/* 勾下去就會開始用（等著的那句會馬上送出），所以費用和去處要排在勾選前面。 */}
             {info.paid && (
               <p className="font-medium text-coral-ink">
                 每次使用都會從你的 {info.company} 帳號扣錢，先到 <a className="link" href={safeExternalUrl(info.console.url, PROVIDER_HOSTS)} target="_blank" rel="noopener noreferrer">{info.console.label}</a> 設好花費上限。
               </p>
             )}
             <p className="text-xs text-base-content/75">你打的字會送到 {info.company}，不要寫姓名、學號、成績。</p>
+            <label className="flex items-start gap-2">
+              <input ref={ageBox} type="checkbox" className="checkbox checkbox-sm mt-0.5" checked={aiReady} onChange={accept} />
+              <span>
+                我已年滿 18 歲，並讀過 <a className="link" href={safeExternalUrl(info.terms.url, PROVIDER_HOSTS)} target="_blank" rel="noopener noreferrer">{info.terms.label}</a>
+              </span>
+            </label>
             <div className="flex flex-wrap items-start gap-x-4 text-xs text-base-content/75">
               <details className="min-w-0">
                 <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4">了解更多</summary>
@@ -648,7 +657,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
             </label>
             {keyError && <p role="alert" className="text-coral-ink">{keyError}</p>}
             <button type="button" className="btn btn-primary btn-sm min-h-11 gap-1.5" onClick={saveKey}>使用這把金鑰</button>
-            <p className="text-xs text-base-content/75">金鑰只留在這個分頁，重新整理要再貼一次。其他說明見<a className="link" href="/privacy#gemini">隱私說明</a>。</p>
+            <p className="text-xs text-base-content/75">{remember ? '金鑰會記到你關掉這個分頁為止。' : '金鑰只留在這個分頁，重新整理要再貼一次。'}其他說明見<a className="link" href="/privacy#gemini">隱私說明</a>。</p>
           </div>
         )}
       </div>
@@ -1021,7 +1030,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
             {setupOpen && aiReady && (
               <div className="raised space-y-2 rounded-2xl px-3 py-2.5 text-sm">
                 <p className="font-bold">已接上你的 {info?.name} 金鑰</p>
-                <p className="text-xs text-base-content/75">金鑰只保存在這台瀏覽器，可隨時移除或改用免金鑰示範。</p>
+                <p className="text-xs text-base-content/75">金鑰只留在這個分頁，隨時可以移除。</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="btn btn-danger btn-sm min-h-11 text-xs" disabled={busy} onClick={() => { removeKey(); setSetupOpen(false); }}>
                     移除金鑰

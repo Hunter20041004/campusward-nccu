@@ -4,7 +4,7 @@
 
 import { AiContractError, searchCourses, type Course } from '@campusward/engine';
 import { z } from 'zod';
-import { AiError, type AiClient } from './client.ts';
+import { AiError, type AiRun } from './client.ts';
 
 const ReplySchema = z.object({
   summary: z.string().max(600),
@@ -38,7 +38,7 @@ export type CareerResult =
   | { status: 'failed'; message: string };
 
 export async function recommendForCareer({ client, direction, termLabel, courses }: {
-  client: Pick<AiClient, 'generate'>;
+  client: Pick<AiRun, 'generate'>;
   direction: string;
   termLabel: string;
   courses: readonly Course[];

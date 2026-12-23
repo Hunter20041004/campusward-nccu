@@ -498,6 +498,49 @@ describe('AiPanel with a Claude or OpenAI key', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  // 2026-12-23 獨立審查重現：取消只丟掉結果，背後的工作還在跑，下一次呼叫就拿到剛換上、還沒確認條款的付費金鑰。
+  test.each([[false], [true]])('cancelling and then changing to a paid key never sends the old request to the new company (wishlist %s)', async (wishlistMode) => {
+    const waiting: ((response: Response) => void)[] = [];
+    const urls: string[] = [];
+    const fetchImpl = vi.fn((url: string) => { urls.push(url); return new Promise<Response>((resolve) => { waiting.push(resolve); }); });
+    const client = createAiClient({ fetchImpl: fetchImpl as unknown as typeof fetch, session: memoryStorage() });
+    const { user } = setup([], { client, ...(wishlistMode ? { wishlistMode: true } : {}) });
+    await unlock(user);
+    await ask(user, '幫我找課');
+    expect(urls).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    await user.click(screen.getByRole('button', { name: '移除金鑰' }));
+    await user.click(screen.getByRole('button', { name: '設定 AI' }));
+    await paste(user, CLAUDE);
+    expect(screen.getByRole('checkbox', { name: /Anthropic 商業條款/ })).not.toBeChecked();
+    waiting[0]!(reply([{ type: 'searchCourses', query: '統計' }]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('generativelanguage.googleapis.com');
+  });
+
+  test('cancelling hangs up instead of letting a paid answer finish in the background', async () => {
+    let signal: AbortSignal | null | undefined;
+    const fetchImpl = vi.fn((_url: string, init: RequestInit) => { signal = init.signal; return new Promise<Response>(() => {}); });
+    const client = createAiClient({ fetchImpl: fetchImpl as unknown as typeof fetch, session: memoryStorage() });
+    const { user } = setup([], { client });
+    await unlock(user);
+    await ask(user, '幫我找課');
+    expect(signal?.aborted).toBe(false);
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(signal?.aborted).toBe(true);
+  });
+
+  test('the cost and where the text goes are said before the box that starts it', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: '設定 AI' }));
+    await paste(user, CLAUDE);
+    const box = screen.getByRole('checkbox', { name: /我已年滿 18 歲/ });
+    for (const line of [/帳號扣錢/, /你打的字會送到 Anthropic/]) {
+      expect(screen.getByText(line).compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
   test('swapping a wrong key keeps the waiting request', async () => {
     const { user, fetchImpl, client } = setup([reply([{ type: 'answer', text: '好的。' }])]);
     await ask(user, '推薦一門課');

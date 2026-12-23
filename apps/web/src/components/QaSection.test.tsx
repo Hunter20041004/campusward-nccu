@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { rowToCourse, type Course } from '@campusward/engine';
 import { describe, expect, test, vi } from 'vitest';
+import { createAiClient } from '../ai/client.ts';
+import { memoryStorage } from '../test/memoryStorage.ts';
 import { officialRow } from '../../../../packages/engine/test/fixtures/synthetic/official-rows.ts';
 import { buildSyllabusArtifacts, loadSyllabusIndex } from '../qa/syllabusIndex.ts';
 import type { SyllabusSource } from '../qa/syllabusSource.ts';
@@ -18,7 +20,7 @@ const courses: Course[] = [rowToCourse(officialRow({ subNum: '900003001', subNam
 
 async function ask(question: string, props: Partial<Parameters<typeof QaSection>[0]> = {}) {
   const generate = vi.fn(async () => JSON.stringify({ answer: '英文（一）期末是小組報告。', citations: ['900003001'] }));
-  render(<QaSection source={source} term="1151" courses={courses} client={{ generate }} aiReady={false} {...props} />);
+  render(<QaSection source={source} term="1151" courses={courses} client={{ start: () => ({ generate, cancel: vi.fn() }) }} aiReady={false} {...props} />);
   const user = userEvent.setup();
   await user.type(screen.getByLabelText('想問課程的什麼'), question);
   await user.click(screen.getByRole('button', { name: '查課綱' }));
@@ -51,7 +53,7 @@ describe('QaSection', () => {
 describe('QaSection syllabus index download', () => {
   test('starts downloading the index as soon as the section opens, before any question', () => {
     const loadIndex = vi.fn(source.loadIndex);
-    render(<QaSection source={{ ...source, loadIndex }} term="1151" courses={courses} client={{ generate: vi.fn() }} aiReady={false} />);
+    render(<QaSection source={{ ...source, loadIndex }} term="1151" courses={courses} client={{ start: () => ({ generate: vi.fn(), cancel: vi.fn() }) }} aiReady={false} />);
     return vi.waitFor(() => expect(loadIndex).toHaveBeenCalledTimes(1));
   });
 
@@ -92,7 +94,7 @@ describe('QaSection syllabus index download', () => {
 
 test('marks course codes in the AI answer that are not in the snapshot', async () => {
   const generate = vi.fn(async () => JSON.stringify({ answer: '可以看 999999999。', citations: [] }));
-  render(<QaSection source={source} term="1151" courses={courses} client={{ generate }} aiReady />);
+  render(<QaSection source={source} term="1151" courses={courses} client={{ start: () => ({ generate, cancel: vi.fn() }) }} aiReady />);
   const user = userEvent.setup();
   await user.type(screen.getByLabelText('想問課程的什麼'), '期末報告');
   await user.click(screen.getByRole('button', { name: '查課綱' }));
@@ -106,7 +108,7 @@ test('announces results politely', async () => {
 
 test('offers 3 one-click example questions that immediately run local syllabus search without a key', async () => {
   const generate = vi.fn();
-  render(<QaSection source={source} term="1151" courses={courses} client={{ generate }} aiReady={false} />);
+  render(<QaSection source={source} term="1151" courses={courses} client={{ start: () => ({ generate, cancel: vi.fn() }) }} aiReady={false} />);
   const examples = screen.getByRole('group', { name: '範例問題' });
   for (const label of ['期末交報告', '分組報告', '期中考比重']) {
     expect(within(examples).getByRole('button', { name: label })).toBeInTheDocument();
@@ -119,7 +121,7 @@ test('offers 3 one-click example questions that immediately run local syllabus s
 });
 
 test('shows the syllabus removal request link at the bottom', () => {
-  render(<QaSection source={source} term="1151" courses={courses} client={{ generate: vi.fn() }} aiReady={false} />);
+  render(<QaSection source={source} term="1151" courses={courses} client={{ start: () => ({ generate: vi.fn(), cancel: vi.fn() }) }} aiReady={false} />);
   const link = screen.getByRole('link', { name: /授課教師或學校如需申請移除課綱內容，請由此提交/ });
   expect(link).toHaveAttribute('href', 'https://github.com/Hunter20041004/campusward-nccu/issues/new?template=syllabus-removal.yml');
   expect(link).toHaveAttribute('target', '_blank');
@@ -138,7 +140,25 @@ test('shows each hit as its own card with the course title, the code in a separa
 });
 
 test('keeps every example question and the removal link at least 44px tall', () => {
-  render(<QaSection source={source} term="1151" courses={courses} client={{ generate: vi.fn() }} aiReady={false} />);
+  render(<QaSection source={source} term="1151" courses={courses} client={{ start: () => ({ generate: vi.fn(), cancel: vi.fn() }) }} aiReady={false} />);
   for (const name of ['期末交報告', '分組報告', '期中考比重']) expect(screen.getByRole('button', { name }).className).toContain('min-h-11');
   expect(screen.getByRole('link', { name: /申請移除課綱內容/ }).className).toContain('min-h-11');
+});
+
+// 2026-12-23 獨立審查：課綱索引約 3 MB，下載途中換了金鑰，問題不能送給還沒確認條款的那一家。
+test('a question asked with one key is not sent with the next key', async () => {
+  const fetchImpl = vi.fn(async () => new Response('{}', { status: 500 }));
+  const client = createAiClient({ fetchImpl, session: memoryStorage() });
+  client.setKey('AIzaSyTEST-not-a-real-key-000000000000', false);
+  let release: () => void = () => {};
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  const slow = { ...source, loadIndex: async (term: string) => { await ready; return source.loadIndex(term); } };
+  const user = userEvent.setup();
+  render(<QaSection source={slow} term="1151" courses={courses} client={client} aiReady />);
+  await user.type(screen.getByLabelText('想問課程的什麼'), '期末報告');
+  await user.click(screen.getByRole('button', { name: '查課綱' }));
+  client.setKey('sk-ant-api03-TEST-not-a-real-key-0000000000', false);
+  release();
+  expect(await screen.findByText(/剛才那次已經停下來/)).toBeInTheDocument();
+  expect(fetchImpl).not.toHaveBeenCalled();
 });

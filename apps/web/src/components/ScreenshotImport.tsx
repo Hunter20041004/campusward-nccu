@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { AiError, type AiClient } from '../ai/client.ts';
 
 export interface ScreenshotImportProps {
-  client: Pick<AiClient, 'generate'>;
+  client: Pick<AiClient, 'start'>;
   /** 圖片會送到哪一家公司（看學生用的是哪一家的金鑰）。 */
   company: string;
   termLabel: string;
@@ -57,11 +57,13 @@ export function ScreenshotImport({ client, company, termLabel, planner, courses,
       setError(problem?.message ?? '請選擇截圖。');
       return;
     }
+    // 先綁定現在這把金鑰，再去讀檔。
+    const run = client.start();
     setBusy(true);
     try {
       const dataUrl = validateImportImage(await readDataUrl(file));
       const [, mimeType = '', data = ''] = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(dataUrl) ?? [];
-      const text = await client.generate({
+      const text = await run.generate({
         system: SYSTEM,
         user: `請讀出這張截圖裡的課程（${termLabel}）。`,
         image: { mimeType: mimeType as 'image/png' | 'image/jpeg' | 'image/webp', data },

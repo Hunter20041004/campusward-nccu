@@ -34,7 +34,7 @@ const call = { system: '規則', user: '{}' } as const;
 describe('Gemini client', () => {
   test('sends the key only in the x-goog-api-key header and asks for JSON', async () => {
     const { gemini, fetchImpl } = client(ok('{"actions":[]}'));
-    expect(await gemini.generate(call)).toBe('{"actions":[]}');
+    expect(await gemini.start().generate(call)).toBe('{"actions":[]}');
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
     expect(url).not.toContain('key=');
@@ -58,7 +58,7 @@ describe('Gemini client', () => {
     [ok('{"actions":', 'MAX_TOKENS'), 'truncated'],
     [ok(''), 'empty'],
   ])('classifies %# by the error reason, not the status alone', async (response, kind) => {
-    expect(await kindOf(client(response).gemini.generate(call))).toBe(kind);
+    expect(await kindOf(client(response).gemini.start().generate(call))).toBe(kind);
   });
 
   test('keeps the key in memory only unless the student asks to remember it for this tab', () => {
@@ -80,7 +80,7 @@ describe('Gemini client', () => {
   test('refuses to call without a key', async () => {
     const fetchImpl = vi.fn();
     const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
-    expect(await kindOf(gemini.generate(call))).toBe('no-key');
+    expect(await kindOf(gemini.start().generate(call))).toBe('no-key');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -90,7 +90,7 @@ describe('Gemini client', () => {
     const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
     gemini.setKey(NEW_KEY, true);
     expect(gemini.hasKey()).toBe(true);
-    await gemini.generate(call);
+    await gemini.start().generate(call);
     expect(new Headers((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers).get('x-goog-api-key')).toBe(NEW_KEY);
     expect(createAiClient({ fetchImpl, session: memoryStorage({ [KEY_STORAGE]: NEW_KEY }) }).hasKey()).toBe(true);
   });
@@ -98,7 +98,7 @@ describe('Gemini client', () => {
   test('a new-style key that Google does not accept yet is an invalid key, and the message says to wait a minute', async () => {
     const response = new Response(JSON.stringify({ error: { code: 401, status: 'UNAUTHENTICATED', message: 'x', details: [{ reason: 'ACCESS_TOKEN_TYPE_UNSUPPORTED' }] } }), { status: 401 });
     const { gemini } = client(response);
-    await expect(gemini.generate(call)).rejects.toMatchObject({ kind: 'invalid-key', message: expect.stringContaining('剛建立的金鑰要等一分鐘') });
+    await expect(gemini.start().generate(call)).rejects.toMatchObject({ kind: 'invalid-key', message: expect.stringContaining('剛建立的金鑰要等一分鐘') });
   });
 
   test('rejects a key with characters that cannot be a Gemini key', () => {
@@ -112,7 +112,7 @@ test('sends a screenshot as inline data before the text', async () => {
   const fetchImpl = vi.fn(async () => ok('{"recognizedCourses":[]}'));
   const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
   gemini.setKey(KEY, false);
-  await gemini.generate({ ...call, image: { mimeType: 'image/png', data: 'AAAA' } });
+  await gemini.start().generate({ ...call, image: { mimeType: 'image/png', data: 'AAAA' } });
   const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { contents: { parts: unknown[] }[] };
   expect(body.contents[0]!.parts).toEqual([{ inlineData: { mimeType: 'image/png', data: 'AAAA' } }, { text: '{}' }]);
 });
@@ -124,7 +124,7 @@ test.each([
   const fetchImpl = vi.fn(async () => response);
   const gemini = createAiClient({ fetchImpl, session: memoryStorage() });
   gemini.setKey(KEY, false);
-  await expect(gemini.generate(call)).rejects.toMatchObject({
+  await expect(gemini.start().generate(call)).rejects.toMatchObject({
     kind: 'unavailable',
     message: expect.stringContaining('https://github.com/Hunter20041004/campusward-nccu/issues'),
   });
@@ -146,7 +146,7 @@ describe('Gemini client waiting limit', () => {
     vi.useFakeTimers();
     try {
       const fetchImpl = hanging();
-      const pending = kindOf(withKey(fetchImpl).generate(call));
+      const pending = kindOf(withKey(fetchImpl).start().generate(call));
       await vi.advanceTimersByTimeAsync(44_999);
       expect(fetchImpl.mock.calls[0]![1]!.signal!.aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
@@ -157,7 +157,7 @@ describe('Gemini client waiting limit', () => {
   });
 
   test('the waiting-limit message tells the student what happened and what to do', async () => {
-    const error = await withKey(hanging(), 5).generate(call).catch((caught: unknown) => caught);
+    const error = await withKey(hanging(), 5).start().generate(call).catch((caught: unknown) => caught);
     expect((error as AiError).message).toMatch(/太久沒有回覆/);
     expect((error as AiError).message).toMatch(/再試/);
   });
@@ -168,19 +168,19 @@ describe('Gemini client waiting limit', () => {
       status: 200,
       json: () => new Promise((_resolve, reject) => { init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }),
     } as unknown as Response));
-    expect(await kindOf(withKey(fetchImpl, 5).generate(call))).toBe('timeout');
+    expect(await kindOf(withKey(fetchImpl, 5).start().generate(call))).toBe('timeout');
   });
 
   test('a reply in time is not cut off later, and a dropped connection is still a network error', async () => {
     vi.useFakeTimers();
     try {
       const fetchImpl = vi.fn(async () => ok('{"actions":[]}'));
-      expect(await withKey(fetchImpl).generate(call)).toBe('{"actions":[]}');
+      expect(await withKey(fetchImpl).start().generate(call)).toBe('{"actions":[]}');
       await vi.advanceTimersByTimeAsync(60_000);
       expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].signal!.aborted).toBe(false);
     } finally {
       vi.useRealTimers();
     }
-    expect(await kindOf(withKey(vi.fn(async () => { throw new TypeError('Failed to fetch'); })).generate(call))).toBe('network');
+    expect(await kindOf(withKey(vi.fn(async () => { throw new TypeError('Failed to fetch'); })).start().generate(call))).toBe('network');
   });
 });

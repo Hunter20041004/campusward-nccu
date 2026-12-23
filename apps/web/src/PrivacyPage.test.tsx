@@ -38,6 +38,7 @@ test('tells students with a Claude or OpenAI key about the cost, the spending li
   const section = screen.getByRole('heading', { name: 'Claude 和 GPT 金鑰（要另外付費）' }).closest('section')!;
   expect(section).toHaveAttribute('id', 'paid-keys');
   expect(section).toHaveTextContent('沒有免費額度');
+  expect(section).toHaveTextContent('不供一般消費者使用');
   expect(section).toHaveTextContent('設每月花費上限');
   expect(section).toHaveTextContent('OpenAI 官方不建議把金鑰放在瀏覽器裡使用');
   expect(screen.getByText(/換成別家的金鑰會再確認一次/)).toBeInTheDocument();

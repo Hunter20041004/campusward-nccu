@@ -81,6 +81,7 @@ const SECTIONS: { id?: string; title: string; items: { key: string; content: Rea
       { key: 'paid-subscription', content: 'ChatGPT Plus、Claude Pro 這類聊天訂閱和 API 金鑰分開計費，不能互相代替。沒有金鑰的話，用免費的 Gemini 就好。' },
       { key: 'paid-limit', content: '貼上之前，先到 Claude Console 或 OpenAI Platform 設每月花費上限，並另外建立一把只給 Campusward 用的金鑰。不用時按「移除金鑰」，也可以到那邊把金鑰刪掉。' },
       { key: 'paid-browser', content: '金鑰會直接從你的瀏覽器送到那家公司，不經過 Campusward。OpenAI 官方不建議把金鑰放在瀏覽器裡使用，因為外流會被盜刷；在別人的電腦上不要貼。' },
+      { key: 'paid-terms', content: 'Anthropic 的商業條款寫明 API 不供一般消費者使用，OpenAI 的服務條款則是給企業和開發者的。能不能用你的帳號這樣使用，請自己讀過條款再決定；不確定就用免費的 Gemini 或不用 AI 的功能。' },
       { key: 'paid-data', content: '兩家都說明，用 API 金鑰送出的內容預設不會拿來訓練模型，但可能為了防止濫用保留一段時間。Campusward 另外要求 OpenAI 不要把問答存在你的帳號裡。' },
     ],
   },

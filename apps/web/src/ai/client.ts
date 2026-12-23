@@ -18,6 +18,7 @@ function messageFor(kind: AiErrorKind, provider: ProviderId): string {
   const { name, company, paid, console: site } = PROVIDERS[provider];
   switch (kind) {
     case 'no-key': return '還沒有貼上 AI 金鑰。';
+    case 'cancelled': return '剛才那次已經停下來，沒有做完。需要的話請再送一次。';
     case 'unknown-key': return '認不出這把金鑰。請從 Gemini、Claude 或 OpenAI 的網站複製完整的金鑰再貼上。';
     case 'admin-key': return '這把不是一般的 API 金鑰，不能拿來問 AI。請另外建立一把 API 金鑰。';
     case 'invalid-key': return `${name} 說這把金鑰無效，請重新複製金鑰再貼一次。${provider === 'gemini' ? '剛建立的金鑰要等一分鐘才能用。' : ''}`;
@@ -58,7 +59,15 @@ export interface AiClient {
   /** remember 為 true 時存到這個分頁的 sessionStorage。認不出是哪一家就丟 AiError，不保存。 */
   setKey(key: string, remember: boolean): void;
   removeKey(): void;
+  /** 開始一次工作。同意條款、費用、送到哪一家都跟著當下這把金鑰，所以要在學生按下去時就叫，不要等到真的要送才叫。 */
+  start(): AiRun;
+}
+
+/** 一次工作（可能問好幾次 AI），從頭到尾只用開始時那把金鑰；金鑰換掉或移除就停，不會接著用下一把。 */
+export interface AiRun {
   generate(request: GenerateRequest): Promise<string>;
+  /** 學生不等了：中止連線，之後也不再送。 */
+  cancel(): void;
 }
 
 function recognized(key: string): ProviderId | null {
@@ -69,6 +78,8 @@ function recognized(key: string): ProviderId | null {
 export function createAiClient({ fetchImpl = fetch, session, timeoutMs = AI_TIMEOUT_MS }: { fetchImpl?: typeof fetch; session?: SessionLike | null; timeoutMs?: number } = {}): AiClient {
   let key = '';
   let provider: ProviderId | null = null;
+  /** 這把金鑰還在用；換掉或移除時中止，跟著它的工作全部停下。 */
+  let keyLife = new AbortController();
   try {
     key = session?.getItem(KEY_STORAGE) ?? '';
   } catch {
@@ -89,6 +100,11 @@ export function createAiClient({ fetchImpl = fetch, session, timeoutMs = AI_TIME
     forget();
   }
 
+  const endKeyLife = () => {
+    keyLife.abort();
+    keyLife = new AbortController();
+  };
+
   return {
     hasKey: () => key !== '',
     provider: () => provider,
@@ -96,6 +112,7 @@ export function createAiClient({ fetchImpl = fetch, session, timeoutMs = AI_TIME
       const trimmed = next.trim();
       const found = detectProvider(trimmed);
       if (found === 'unknown-key' || found === 'admin-key') throw new AiError(found);
+      endKeyLife();
       key = trimmed;
       provider = found;
       if (!remember) {
@@ -109,57 +126,71 @@ export function createAiClient({ fetchImpl = fetch, session, timeoutMs = AI_TIME
       }
     },
     removeKey() {
+      endKeyLife();
       key = '';
       provider = null;
       forget();
     },
-    async generate(request) {
-      if (!key || !provider) throw new AiError('no-key');
-      // 等待途中學生可能換金鑰；這一次從頭到尾用同一把、同一家。
+    start() {
       const usedKey = key;
       const used = provider;
-      const adapter = ADAPTERS[used];
-      const fail = (kind: AiErrorKind) => new AiError(kind, used);
-      // 等待上限涵蓋「等回應」與「讀完內容」；時間到就中止連線。
-      const limit = new AbortController();
-      const timer = setTimeout(() => limit.abort(), request.timeoutMs ?? timeoutMs);
-      const common = { referrerPolicy: 'no-referrer', credentials: 'omit', signal: limit.signal } as const;
-      /** 請求送不出去或回應讀不到時，分辨是金鑰、帳號還是網路的問題。 */
-      const explain = async (): Promise<AiErrorKind> => {
-        if (limit.signal.aborted) return 'timeout';
-        const check = adapter.probe?.(usedKey);
-        if (!check) return 'network';
+      const life = keyLife.signal;
+      const own = new AbortController();
+      const stopped = () => own.signal.aborted || life.aborted;
+
+      const generate = async (request: GenerateRequest): Promise<string> => {
+        if (!usedKey || !used) throw new AiError('no-key');
+        const adapter = ADAPTERS[used];
+        const fail = (kind: AiErrorKind) => new AiError(kind, used);
+        if (stopped()) throw fail('cancelled');
+        // 等待上限涵蓋「等回應」與「讀完內容」；時間到、學生取消或金鑰換掉，都中止連線。
+        const limit = new AbortController();
+        const hangUp = () => limit.abort();
+        const timer = setTimeout(hangUp, request.timeoutMs ?? timeoutMs);
+        own.signal.addEventListener('abort', hangUp);
+        life.addEventListener('abort', hangUp);
+        const whyAborted = (): AiErrorKind => (stopped() ? 'cancelled' : 'timeout');
+        const common = { referrerPolicy: 'no-referrer', credentials: 'omit', signal: limit.signal } as const;
+        /** 請求送不出去或回應讀不到時，分辨是金鑰、帳號還是網路的問題。 */
+        const explain = async (): Promise<AiErrorKind> => {
+          const check = adapter.probe?.(usedKey);
+          if (!check) return 'network';
+          try {
+            const answer = await fetchImpl(check.url, { method: 'GET', headers: check.headers, ...common });
+            const kind = answer.ok ? null : adapter.classify(answer.status, await answer.json().catch(() => null));
+            return kind === 'invalid-key' ? 'invalid-key' : 'refused';
+          } catch {
+            return 'network';
+          }
+        };
         try {
-          const answer = await fetchImpl(check.url, { method: 'GET', headers: check.headers, ...common });
-          if (answer.status !== 401) return 'refused';
-          return 'invalid-key';
-        } catch {
-          return limit.signal.aborted ? 'timeout' : 'network';
+          const { url, headers, body: payload } = adapter.call(usedKey, request);
+          let response: Response;
+          try {
+            response = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(payload), ...common });
+          } catch {
+            const kind = limit.signal.aborted ? null : await explain();
+            throw fail(limit.signal.aborted || !kind ? whyAborted() : kind);
+          }
+          let body: unknown = null;
+          try {
+            body = await response.json();
+          } catch {
+            body = null;
+          }
+          if (limit.signal.aborted) throw fail(whyAborted());
+          if (!response.ok) throw fail(adapter.classify(response.status, body));
+          const result = adapter.read(body);
+          if ('error' in result) throw fail(result.error);
+          if (!result.text.trim()) throw fail('empty');
+          return result.text;
+        } finally {
+          clearTimeout(timer);
+          own.signal.removeEventListener('abort', hangUp);
+          life.removeEventListener('abort', hangUp);
         }
       };
-      try {
-        const { url, headers, body: payload } = adapter.call(usedKey, request);
-        let response: Response;
-        try {
-          response = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(payload), ...common });
-        } catch {
-          throw fail(await explain());
-        }
-        let body: unknown = null;
-        try {
-          body = await response.json();
-        } catch {
-          if (limit.signal.aborted) throw fail('timeout');
-          body = null;
-        }
-        if (!response.ok) throw fail(adapter.classify(response.status, body));
-        const result = adapter.read(body);
-        if ('error' in result) throw fail(result.error);
-        if (!result.text.trim()) throw fail('empty');
-        return result.text;
-      } finally {
-        clearTimeout(timer);
-      }
+      return { generate, cancel: () => own.abort() };
     },
   };
 }

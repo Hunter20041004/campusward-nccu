@@ -10,7 +10,7 @@ const courses: Course[] = [rowToCourse(officialRow({ subNum: '900001001', subNam
 test('shows skills with this term’s courses, labelled as not checked online, and only adds candidates on click', async () => {
   const generate = vi.fn(async () => JSON.stringify({ summary: '需要統計。', skills: [{ name: '統計分析', keywords: ['統計'], why: '看懂資料' }] }));
   const onAddCandidates = vi.fn();
-  render(<CareerSection client={{ generate }} termLabel="115-1" courses={courses} candidateKeys={new Set()} onAddCandidates={onAddCandidates} />);
+  render(<CareerSection client={{ start: () => ({ generate, cancel: vi.fn() }) }} termLabel="115-1" courses={courses} candidateKeys={new Set()} onAddCandidates={onAddCandidates} />);
   const user = userEvent.setup();
   await user.type(screen.getByLabelText('想走的職涯方向'), '資料分析師');
   await user.click(screen.getByRole('button', { name: '找相關的課' }));

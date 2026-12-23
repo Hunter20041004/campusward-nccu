@@ -3,7 +3,7 @@
 
 import { AiContractError, type SyllabusSection } from '@campusward/engine';
 import { z } from 'zod';
-import { AiError, type AiClient } from '../ai/client.ts';
+import { AiError, type AiRun } from '../ai/client.ts';
 
 export interface QaContext {
   code: string;
@@ -34,7 +34,7 @@ const SYSTEM = [
 
 export type QaResult = { status: 'ok'; answer: string; citations: string[] } | { status: 'failed'; message: string };
 
-export async function askSyllabi({ client, question, context }: { client: Pick<AiClient, 'generate'>; question: string; context: readonly QaContext[] }): Promise<QaResult> {
+export async function askSyllabi({ client, question, context }: { client: Pick<AiRun, 'generate'>; question: string; context: readonly QaContext[] }): Promise<QaResult> {
   try {
     const user = JSON.stringify({ question: question.trim().slice(0, 500), syllabi: context });
     return { status: 'ok', ...parseQaReply(await client.generate({ system: SYSTEM, user }), context) };

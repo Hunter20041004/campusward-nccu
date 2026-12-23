@@ -13,7 +13,7 @@ export interface QaSectionProps {
   source: SyllabusSource;
   term: string;
   courses: readonly Course[];
-  client: Pick<AiClient, 'generate'>;
+  client: Pick<AiClient, 'start'>;
   /** 學生已確認條款並設定金鑰：才送給 AI，否則只顯示本機搜尋到的課綱段落。 */
   aiReady: boolean;
 }
@@ -71,6 +71,8 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
   const ask = async (override?: string) => {
     const text = (override ?? question).trim();
     if (!text || busy) return;
+    // 先綁定現在這把金鑰：下面要等課綱下載，途中換了金鑰就不能再送。
+    const run = aiReady ? client.start() : null;
     setBusy(true);
     setError('');
     setFound(null);
@@ -90,7 +92,7 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
         return { code, title: byCode.get(code)?.title ?? syllabus.passages[0]?.text ?? code, passages };
       }))).filter((entry): entry is QaContext => entry !== null && entry.passages.length > 0);
       setFound(context);
-      if (context.length && aiReady) setAnswer(await askSyllabi({ client, question: text, context }));
+      if (context.length && run) setAnswer(await askSyllabi({ client: run, question: text, context }));
     } catch {
       setError('讀不到課綱資料，請檢查網路後再試。');
     } finally {

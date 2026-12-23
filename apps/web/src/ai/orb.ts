@@ -18,7 +18,7 @@ import {
   type PromptCourseInsight,
   type ScheduleCourse,
 } from '@campusward/engine';
-import { AiError, type AiClient, type AiErrorKind } from './client.ts';
+import { AiError, type AiRun, type AiErrorKind } from './client.ts';
 import type { ModelTier } from './models.ts';
 
 export const MAX_CALLS = 2;
@@ -31,7 +31,7 @@ export const PRIMARY_PATIENCE_MS = 20_000;
 const BUSY: ReadonlySet<AiErrorKind> = new Set(['timeout', 'server', 'unavailable', 'quota']);
 
 export interface OrbInput {
-  client: Pick<AiClient, 'generate'>;
+  client: Pick<AiRun, 'generate'>;
   request: string;
   termLabel: string;
   planner: PlannerState;

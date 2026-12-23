@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { memoryStorage } from '../test/memoryStorage.ts';
-import { AiError, createAiClient, KEY_STORAGE } from './client.ts';
+import { AiError, createAiClient, KEY_STORAGE, type AiClient } from './client.ts';
 import { ADAPTERS, detectProvider, PROVIDERS } from './providers.ts';
 
 // 2026-12-23 使用者要求：小山也能用 Claude 和 GPT 的金鑰。同一個輸入框，貼上後自動認出是哪一家。
@@ -50,6 +50,12 @@ describe('telling the companies apart by the key', () => {
     ['xai-TEST-not-a-real-key-000000000000000000', 'unknown-key'],
     ['gsk_TEST_not_a_real_key_000000000000000000', 'unknown-key'],
     ['https://aistudio.google.com/apikey', 'unknown-key'],
+    // 看不出是誰的一長串：可能是別家的金鑰，也可能是密碼，不能猜成 Gemini 送給 Google。
+    ['0123456789abcdef0123456789abcdef', 'unknown-key'],
+    ['0123456789abcdef0123456789abcdef.ABCDEFGHIJKLMNOP', 'unknown-key'],
+    [['eyJ0ZXN0', 'eyJ0ZXN0', 'TESTsignature'].join('.'), 'unknown-key'],
+    ['MyPassword1234567890', 'unknown-key'],
+    [`sk-None-${'a'.repeat(20)}T3BlbkFJ${'b'.repeat(20)}`, 'openai'],
     ['too-short', 'unknown-key'],
     ['', 'unknown-key'],
   ])('%s', (key, expected) => {
@@ -87,7 +93,7 @@ test.each([
   [OPENAI, 'https://api.openai.com/'],
 ])('a key is only ever sent to the company that issued it (%s)', async (key, origin) => {
   const { client, fetchImpl, sent } = clientWith(key, new TypeError('Failed to fetch'), new TypeError('Failed to fetch'));
-  await failureOf(client.generate(request));
+  await failureOf(client.start().generate(request));
   for (let index = 0; index < fetchImpl.mock.calls.length; index += 1) {
     const { url, init } = sent(index);
     expect(url.startsWith(origin)).toBe(true);
@@ -100,7 +106,7 @@ test.each([
 describe('Claude', () => {
   test('asks the Messages API the way the official docs describe, including the header that allows web pages', async () => {
     const { client, sent } = clientWith(CLAUDE, claudeOk('{"actions":[]}'));
-    expect(await client.generate({ ...request, image: { mimeType: 'image/png', data: 'AAAA' } })).toBe('{"actions":[]}');
+    expect(await client.start().generate({ ...request, image: { mimeType: 'image/png', data: 'AAAA' } })).toBe('{"actions":[]}');
     const { url, headers, body } = sent();
     expect(url).toBe('https://api.anthropic.com/v1/messages');
     expect(headers.get('x-api-key')).toBe(CLAUDE);
@@ -116,13 +122,13 @@ describe('Claude', () => {
 
   test('the light tier thinks less, and leaves room for thinking in the output limit', async () => {
     const { client, sent } = clientWith(CLAUDE, claudeOk('{}'));
-    await client.generate({ ...request, tier: 'light' });
+    await client.start().generate({ ...request, tier: 'light' });
     expect(sent().body).toMatchObject({ output_config: { effort: 'low' }, max_tokens: 16_000 });
   });
 
   test('keeps only the JSON object when the model adds words or a code fence around it', async () => {
     const { client } = clientWith(CLAUDE, claudeOk('好的，這是結果：\n```json\n{"actions":[{"type":"answer","text":"用 {大括號} 也沒關係"}]}\n```\n希望有幫助。'));
-    expect(JSON.parse(await client.generate(request))).toEqual({ actions: [{ type: 'answer', text: '用 {大括號} 也沒關係' }] });
+    expect(JSON.parse(await client.start().generate(request))).toEqual({ actions: [{ type: 'answer', text: '用 {大括號} 也沒關係' }] });
   });
 
   const error = (type: string, status: number, extra: Record<string, unknown> = {}) => json({ type: 'error', error: { type, message: 'x', ...extra } }, status);
@@ -144,7 +150,7 @@ describe('Claude', () => {
     [claudeOk(''), 'empty'],
   ])('explains failure %#', async (response, kind) => {
     const { client } = clientWith(CLAUDE, response);
-    const caught = await failureOf(client.generate(request));
+    const caught = await failureOf(client.start().generate(request));
     expect(caught.kind).toBe(kind);
     expect(caught.message).not.toContain(CLAUDE);
     expect(caught.message).not.toMatch(/免費額度/);
@@ -154,7 +160,7 @@ describe('Claude', () => {
 describe('GPT', () => {
   test('asks the Responses API for JSON and tells OpenAI not to store the conversation', async () => {
     const { client, sent } = clientWith(OPENAI, openaiOk('{"actions":[]}'));
-    expect(await client.generate({ ...request, image: { mimeType: 'image/webp', data: 'AAAA' } })).toBe('{"actions":[]}');
+    expect(await client.start().generate({ ...request, image: { mimeType: 'image/webp', data: 'AAAA' } })).toBe('{"actions":[]}');
     const { url, headers, body } = sent();
     expect(url).toBe('https://api.openai.com/v1/responses');
     expect(headers.get('authorization')).toBe(`Bearer ${OPENAI}`);
@@ -174,6 +180,7 @@ describe('GPT', () => {
   test.each([
     [error(401, 'invalid_api_key'), 'invalid-key'],
     [error(403, 'unsupported_country_region_territory'), 'permission'],
+    [json({ error: { message: 'You have insufficient permissions for this operation. Missing scopes: model.request.', code: null } }, 401), 'permission'],
     [error(404, 'model_not_found'), 'unavailable'],
     [error(429, 'rate_limit_exceeded'), 'quota'],
     [error(429, 'credit_balance_exhausted', 'insufficient_quota'), 'billing'],
@@ -186,7 +193,7 @@ describe('GPT', () => {
     [openaiOk(''), 'empty'],
   ])('explains failure %#', async (response, kind) => {
     const { client } = clientWith(OPENAI, response);
-    expect((await failureOf(client.generate(request))).kind).toBe(kind);
+    expect((await failureOf(client.start().generate(request))).kind).toBe(kind);
   });
 
   // 用真的瀏覽器試過：OpenAI 拒絕時網頁讀不到原因，看起來跟斷線一樣。不多問一次，貼錯金鑰會被說成「請檢查網路」。
@@ -194,19 +201,19 @@ describe('GPT', () => {
     const unreadable = () => new TypeError('Failed to fetch');
     test('a wrong key is reported as a wrong key, not as a network problem', async () => {
       const { client, sent } = clientWith(OPENAI, unreadable(), error(401, 'invalid_api_key'));
-      expect((await failureOf(client.generate(request))).kind).toBe('invalid-key');
+      expect((await failureOf(client.start().generate(request))).kind).toBe('invalid-key');
       expect(sent(1)).toMatchObject({ url: 'https://api.openai.com/v1/models', body: null });
       expect(sent(1).init.method).toBe('GET');
     });
-    test.each([[json({ data: [] })], [error(403, 'missing_scope')]])('a working key points to the balance and spending limit (%#)', async (answer) => {
+    test.each([[json({ data: [] })], [error(403, 'missing_scope')], [json({ error: { message: 'You have insufficient permissions for this operation. Missing scopes: api.model.read.', code: null } }, 401)]])('a working key points to the balance and spending limit (%#)', async (answer) => {
       const { client } = clientWith(OPENAI, unreadable(), answer);
-      const caught = await failureOf(client.generate(request));
+      const caught = await failureOf(client.start().generate(request));
       expect(caught.kind).toBe('refused');
       expect(caught.message).toMatch(/餘額或到了花費上限/);
     });
     test('a real disconnection is still a network problem', async () => {
       const { client } = clientWith(OPENAI, unreadable(), unreadable());
-      expect((await failureOf(client.generate(request))).kind).toBe('network');
+      expect((await failureOf(client.start().generate(request))).kind).toBe('network');
     });
   });
 });
@@ -214,25 +221,58 @@ describe('GPT', () => {
 test('Gemini and Claude do not need the second question: their refusals can be read', async () => {
   for (const key of [GEMINI, CLAUDE]) {
     const { client, fetchImpl } = clientWith(key, new TypeError('Failed to fetch'));
-    expect((await failureOf(client.generate(request))).kind).toBe('network');
+    expect((await failureOf(client.start().generate(request))).kind).toBe('network');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   }
 });
 
-test('changing the key while waiting does not redirect the request on its way', async () => {
-  let release: (error: Error) => void = () => {};
-  const fetchImpl = vi.fn()
-    .mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }))
-    .mockImplementationOnce(async () => json({ error: { code: 'invalid_api_key' } }, 401));
-  const client = createAiClient({ fetchImpl, session: memoryStorage() });
-  client.setKey(OPENAI, false);
-  const waiting = failureOf(client.generate(request));
-  client.setKey(GEMINI, false);
-  release(new TypeError('Failed to fetch'));
-  expect((await waiting).message).toContain('GPT 說這把金鑰無效');
-  const [url, init] = fetchImpl.mock.calls[1] as [string, RequestInit];
-  expect(url).toBe('https://api.openai.com/v1/models');
-  expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${OPENAI}`);
+// 同意、費用和公司都跟著金鑰走：一次工作從頭到尾只能用開始時那把，金鑰換掉就停，不能接著用下一把。
+describe('one piece of work belongs to one key', () => {
+  const waitingClient = (key: string) => {
+    const signals: AbortSignal[] = [];
+    const fetchImpl = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      signals.push(init.signal!);
+      init.signal!.addEventListener('abort', () => { reject(new DOMException('aborted', 'AbortError')); });
+    }));
+    const client = createAiClient({ fetchImpl: fetchImpl as unknown as typeof fetch, session: memoryStorage() });
+    client.setKey(key, false);
+    return { client, fetchImpl, signals };
+  };
+
+  test.each([
+    ['another key', (client: AiClient) => { client.setKey(CLAUDE, false); }],
+    ['no key', (client: AiClient) => { client.removeKey(); }],
+  ])('changing to %s stops the request on its way and everything after it', async (_name, change) => {
+    const { client, fetchImpl, signals } = waitingClient(OPENAI);
+    const run = client.start();
+    const waiting = failureOf(run.generate(request));
+    change(client);
+    expect((await waiting).kind).toBe('cancelled');
+    expect(signals[0]!.aborted).toBe(true);
+    // GPT 讀不到原因時會多問一次；已經停掉的不能再拿舊金鑰去問。
+    expect((await failureOf(run.generate(request))).kind).toBe('cancelled');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test('work prepared before the change sends nothing at all', async () => {
+    const { client, fetchImpl } = waitingClient(GEMINI);
+    const run = client.start();
+    client.setKey(CLAUDE, false);
+    expect((await failureOf(run.generate(request))).kind).toBe('cancelled');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('cancelling one piece of work leaves the others and the key alone', async () => {
+    const { client, signals } = waitingClient(CLAUDE);
+    const first = client.start();
+    const second = client.start();
+    const stopped = failureOf(first.generate(request));
+    void second.generate(request).catch(() => {});
+    first.cancel();
+    expect((await stopped).kind).toBe('cancelled');
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+    expect(client.provider()).toBe('claude');
+  });
 });
 
 test('only paid companies are marked as paid, and every company has terms and a console on its own site', () => {

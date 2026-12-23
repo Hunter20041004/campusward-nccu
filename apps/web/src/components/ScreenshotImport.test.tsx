@@ -19,7 +19,7 @@ function setup(reply: string | Error) {
     return reply;
   });
   const onAddCandidates = vi.fn();
-  render(<ScreenshotImport client={{ generate }} company="Anthropic" termLabel="115-1" planner={createPlannerState()} courses={courses} onAddCandidates={onAddCandidates} />);
+  render(<ScreenshotImport client={{ start: () => ({ generate, cancel: vi.fn() }) }} company="Anthropic" termLabel="115-1" planner={createPlannerState()} courses={courses} onAddCandidates={onAddCandidates} />);
   return { generate, onAddCandidates, user: userEvent.setup() };
 }
 

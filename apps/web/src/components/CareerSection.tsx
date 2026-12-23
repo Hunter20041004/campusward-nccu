@@ -6,7 +6,7 @@ import type { AiClient } from '../ai/client.ts';
 import { AnswerText } from './AnswerText.tsx';
 
 export interface CareerSectionProps {
-  client: Pick<AiClient, 'generate'>;
+  client: Pick<AiClient, 'start'>;
   termLabel: string;
   courses: readonly Course[];
   candidateKeys: ReadonlySet<string>;
@@ -24,7 +24,7 @@ export function CareerSection({ client, termLabel, courses, candidateKeys, onAdd
   const run = async () => {
     if (!direction.trim() || busy) return;
     setBusy(true);
-    setResult(await recommendForCareer({ client, direction, termLabel, courses }));
+    setResult(await recommendForCareer({ client: client.start(), direction, termLabel, courses }));
     setBusy(false);
   };
 
