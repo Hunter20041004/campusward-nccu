@@ -19,7 +19,8 @@ import {
 } from '@campusward/engine';
 import { ArrowLeftRight, BookOpenText, CalendarDays, Compass, ImageUp, KeyRound, Minus, Plus, Send, Sparkles, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AiError, type AiClient, type AiRun } from '../ai/client.ts';
+import { AiError, type AiClient } from '../ai/client.ts';
+import { useAiRun } from '../ai/useAiRun.ts';
 import type { ProviderId } from '../ai/models.ts';
 import { PROVIDERS } from '../ai/providers.ts';
 import { planWithAi } from '../ai/orb.ts';
@@ -162,14 +163,11 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   // 面板被重建（清除本機資料）後，還在路上的回覆一律丟掉，不能再寫進剛清空的資料。
   const alive = useRef(true);
   const requestSeq = useRef(0);
-  /** 正在進行的那一次 AI 工作；取消或離開時真的掛斷，不讓它在背後繼續問、繼續扣錢。 */
-  const running = useRef<AiRun | null>(null);
+  const aiRun = useAiRun(client);
+  const modeRow = useRef<HTMLDivElement>(null);
   useEffect(() => {
     alive.current = true;
-    return () => {
-      alive.current = false;
-      running.current?.cancel();
-    };
+    return () => { alive.current = false; };
   }, []);
   useEffect(() => {
     onBusyChange?.(busy);
@@ -341,10 +339,8 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
         ]),
       )
       : undefined;
-    const run = client.start();
-    running.current = run;
     const plan = await planWithAi({
-      client: run,
+      client: aiRun.begin(),
       request: text,
       termLabel,
       planner,
@@ -388,7 +384,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
 
   const cancelThinking = () => {
     requestSeq.current += 1;
-    running.current?.cancel();
+    aiRun.cancel();
     setBusy(false);
     buddy?.aiCancel();
     setAnnounce('已取消這次整理。');
@@ -458,14 +454,16 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
       setProvider(next);
       // 這一家已經確認過就直接能用；沒有的話接著問。
       if (next === acceptedFor) finishSetup();
+      else setTimeout(() => ageBox.current?.focus(), 0);
     } catch (error) {
       input.value = '';
       setKeyError(error instanceof AiError ? error.message : '這把金鑰沒有設定成功，請再貼一次。');
     }
   };
+  /** 設定卡收起後焦點有地方去：排課是輸入框，職涯、截圖沒有輸入框就回到選中的功能。 */
   const finishSetup = () => {
     setSetupOpen(false);
-    setTimeout(() => composer.current?.focus(), 0);
+    setTimeout(() => (composer.current ?? modeRow.current?.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus(), 0);
   };
   const accept = () => {
     setAcceptedFor(provider);
@@ -475,6 +473,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
   const changeKey = () => {
     client.removeKey();
     setProvider(null);
+    setTimeout(() => keyInput.current?.focus(), 0);
   };
   // 設定完成（同意＋金鑰，不論哪個先好）就送出等著的那一句；只在這裡送，送完就清掉。
   useEffect(() => {
@@ -803,7 +802,7 @@ export function AiPanel({ client, term = '', termLabel, syllabi = httpSyllabusSo
         </div>
       )}
       {modes.length > 1 && (
-        <div role="group" aria-label="小山能幫的事" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+        <div ref={modeRow} role="group" aria-label="小山能幫的事" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
           {modes.map(({ id, label, Icon }) => (
             <button
               key={id}

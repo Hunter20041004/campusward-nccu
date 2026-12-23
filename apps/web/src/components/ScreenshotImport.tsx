@@ -14,6 +14,7 @@ import {
 import { ImageUp } from 'lucide-react';
 import { useState } from 'react';
 import { AiError, type AiClient } from '../ai/client.ts';
+import { useAiRun } from '../ai/useAiRun.ts';
 
 export interface ScreenshotImportProps {
   client: Pick<AiClient, 'start'>;
@@ -46,6 +47,7 @@ export function ScreenshotImport({ client, company, termLabel, planner, courses,
   const [result, setResult] = useState<MatchResult | null>(null);
   const [picked, setPicked] = useState<Course[]>([]);
 
+  const aiRun = useAiRun(client);
   const recognize = async (input: HTMLInputElement) => {
     const file = input.files?.[0];
     input.value = '';
@@ -58,7 +60,7 @@ export function ScreenshotImport({ client, company, termLabel, planner, courses,
       return;
     }
     // 先綁定現在這把金鑰，再去讀檔。
-    const run = client.start();
+    const run = aiRun.begin();
     setBusy(true);
     try {
       const dataUrl = validateImportImage(await readDataUrl(file));

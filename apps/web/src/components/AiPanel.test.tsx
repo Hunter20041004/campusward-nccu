@@ -541,6 +541,19 @@ describe('AiPanel with a Claude or OpenAI key', () => {
     }
   });
 
+  test('keyboard focus follows the steps on the career screen too', async () => {
+    const { user } = setup();
+    const career = within(screen.getByRole('group', { name: '小山能幫的事' })).getByRole('button', { name: '職涯' });
+    await user.click(career);
+    await paste(user, CLAUDE);
+    expect(screen.getByRole('checkbox', { name: /我已年滿 18 歲/ })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: '換一把金鑰' }));
+    expect(screen.getByLabelText('AI 金鑰')).toHaveFocus();
+    await paste(user, CLAUDE);
+    await agree(user);
+    await vi.waitFor(() => { expect(career).toHaveFocus(); });
+  });
+
   test('swapping a wrong key keeps the waiting request', async () => {
     const { user, fetchImpl, client } = setup([reply([{ type: 'answer', text: '好的。' }])]);
     await ask(user, '推薦一門課');

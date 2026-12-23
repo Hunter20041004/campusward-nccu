@@ -3,6 +3,7 @@ import { Compass, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { recommendForCareer, type CareerResult } from '../ai/career.ts';
 import type { AiClient } from '../ai/client.ts';
+import { useAiRun } from '../ai/useAiRun.ts';
 import { AnswerText } from './AnswerText.tsx';
 
 export interface CareerSectionProps {
@@ -21,10 +22,11 @@ export function CareerSection({ client, termLabel, courses, candidateKeys, onAdd
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CareerResult | null>(null);
 
+  const aiRun = useAiRun(client);
   const run = async () => {
     if (!direction.trim() || busy) return;
     setBusy(true);
-    setResult(await recommendForCareer({ client: client.start(), direction, termLabel, courses }));
+    setResult(await recommendForCareer({ client: aiRun.begin(), direction, termLabel, courses }));
     setBusy(false);
   };
 

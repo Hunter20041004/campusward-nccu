@@ -2,6 +2,7 @@ import { NCCU_HOSTS, safeExternalUrl, syllabusNotUploaded, type Course } from '@
 import { BookOpenText, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AiClient } from '../ai/client.ts';
+import { useAiRun } from '../ai/useAiRun.ts';
 import { AnswerText } from './AnswerText.tsx';
 import { askSyllabi, type QaContext, type QaResult } from '../qa/answer.ts';
 import type { SyllabusIndex } from '../qa/syllabusIndex.ts';
@@ -68,11 +69,12 @@ export function QaSection({ source, term, courses, client, aiReady }: QaSectionP
     void loadIndex();
   }, [source, term]);
 
+  const aiRun = useAiRun(client);
   const ask = async (override?: string) => {
     const text = (override ?? question).trim();
     if (!text || busy) return;
     // 先綁定現在這把金鑰：下面要等課綱下載，途中換了金鑰就不能再送。
-    const run = aiReady ? client.start() : null;
+    const run = aiReady ? aiRun.begin() : null;
     setBusy(true);
     setError('');
     setFound(null);
